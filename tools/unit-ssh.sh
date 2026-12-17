@@ -12,8 +12,10 @@
 #   tools/unit-ssh.sh wifi [command]          SSH to 10.173.189.1: the car's own hotspot, the only
 #                                             Wi-Fi link M.I.B.'s Install SSHD opens
 #   tools/unit-ssh.sh <address> [command]     SSH to any other address
-#   tools/unit-ssh.sh logs [address]          copy the cpnav and system logs over SSH (default
-#                                             address: the hotspot) into build/logs/<time>/
+#   tools/unit-ssh.sh logs [address]          copy the cpnav logs, and the system logs and process
+#                                             start times of both processors (the start-up
+#                                             timeline), over SSH (default address: the hotspot)
+#                                             into build/logs/<time>/
 #
 # The unit's firewall drops every incoming connection when the unit has joined another
 # network (for example an iPhone hotspot), so neither works that way.
@@ -43,7 +45,7 @@ case "${1:-}" in
         exec telnet 172.16.250.248 ;;
     wifi) HOST=10.173.189.1 ;;
     logs) HOST=${2:-10.173.189.1} ;;
-    ''|-h|--help) sed -n '2,22p' "$0"; exit 0 ;;
+    ''|-h|--help) sed -n '2,25p' "$0"; exit 0 ;;
     *) HOST=$1 ;;
 esac
 [ -f "$KEY" ] || { echo "unit-ssh: no $KEY; run: tools/unit-ssh.sh setup /Volumes/<card>" >&2; exit 1; }
@@ -68,9 +70,16 @@ hmi-starts.txt|cat /mnt/ota/cpnav/hmi_starts
 pps-cpnav-rg.txt|cat /ramdisk/pps/cpnav/rg
 shmem-logs.txt|for f in /dev/shmem/*.log; do echo "=== $f"; cat $f; done
 installed-files.txt|ls -l /mnt/app/eso/bin/apps/mm-ipod /mnt/app/cpnav /mnt/ota/cpnav
+rcc-now.txt|on -f rcc /usr/bin/date
 mmx-sloginfo.txt|/bin/sloginfo
+mmx-pidin-info.txt|/bin/pidin info
 mmx-pidin-times.txt|/bin/pidin times
+mmx-pidin.txt|/bin/pidin
+mmx-tmp-list.txt|/bin/ls -l /tmp /dev/shmem /ramdisk/pps
 rcc-sloginfo.txt|on -f rcc /bin/sloginfo
+rcc-pidin-info.txt|on -f rcc /bin/pidin info
+rcc-pidin-times.txt|on -f rcc /bin/pidin times
+rcc-pidin.txt|on -f rcc /bin/pidin
 LIST
     echo "unit-ssh: logs in $OUT"
     exit 0
