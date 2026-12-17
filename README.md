@@ -47,11 +47,24 @@ had become 516301824. Its track text updated only when you re-entered the media 
 
 ### Safety
 
-- **Boot counter.** The `lsd.sh` block counts HMI starts in `/mnt/ota/cpnav/hmi_starts`. The jar
-  resets the count to 0 once the HMI has run with it for about 30 s, so an HMI that keeps
-  restarting soon after it comes up is caught. After 3 starts in which it never did, the HMI
-  starts stock until the installer runs again. Both jars report this way. In firmware update
-  mode the jar is never loaded.
+- **Five lines in `lsd.sh`.** `lsd.sh` starts the whole screen interface, the green menu
+  included, so a mistake there means a black screen with no menu. The cpnav lines only run
+  `/mnt/app/cpnav/gate.sh` as a separate process and add the jar if it exits with 42. Each line
+  follows a pattern the stock file already runs. Anything going wrong inside `gate.sh`, or the
+  file missing, empty or cut short, gives another exit code and a stock start.
+- **Boot counter.** `gate.sh` counts HMI starts in `/mnt/ota/cpnav/hmi_starts`. The jar resets
+  the count to 0 once the HMI has run with it for about 30 s, so an HMI that keeps restarting
+  soon after it comes up is caught. After 3 starts in which it never did, the HMI starts stock
+  until the installer runs again. Both jars report this way. In firmware update mode the jar is
+  never loaded.
+- **SSH first.** The installer leaves out the cluster part until M.I.B.'s SSH server is on the
+  unit (`SKIP_SSH_CHECK` on the card overrides this). SSH runs from the unit's own start-up,
+  not the screen interface. With a USB network adapter in the car it is at 172.16.250.248.
+  `installer/mod/cpnav/RECOVERY.txt` has the commands back to stock, and `tools/unit-ssh.sh`
+  connects with the options the unit's OpenSSH 5.2 needs.
+- **Simulated unit.** `installer/sim/run.sh` runs the installer and the whole patched `lsd.sh`
+  (sourced as `runHMI.sh` does, with a fake J9 that records its command line) under dash, bash,
+  mksh and posh. mksh and posh descend from pdksh, like the unit's QNX ksh.
 - **Turn constants.** The jar carries the fork's decompiled `org.dsi.ifc.androidauto2.Constants`,
   which replaces the unit's at runtime. In that copy 104 of 139 numbers are 0. Stock classes
   carry their own copies and are unaffected. The build checks that `TurnMap` matches the copy
@@ -72,7 +85,7 @@ had become 516301824. Its track text updated only when you re-entered the media 
 | --- | --- |
 | `libcpnav/` | iPhone part (C, freestanding, links only against the unit's libc imports); `test.sh` runs it under qemu-arm |
 | `cluster/` | jar build (`build-cluster.sh`), K3342 fixups, the cpnav overlay and its host tests, stock checks |
-| `installer/` | SD card files (`mod/`), the `lsd.sh` block, simulated-unit test (`sim/run.sh`) |
+| `installer/` | SD card files (`mod/`, with `gate.sh` and `RECOVERY.txt`), the `lsd.sh` lines, simulated-unit test (`sim/run.sh`) |
 | `tools/` | firmware import, packaging, copy to card, `lsd.sh` patcher, and the research tools used to read the firmware (IFS dump, ELF scan, iAP2 frames, AIO script simulation) |
 | `docs/iap2-route-guidance-spec.md` | iAP2 route guidance reference used for libcpnav |
 | `third_party/` | submodules pinned to the commits this was built and checked against |
@@ -86,7 +99,7 @@ Needs Docker. Everything runs offline in the `mibdev` image.
 git submodule update --init third_party/mib2-android-auto-vc
 make image
 make firmware BACKUP=/Volumes/MIB2/backup/MU1427-MHI2_ER_VWG11_K3342_1-AW7-MON04.11.1600063401
-make check        # libcpnav tests, both jars + 202 host tests + stock checks, installer sim (dash, bash)
+make check        # libcpnav tests, both jars + 202 host tests + stock checks, installer sim (dash, bash, mksh, posh)
 make card CARD=/Volumes/MIB2
 ```
 

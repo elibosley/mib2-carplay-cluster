@@ -12,9 +12,12 @@
 # What it puts on the unit (nothing stock is deleted; the one stock file it changes is
 # backed up and checked):
 #   iPhone part:  /mnt/app/cpnav/libcpnav.so and the launcher /mnt/app/eso/bin/apps/mm-ipod
-#   cluster part: /mnt/app/cpnav/cpnav-cluster.jar, /mnt/ota/cpnav/ (start counter), and
-#                 /mnt/app/eso/hmi/lsd/lsd.sh with a 30-line block that loads the jar
-#                 (stock copy kept as /mnt/app/cpnav/lsd.sh.stock)
+#   cluster part: /mnt/app/cpnav/cpnav-cluster.jar, /mnt/app/cpnav/gate.sh (decides at each
+#                 HMI start whether the jar loads), /mnt/ota/cpnav/ (start counter), and
+#                 /mnt/app/eso/hmi/lsd/lsd.sh with 5 lines that run gate.sh as its own process
+#                 (stock copy kept as /mnt/app/cpnav/lsd.sh.stock). Installed only once SSH
+#                 is on the unit (the way back if the screen stays black), unless
+#                 mod/cpnav/SKIP_SSH_CHECK is present.
 # Before it changes anything it checks every package file on the SD card against
 # mod/cpnav/SHA1SUMS, and every file it copies is checked before it replaces the old one.
 
@@ -79,7 +82,7 @@ check_package() {
             bad=1
         fi
     done < $PKG/SHA1SUMS
-    if [ $bad = 0 ] && [ $count -lt 5 ]; then
+    if [ $bad = 0 ] && [ $count -lt 6 ]; then
         say "STOP: mod/cpnav/SHA1SUMS on the SD card is incomplete."
         bad=1
     fi
@@ -93,12 +96,16 @@ MMIPOD=$APP/armle/usr/sbin/mm-ipod
 MMIPOD_SHA=04d4c2884e2aa294d38c216f8b8ebe2526505f09
 LSD=$APP/eso/hmi/lsd/lsd.sh
 LSD_STOCK_SHA=079c8a3fe53096df6eeb0f3b7ca753d1b21d8c3a
-LSD_OURS_SHA=28dd92e28ef065b6414ef0d5ae4e84578ee636fc
+LSD_OURS_SHA=50ca3e72794416d70512dd4a1c4bb30273cef7f2
 
 LAUNCHER=$APP/eso/bin/apps/mm-ipod
 LIBDIR=$APP/cpnav
 JAR=$LIBDIR/cpnav-cluster.jar
+GATE=$LIBDIR/gate.sh
 LSD_BACKUP=$LIBDIR/lsd.sh.stock
+# what M.I.B. -> Advanced Settings -> Install SSHD puts on the unit
+SSHD=$APP/eso/hmi/engdefs/scripts/ssh/usr/sbin/sshd
+INETD_CONF=/net/mmx/mnt/system/etc/inetd.conf
 
 say "cpnav 2  $TS"
 say "----------------------------------------"
@@ -147,20 +154,20 @@ uninstall() {
             rm -f $LSD_BACKUP
         else
             say "lsd.sh: could NOT restore the stock version (backup missing or changed)."
-            say "        Its cpnav block does nothing once the jar is gone, so the HMI starts stock."
+            say "        Its cpnav lines do nothing once gate.sh is gone, so the HMI starts stock."
             ok=0
         fi
     elif [ "$cur" = "$LSD_STOCK_SHA" ]; then
         rm -f $LSD_BACKUP
     else
         say "lsd.sh: changed by something else since ($cur); not touching it."
-        say "        If it still has the cpnav block, the block does nothing once the jar is gone."
+        say "        If it still has the cpnav lines, they do nothing once gate.sh is gone."
     fi
-    rm -f $JAR $JAR.new $LAUNCHER $LAUNCHER.new $LIBDIR/libcpnav.so $LIBDIR/libcpnav.so.new
+    rm -f $GATE $GATE.new $JAR $JAR.new $LAUNCHER $LAUNCHER.new $LIBDIR/libcpnav.so $LIBDIR/libcpnav.so.new
     rm -f $OTA/hmi_starts $OTA/lsd.log
     rmdir $OTA 2>/dev/null
     rmdir $LIBDIR 2>/dev/null
-    if [ -e $LAUNCHER ] || [ -e $LIBDIR/libcpnav.so ] || [ -e $JAR ]; then
+    if [ -e $LAUNCHER ] || [ -e $LIBDIR/libcpnav.so ] || [ -e $JAR ] || [ -e $GATE ]; then
         say "FAILED: files are still on the unit"
         ok=0
     fi
@@ -219,9 +226,22 @@ install_cluster() {
         variant="track text and turn arrows"
         src=$PKG/bin/cpnav-cluster-full.jar
     fi
-    if [ ! -f $src ] || [ "$(sha $PKG/lsd/lsd.sh.cpnav)" != "$LSD_OURS_SHA" ]; then
+    if [ ! -f $src ] || [ ! -f $PKG/gate.sh ] || [ "$(sha $PKG/lsd/lsd.sh.cpnav)" != "$LSD_OURS_SHA" ]; then
         say "STOP (cluster part): package files missing or damaged on the SD card."
         return 1
+    fi
+    # the cluster part changes how the screen starts: only with a way back that needs no screen
+    if [ ! -f $PKG/SKIP_SSH_CHECK ]; then
+        if [ ! -f $SSHD ] || ! grep -q start_sshd $INETD_CONF 2>/dev/null; then
+            say "STOP (cluster part): SSH is not installed on the unit."
+            say "        It is the way back if the screen stays black. Install it first"
+            say "        (M.I.B. -> Advanced Settings -> Install SSHD), check that you can log in,"
+            say "        see mod/cpnav/RECOVERY.txt, then run this again."
+            return 1
+        fi
+        say "SSH is installed on the unit (check that you can log in; see RECOVERY.txt)."
+    else
+        say "SSH check skipped (SKIP_SSH_CHECK)."
     fi
     cur=$(sha $LSD)
     if [ "$cur" != "$LSD_STOCK_SHA" ] && [ "$cur" != "$LSD_OURS_SHA" ]; then
@@ -238,15 +258,15 @@ install_cluster() {
         say "STOP (cluster part): cannot write the start counter in /mnt/ota."
         return 1
     fi
-    if ! put $src $JAR; then
-        say "FAILED (cluster part): copied jar does not match. Removing it again."
-        rm -f $JAR
+    if ! put $src $JAR || ! put $PKG/gate.sh $GATE 755; then
+        say "FAILED (cluster part): copied jar or gate.sh does not match. Removing them again."
+        rm -f $JAR $GATE
         return 1
     fi
     if [ "$cur" = "$LSD_STOCK_SHA" ]; then
         if ! put $LSD $LSD_BACKUP; then
             say "FAILED (cluster part): could not back up lsd.sh. lsd.sh not changed."
-            rm -f $LSD_BACKUP $JAR
+            rm -f $LSD_BACKUP $JAR $GATE
             return 1
         fi
         if ! put $PKG/lsd/lsd.sh.cpnav $LSD 755 || [ "$(sha $LSD)" != "$LSD_OURS_SHA" ]; then
@@ -260,13 +280,13 @@ install_cluster() {
                 say "        !! lsd.sh is NOT stock now ($(sha $LSD)). Do not restart the unit;"
                 say "        !! run this script again, or copy /mnt/app/cpnav/lsd.sh.stock back by hand."
             fi
-            rm -f $JAR
+            rm -f $JAR $GATE
             return 1
         fi
         flush
-        say "lsd.sh: cpnav block added (stock copy kept as /mnt/app/cpnav/lsd.sh.stock)."
+        say "lsd.sh: cpnav lines added (stock copy kept as /mnt/app/cpnav/lsd.sh.stock)."
     else
-        say "lsd.sh: cpnav block already there."
+        say "lsd.sh: cpnav lines already there."
     fi
     say "Cluster part installed ($variant): active after the next restart of the unit."
     return 0

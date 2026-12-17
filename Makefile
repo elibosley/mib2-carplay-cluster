@@ -39,9 +39,9 @@ cluster: $(FW)/lsd.jar $(FORK)/src
 package: lib cluster $(FW)/lsd.sh.stock
 	sh tools/package.sh
 
-# the installer on a simulated unit, under dash and bash
+# the installer on a simulated unit, under dash, bash and two pdksh descendants (mksh, posh)
 sim: package
-	for s in dash bash; do \
+	for s in dash bash mksh posh; do \
 		$(DOCKER) -v $(OUT)/package:/pkg:ro -v $(FW)/bin:/bins:ro -v $(FW):/lsdsrc:ro \
 			-v $(CURDIR)/installer/sim:/sim:ro $(IMAGE) sh /sim/run.sh $$s > $(OUT)/sim-$$s.txt 2>&1; rc=$$?; \
 		grep -E "FAIL|checks" $(OUT)/sim-$$s.txt; [ $$rc = 0 ] || exit 1; \

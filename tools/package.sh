@@ -22,9 +22,9 @@ if [ "$(sha "$C/lsd/lsd.sh.cpnav")" != "$ours" ]; then
     echo "package: the patched lsd.sh changed; set LSD_OURS_SHA=$(sha "$C/lsd/lsd.sh.cpnav") in installer/mod/cpnav/cpnav.sh" >&2
     exit 1
 fi
-chmod 755 "$P/mod/custom.sh" "$C/cpnav.sh" "$C/mm-ipod.sh" "$C/bin/libcpnav.so"
+chmod 755 "$P/mod/custom.sh" "$C/cpnav.sh" "$C/mm-ipod.sh" "$C/gate.sh" "$C/bin/libcpnav.so"
 # what cpnav.sh checks on the SD card before it changes anything on the unit
 (cd "$C" && shasum bin/libcpnav.so bin/cpnav-cluster-full.jar bin/cpnav-cluster-music.jar \
-    mm-ipod.sh lsd/lsd.sh.cpnav) > "$C/SHA1SUMS"
+    mm-ipod.sh gate.sh lsd/lsd.sh.cpnav) > "$C/SHA1SUMS"
 (cd "$P" && find mod -type f | sort | xargs shasum) > "$R/build/package.sha1"
 cat "$R/build/package.sha1"

@@ -3,11 +3,13 @@
 # pidin/sloginfo. Every step is checked; the exit code is the number of failed checks.
 #
 # docker run --rm -v pkg:/pkg:ro -v mib/bin:/bins:ro -v cpnav/lsd:/lsdsrc:ro -v sim:/sim:ro \
-#   mibdev sh /sim/run.sh [bash]      (bash: run every script under bash instead of dash)
+#   mibdev sh /sim/run.sh [dash|bash|mksh|posh]   (the shell every script runs under, /bin/sh
+#   included: the unit's /bin/sh is QNX's pdksh-based ksh, and mksh and posh descend from pdksh)
 set -e
 mkdir -p /net/mmx/fs/sda0/apps/sbin /net/mmx/mnt/app/armle/lib/dll /net/mmx/mnt/app/armle/usr/sbin \
          /net/mmx/mnt/app/eso/bin/apps /net/mmx/mnt/app/eso/hmi/lsd /net/mmx/mnt/ota/system \
-         /net/mmx/dev/shmem /net/mmx/ramdisk/pps/iap2 /net/mmx/tmp /net/rcc/usr/bin /fake /fs /mnt
+         /net/mmx/dev/shmem /net/mmx/ramdisk/pps/iap2 /net/mmx/tmp /net/rcc/usr/bin /fake /fs /mnt \
+         /net/mmx/mnt/app/eso/hmi/engdefs/scripts/ssh/usr/sbin /net/mmx/mnt/system/etc /ifs/jre/bin
 cp -r /pkg/mod /net/mmx/fs/sda0/
 printf '#!/bin/sh\nexec sha1sum "$@"\n' > /net/mmx/fs/sda0/apps/sbin/sha1sum
 chmod +x /net/mmx/fs/sda0/apps/sbin/sha1sum
@@ -21,12 +23,23 @@ ln -s /net/mmx/mnt/app /mnt/app
 ln -s /net/mmx/mnt/ota /mnt/ota
 echo "fake iap2 log line" > /net/mmx/dev/shmem/iap2.log
 echo "fake cluster log line" > /net/mmx/tmp/VCAndroidAuto.log
-printf '#!/bin/sh\n[ "$1" = -f ] && shift 2\nexec "$@"\n' > /fake/on
+# M.I.B.'s Install SSHD
+touch /net/mmx/mnt/app/eso/hmi/engdefs/scripts/ssh/usr/sbin/sshd
+INETD=/net/mmx/mnt/system/etc/inetd.conf
+echo "ssh stream tcp nowait root /net/mmx/mnt/app/eso/hmi/engdefs/scripts/ssh/usr/sbin/start_sshd in.sshd" > $INETD
+# lsd.sh starts J9 as "on -p 12 /ifs/jre/bin/j9 ..." and logs with "info"
+printf '#!/bin/sh\necho "$*" > /tmp/j9.args\n' > /ifs/jre/bin/j9
+printf '#!/bin/sh\nexit 0\n' > /fake/info
+chmod +x /ifs/jre/bin/j9 /fake/info
+printf '#!/bin/sh\nwhile [ "$1" = -f ] || [ "$1" = -p ]; do shift 2; done\nexec "$@"\n' > /fake/on
 printf '#!/bin/sh\necho "$*" >> /fake/mount.log\n' > /fake/mount
 printf '#!/bin/sh\necho "pidin $*"\n' > /bin/pidin
 printf '#!/bin/sh\necho "sloginfo $*"\n' > /bin/sloginfo
 chmod +x /fake/on /fake/mount /bin/pidin /bin/sloginfo
-if [ "$1" = bash ]; then ln -s /usr/bin/bash /fake/sh; RUNSH=/usr/bin/bash; else RUNSH=/usr/bin/dash; fi
+RUNSH=/usr/bin/${1:-dash}
+[ -x $RUNSH ] || { echo "no shell $RUNSH"; exit 99; }
+ln -sf $RUNSH /fake/sh
+ln -sf $RUNSH /bin/sh   # lsd.sh runs gate.sh with /bin/sh
 export PATH=/fake:$PATH
 set +e
 
@@ -35,7 +48,7 @@ PKG=/net/mmx/fs/sda0/mod/cpnav
 LSD=$M/eso/hmi/lsd/lsd.sh
 OTA=/net/mmx/mnt/ota/cpnav
 STOCK=079c8a3fe53096df6eeb0f3b7ca753d1b21d8c3a
-OURS=28dd92e28ef065b6414ef0d5ae4e84578ee636fc
+OURS=50ca3e72794416d70512dd4a1c4bb30273cef7f2
 fails=0
 n=0
 sha() { set -- $(sha1sum "$1" 2>/dev/null); echo "$1"; }
@@ -59,43 +72,68 @@ ok '[ "$(cat $OTA/hmi_starts)" = 0 ]' "start counter 0"
 ok '[ "$(head -1 /fake/mount.log)" = "-uw /net/mmx/mnt/app" ] && [ "$(tail -1 /fake/mount.log)" = "-ur /net/mmx/mnt/app" ]' "app mounted rw, then ro again"
 ok 'grep -q "^Installed. Restart the unit" $(lastlog)' "log says installed"
 ok '[ -z "$(find $M $OTA -name "*.new")" ]' "no .new files left"
+ok '[ "$(sha $M/cpnav/gate.sh)" = "$(sha $PKG/gate.sh)" ] && [ "$(stat -c %a $M/cpnav/gate.sh)" = 755 ]' "gate.sh copied, mode 755"
+ok 'grep -q "SSH is installed on the unit" /tmp/out.txt' "SSH found on the unit"
 ok '[ "$(stat -c %a $LSD)" = 755 ] && [ "$(stat -c %a $M/eso/bin/apps/mm-ipod)" = 755 ] && [ "$(stat -c %a $M/cpnav/libcpnav.so)" = 755 ]' "lsd.sh, launcher and library mode 755"
 ok 'grep -q "Checking the package" /tmp/out.txt && ! grep -q "STOP" /tmp/out.txt' "package checked, nothing stopped"
 D=$(ls -d $PKG/logs/diag-* | tail -1)
 ok '[ -f $D/cluster.log ] && [ -f $D/hmi-starts.txt ] && [ -f $D/iap2.log ] && [ -f $D/mmx-pidin.txt ]' "logs collected"
 ok 'grep -q "lsd.sh sha1 $OURS" $D/installed-files.txt' "lsd.sh state recorded"
 
-echo "########## 2. the lsd.sh block at HMI start"
+echo "########## 2. HMI start: the whole installed lsd.sh, sourced as runHMI.sh does, with a fake J9"
 sed -n '/^## cpnav cluster add-on (begin)/,/^## cpnav cluster add-on (end)/p' $LSD > /tmp/block.sh
-ok '[ $(wc -l < /tmp/block.sh) = 30 ]' "block found in the installed lsd.sh"
-hmi() { # runs the block like lsd.sh does; prints BOOTCLASSPATH
-    RUN_MODE=${1:-normal} BOOTCLASSPATH=-Xbootclasspath/a:/ifs/lsd.jxe $RUNSH -c '. /tmp/block.sh; echo "$BOOTCLASSPATH"'
+ok '[ $(wc -l < /tmp/block.sh) = 10 ]' "cpnav lines found in the installed lsd.sh"
+ok '$RUNSH -n $LSD' "installed lsd.sh parses"
+# j9args <lsd.sh> [RUN_MODE]: the command line that lsd.sh starts J9 with
+j9args() {
+    rm -f /tmp/j9.args
+    (cd /mnt/app/eso && RUN_MODE=${2:-normal} MOUNT_DIR=/mnt/app BUILD_MODE=production $RUNSH -c ". $1" > /tmp/lsd.out 2>&1)
+    i=0
+    while [ ! -s /tmp/j9.args ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+    cat /tmp/j9.args 2>/dev/null
 }
-P=" -Xbootclasspath/p:/mnt/app/cpnav/cpnav-cluster.jar"
-ok '[ "$(hmi)" = "-Xbootclasspath/a:/ifs/lsd.jxe$P" ]' "start 1: jar prepended"
+hmi() { j9args $LSD $1; }
+STOCKARGS=$(j9args /lsdsrc/lsd.sh.stock)
+LOADED=$(echo "$STOCKARGS" | sed 's| -jxe | -Xbootclasspath/p:/mnt/app/cpnav/cpnav-cluster.jar -jxe |')
+ok 'echo "$STOCKARGS" | grep -q -- "-Xbootclasspath/a:/ifs/lsd.jxe.* -jxe "' "stock lsd.sh starts the fake J9 (the reference)"
+ok '[ "$LOADED" != "$STOCKARGS" ]' "reference with the jar differs from it"
+ok '[ "$(hmi)" = "$LOADED" ]' "start 1: the stock command line plus the jar, nothing else"
 ok '[ "$(cat $OTA/hmi_starts)" = 1 ] && grep -q "loaded (HMI start 1" $OTA/lsd.log' "start 1 counted"
-ok '[ "$(hmi)" = "-Xbootclasspath/a:/ifs/lsd.jxe$P" ] && [ "$(hmi)" = "-Xbootclasspath/a:/ifs/lsd.jxe$P" ]' "starts 2 and 3: jar prepended"
+ok '[ "$(hmi)" = "$LOADED" ] && [ "$(hmi)" = "$LOADED" ]' "starts 2 and 3: jar added"
 ok '[ "$(cat $OTA/hmi_starts)" = 3 ]' "counter 3"
-ok '[ "$(hmi)" = "-Xbootclasspath/a:/ifs/lsd.jxe" ]' "start 4 without the add-on reporting in: stock"
+ok '[ "$(hmi)" = "$STOCKARGS" ]' "start 4 without the add-on reporting in: exactly stock"
 ok '[ "$(cat $OTA/hmi_starts)" = 3 ] && grep -q "not loaded: 3 HMI starts" $OTA/lsd.log' "counter stays 3, reason logged"
 printf '0\n' > $OTA/hmi_starts   # what CarPlayRoute.markHealthy writes
-ok '[ "$(hmi)" = "-Xbootclasspath/a:/ifs/lsd.jxe$P" ]' "after the add-on reported in: loaded again"
+ok '[ "$(hmi)" = "$LOADED" ]' "after the add-on reported in: loaded again"
 echo "x1" > $OTA/hmi_starts
-ok '[ "$(hmi)" = "-Xbootclasspath/a:/ifs/lsd.jxe" ] && grep -q "start counter is unreadable" $OTA/lsd.log' "garbage counter: stock, reason logged"
+ok '[ "$(hmi)" = "$STOCKARGS" ] && grep -q "start counter is unreadable" $OTA/lsd.log' "garbage counter: stock, reason logged"
 ok '[ "$(cat $OTA/hmi_starts)" = x1 ]' "garbage counter left for the logs"
 : > $OTA/hmi_starts
-ok '[ "$(hmi)" = "-Xbootclasspath/a:/ifs/lsd.jxe$P" ] && [ "$(cat $OTA/hmi_starts)" = 1 ]' "empty counter (write cut short): counted as 0, loaded"
+ok '[ "$(hmi)" = "$LOADED" ] && [ "$(cat $OTA/hmi_starts)" = 1 ]' "empty counter (write cut short): counted as 0, loaded"
 echo 0 > $OTA/hmi_starts
-ok '[ "$(hmi swdl)" = "-Xbootclasspath/a:/ifs/lsd.jxe" ] && [ "$(cat $OTA/hmi_starts)" = 0 ]' "firmware update mode: stock, not counted"
+ok '[ "$(hmi swdl)" = "$(j9args /lsdsrc/lsd.sh.stock swdl)" ] && [ "$(cat $OTA/hmi_starts)" = 0 ]' "firmware update mode: exactly stock, not counted"
 rm $OTA/hmi_starts; mkdir $OTA/hmi_starts
-ok '[ "$(hmi 2>/dev/null)" = "-Xbootclasspath/a:/ifs/lsd.jxe" ]' "counter cannot be written: stock"
+ok '[ "$(hmi)" = "$STOCKARGS" ]' "counter cannot be written: stock"
 rmdir $OTA/hmi_starts; echo 0 > $OTA/hmi_starts
 mv $M/cpnav/cpnav-cluster.jar /tmp/jar
-ok '[ "$(hmi)" = "-Xbootclasspath/a:/ifs/lsd.jxe" ] && [ "$(cat $OTA/hmi_starts)" = 0 ]' "jar missing: stock, not counted"
+ok '[ "$(hmi)" = "$STOCKARGS" ] && [ "$(cat $OTA/hmi_starts)" = 0 ]' "jar missing: stock, not counted"
 mv /tmp/jar $M/cpnav/cpnav-cluster.jar
 mv $OTA /tmp/ota
-ok '[ "$(hmi)" = "-Xbootclasspath/a:/ifs/lsd.jxe" ]' "no /mnt/ota/cpnav: stock"
+ok '[ "$(hmi)" = "$STOCKARGS" ]' "no /mnt/ota/cpnav: stock"
 mv /tmp/ota $OTA
+cp $M/cpnav/gate.sh /tmp/gate
+rm $M/cpnav/gate.sh
+ok '[ "$(hmi)" = "$STOCKARGS" ] && [ "$(cat $OTA/hmi_starts)" = 0 ]' "gate.sh missing: stock"
+: > $M/cpnav/gate.sh
+ok '[ "$(hmi)" = "$STOCKARGS" ] && [ "$(cat $OTA/hmi_starts)" = 0 ]' "gate.sh empty: stock"
+head -c 1200 /tmp/gate > $M/cpnav/gate.sh
+ok '[ "$(hmi)" = "$STOCKARGS" ]' "gate.sh cut short: stock"
+printf 'if [ x = x ]; then\n' > $M/cpnav/gate.sh
+ok '[ "$(hmi)" = "$STOCKARGS" ]' "gate.sh with a syntax error: stock"
+echo 0 > $OTA/hmi_starts
+cp /tmp/gate $M/cpnav/gate.sh
+ok '[ -z "$(/bin/sh $M/cpnav/gate.sh normal 2>&1)" ] && [ "$(cat $OTA/hmi_starts)" = 1 ]' "gate.sh prints nothing"
+echo 0 > $OTA/hmi_starts
 
 echo "########## 3. launcher"
 sed 's|^REAL=.*|REAL=/fake/real-mm-ipod|' /eso/bin/apps/mm-ipod > /fake/launcher; chmod +x /fake/launcher
@@ -112,7 +150,7 @@ echo "########## 4. second run (update) resets the counter"
 echo 3 > $OTA/hmi_starts
 run
 ok '[ $rc = 0 ] && [ "$(cat $OTA/hmi_starts)" = 0 ]' "counter reset to 0"
-ok 'grep -q "cpnav block already there" /tmp/out.txt && [ "$(sha $LSD)" = $OURS ]' "lsd.sh left as is"
+ok 'grep -q "cpnav lines already there" /tmp/out.txt && [ "$(sha $LSD)" = $OURS ]' "lsd.sh left as is"
 ok '[ "$(sha $M/cpnav/lsd.sh.stock)" = $STOCK ]' "backup still stock"
 
 echo "########## 5. MUSIC_ONLY"
@@ -200,7 +238,7 @@ touch $PKG/UNINSTALL
 run
 ok '[ "$(sha $LSD)" = $OURS ] && [ ! -e $M/cpnav/cpnav-cluster.jar ]' "lsd.sh kept (block inert), jar removed"
 ok 'grep -q "could NOT restore" /tmp/out.txt && ! grep -q "^Removed." /tmp/out.txt' "reported as a failure, not as removed"
-ok '[ "$(hmi)" = "-Xbootclasspath/a:/ifs/lsd.jxe" ]' "inert block: stock HMI start"
+ok '[ "$(hmi)" = "$STOCKARGS" ]' "cpnav lines without gate.sh: exactly stock"
 
 echo "########## 13. a copy that goes wrong on the unit never replaces lsd.sh"
 # 12 left its UNINSTALL marker (that uninstall failed on purpose)
@@ -223,12 +261,24 @@ case "$2" in *cpnav-cluster.jar.new) echo x >> "$2" ;; esac
 ' > /fake/cp
 run
 ok '[ "$(sha $LSD)" = $STOCK ] && [ ! -e $M/cpnav/cpnav-cluster.jar ] && [ ! -e $M/cpnav/cpnav-cluster.jar.new ]' "damaged jar copy: not installed, lsd.sh stock"
-ok 'grep -q "copied jar does not match" /tmp/out.txt' "reported"
+ok 'grep -q "copied jar or gate.sh does not match" /tmp/out.txt' "reported"
 rm /fake/cp
 run
 ok '[ "$(sha $LSD)" = $OURS ] && [ "$(stat -c %a $LSD)" = 755 ] && grep -q "^Installed." /tmp/out.txt' "good copy: installed"
 touch $PKG/UNINSTALL; run; rm -f $PKG/UNINSTALL.done
 ok '[ "$(sha $LSD)" = $STOCK ] && [ "$(stat -c %a $LSD)" = 755 ]' "uninstall: stock lsd.sh, mode 755"
+
+echo "########## 14. no SSH on the unit: the cluster part waits for it"
+mv $INETD /tmp/inetd.conf
+run
+ok '[ "$(sha $LSD)" = $STOCK ] && [ ! -e $M/cpnav/cpnav-cluster.jar ] && [ ! -e $M/cpnav/gate.sh ]' "cluster part not installed"
+ok '[ -f $M/cpnav/libcpnav.so ] && [ -f $M/eso/bin/apps/mm-ipod ]' "iPhone part installed"
+ok 'grep -q "STOP (cluster part): SSH is not installed" /tmp/out.txt && grep -q "Only the iPhone part" /tmp/out.txt' "reason given"
+touch $PKG/SKIP_SSH_CHECK
+run
+ok '[ "$(sha $LSD)" = $OURS ] && [ -f $M/cpnav/gate.sh ] && grep -q "SSH check skipped" /tmp/out.txt' "SKIP_SSH_CHECK: installed"
+rm $PKG/SKIP_SSH_CHECK
+mv /tmp/inetd.conf $INETD
 
 echo "== $n checks, $fails failed ($RUNSH)"
 exit $fails

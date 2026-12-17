@@ -1,0 +1,32 @@
+cpnav - getting back to stock over SSH when the screen stays black
+
+If the screen stays black after installing, first restart up to three more times (hold the
+power button about 10 seconds each time). The fourth start is stock. If that does not help,
+use SSH. It runs on the unit even when the screen does not start.
+
+Connecting
+  Best: a USB network adapter in the car's USB socket. The unit sets this up itself,
+  without the screen. Adapters it knows: D-Link DUB-E100 (rev B1 or C1), or one with an
+  ASIX AX88178 or SMSC9500 chip. Plug a network cable from it into the Mac, set the Mac's
+  network port to the manual address 172.16.250.1 (subnet mask 255.255.255.0), then, in the
+  mib2-carplay-cluster folder on the Mac:
+      tools/unit-ssh.sh usb
+  The unit is 172.16.250.248. Without that folder, the same thing by hand:
+      ssh -i ~/.ssh/mib2_rsa -o HostKeyAlgorithms=+ssh-rsa -o PubkeyAcceptedAlgorithms=+ssh-rsa root@172.16.250.248
+
+  Over Wi-Fi: join the car's hotspot from the Mac, then:
+      tools/unit-ssh.sh wifi
+  The unit is 10.173.189.1 on its own hotspot. Wi-Fi is less certain with a black screen.
+
+Back to stock (type these on the unit after logging in)
+  mount -uw /mnt/app
+  rm -f /mnt/app/cpnav/gate.sh
+  cp /mnt/app/cpnav/lsd.sh.stock /mnt/app/eso/hmi/lsd/lsd.sh
+  mount -ur /mnt/app
+  Then hold the power button about 10 seconds.
+
+  The rm line alone is enough: without gate.sh the cpnav lines in lsd.sh do nothing.
+  The cp line puts back the stock lsd.sh as well. Later, run the custom script with
+  UNINSTALL on the card to remove the rest.
+
+What lsd.sh decided at the last start: cat /mnt/ota/cpnav/lsd.log
