@@ -12,6 +12,8 @@
 #   tools/unit-ssh.sh wifi [command]          SSH to 10.173.189.1: the car's own hotspot, the only
 #                                             Wi-Fi link M.I.B.'s Install SSHD opens
 #   tools/unit-ssh.sh <address> [command]     SSH to any other address
+#   tools/unit-ssh.sh logs [address]          copy the cpnav and system logs over SSH (default
+#                                             address: the hotspot) into build/logs/<time>/
 #
 # The unit's firewall drops every incoming connection when the unit has joined another
 # network (for example an iPhone hotspot), so neither works that way.
@@ -39,11 +41,40 @@ case "${1:-}" in
         command -v telnet > /dev/null || { echo "unit-ssh: no telnet; run: brew install telnet" >&2; exit 1; }
         exec telnet 172.16.250.248 ;;
     wifi) HOST=10.173.189.1 ;;
-    ''|-h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+    logs) HOST=${2:-10.173.189.1} ;;
+    ''|-h|--help) sed -n '2,22p' "$0"; exit 0 ;;
     *) HOST=$1 ;;
 esac
-shift
 [ -f "$KEY" ] || { echo "unit-ssh: no $KEY; run: tools/unit-ssh.sh setup /Volumes/<card>" >&2; exit 1; }
+unit() {
+    # -n: the list below is on stdin, and ssh would pass it to the unit
+    ssh -n -i "$KEY" -o IdentitiesOnly=yes \
+        -o HostKeyAlgorithms=+ssh-rsa -o PubkeyAcceptedAlgorithms=+ssh-rsa \
+        -o UserKnownHostsFile="$HOME/.ssh/known_hosts_mib2" -o ConnectTimeout=10 \
+        root@"$HOST" "$@"
+}
+if [ "$1" = logs ]; then
+    OUT=$(cd "$(dirname "$0")/.." && pwd)/build/logs/$(date +%Y%m%d-%H%M%S)
+    mkdir -p "$OUT"
+    # name|command on the unit (absolute paths: a command over SSH does not read .profile)
+    while IFS='|' read -r name cmd; do
+        printf '%s ... ' "$name"
+        if unit "$cmd" > "$OUT/$name" 2>&1; then echo ok; else echo "failed (kept what came back)"; fi
+    done <<'LIST'
+cluster.log|cat /tmp/VCAndroidAuto.log
+lsd-decision.txt|cat /mnt/ota/cpnav/lsd.log
+hmi-starts.txt|cat /mnt/ota/cpnav/hmi_starts
+pps-cpnav-rg.txt|cat /ramdisk/pps/cpnav/rg
+shmem-logs.txt|for f in /dev/shmem/*.log; do echo "=== $f"; cat $f; done
+installed-files.txt|ls -l /mnt/app/eso/bin/apps/mm-ipod /mnt/app/cpnav /mnt/ota/cpnav
+mmx-sloginfo.txt|/bin/sloginfo
+mmx-pidin-times.txt|/bin/pidin times
+rcc-sloginfo.txt|on -f rcc /bin/sloginfo
+LIST
+    echo "unit-ssh: logs in $OUT"
+    exit 0
+fi
+shift
 exec ssh -i "$KEY" -o IdentitiesOnly=yes \
     -o HostKeyAlgorithms=+ssh-rsa -o PubkeyAcceptedAlgorithms=+ssh-rsa \
     -o UserKnownHostsFile="$HOME/.ssh/known_hosts_mib2" -o ConnectTimeout=10 \
