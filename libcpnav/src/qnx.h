@@ -18,6 +18,8 @@
 #include <time.h>
 #include <stdarg.h>
 #include <sys/stat.h>
+#include <sys/mman.h>
+#include <errno.h>
 typedef unsigned char u8;
 typedef unsigned short u16;
 typedef unsigned int u32;
@@ -49,6 +51,13 @@ struct timespec {
 #define SEEK_SET 0
 #define CLOCK_MONOTONIC 2
 #define RTLD_NEXT ((void *)-3)
+/* QNX's own values, not Linux's: 0x100/0x200/0x300 from libcgdrv.so and CarPlay Maps'
+ * security bridge (mprotect(..., 0x300)), 0xb00 (read, write, no cache) and 0xf00 from the
+ * unit's mmap calls, which leaves 0x400 for execute. MS_SYNC as the unit's cache_op_msync_flush. */
+#define PROT_READ 0x100
+#define PROT_WRITE 0x200
+#define PROT_EXEC 0x400
+#define MS_SYNC 2
 
 extern void *dlsym(void *handle, const char *name);
 extern int open(const char *path, int flags, ...);
@@ -67,6 +76,11 @@ extern int clock_gettime(int clk, struct timespec *ts);
 extern int getpid(void);
 extern int mkdir(const char *path, int mode);
 extern long time(long *t);
+extern int mprotect(void *addr, size_t len, int prot);
+extern int msync(void *addr, size_t len, int flags);
+extern int unlink(const char *path);
+extern int *__get_errno_ptr(void);
+#define errno (*__get_errno_ptr())
 
 #endif /* CPNAV_TEST */
 

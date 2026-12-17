@@ -46,6 +46,10 @@
 #define HOOK_WORD0 0xe3052702u
 #define HOOK_WORD1 0xe1530002u
 
+/* In RAM (cleared when the unit restarts): the dispatch hook is in, not yet proven. */
+#define UNPROVEN "/dev/shmem/cpnav.hook-unproven"
+#define HOOK_PROVEN_MSGS 20u
+
 /* ---- driver packet layout (from packet_addparam_blob / link_send_message) ---- */
 #define PKT_BASE(p) (*(u8 **)((u8 *)(p) + 24))
 #define PKT_TOTAL(p) (*(u32 *)((u8 *)(p) + 28))
@@ -74,6 +78,8 @@ static push_fn f_push;
 static ident_fn orig_sendmsgs, orig_recvmsgs, orig_last;
 
 static int g_installed;
+static int g_install_pid;
+static u32 g_hook_msgs; /* messages through the hook, counted up to HOOK_PROVEN_MSGS */
 static int g_disable_ident; /* set after IdentificationRejected */
 static int g_ident_added;   /* our additions were in the last IdentificationInformation */
 static int g_add_fail;
@@ -459,9 +465,49 @@ static void on_maneuver(const u8 *p, u32 len)
 
 /* ------------------------------------------------------------------ dispatch hook */
 
+/*
+ * The hook is unproven from the patch until HOOK_PROVEN_MSGS messages went through it, or until
+ * mm-ipod exits normally. A marker in RAM says so. If an mm-ipod dies while it is there, the next
+ * one does not patch, until the unit restarts: a faulty hook costs CarPlay one connection.
+ */
+static int file_exists(const char *path)
+{
+    int fd = open(path, O_RDONLY);
+    if (fd < 0)
+        return 0;
+    close(fd);
+    return 1;
+}
+
+static int hook_mark(void)
+{
+    char buf[16];
+    int fd = open(UNPROVEN, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    int n;
+    if (fd < 0)
+        return -1;
+    n = snprintf(buf, sizeof(buf), "%d\n", getpid());
+    write(fd, buf, n > 0 ? (size_t)n : 0);
+    close(fd);
+    return 0;
+}
+
+static void hook_seen(u32 id)
+{
+    if (g_hook_msgs >= HOOK_PROVEN_MSGS)
+        return;
+    if (++g_hook_msgs == 1)
+        cplog_sd("hook: first message %04x through the dispatch hook", id);
+    if (g_hook_msgs == HOOK_PROVEN_MSGS) {
+        unlink(UNPROVEN);
+        cplog_sd("hook: proven (%u messages)", g_hook_msgs);
+    }
+}
+
 int cpnav_on_msg(void *ctx, u32 id, const u8 *p, u32 len)
 {
     id &= 0xffff;
+    hook_seen(id);
     if ((id >> 8) != 0x52 && id != 0x1d03)
         cplog("rx %04x (%u bytes)", id, len);
     switch (id) {
@@ -505,20 +551,69 @@ int cpnav_on_msg(void *ctx, u32 id, const u8 *p, u32 len)
     return 0;
 }
 
+/* ------------------------------------------------------------------ code patch */
+
+#define CODE_PAGE 4096u
+
+/*
+ * Writes n words of code at addr, the way CarPlay Maps patches the unit's memory: the page is made
+ * writable (the process gets its own copy of it), written, its data cache written back so that
+ * instruction fetches read the new words, and made read+execute again. The Cortex-A9 instruction
+ * cache is physically tagged, so lines cached from the shared page cannot hit the new copy; words
+ * in one 32-byte line reach memory together, so a fetch sees all old or all new words.
+ *
+ * Returns 0 when the words read back, -1 if the page could not be made writable (nothing
+ * written), -2 if they do not read back. *warn: bit 1 the cache write-back failed (the line
+ * reaches memory when it is evicted), bit 2 the page stayed writable. *err: errno of the first
+ * failing call.
+ */
+static int patch_code(u32 addr, const u32 *words, int n, int *err, int *warn)
+{
+    u32 page = addr & ~(CODE_PAGE - 1);
+    u32 len = ((addr + (u32)n * 4 + CODE_PAGE - 1) & ~(CODE_PAGE - 1)) - page;
+    volatile u32 *dst = (volatile u32 *)addr;
+    int i;
+    *err = 0;
+    *warn = 0;
+    if (mprotect((void *)page, len, PROT_READ | PROT_WRITE | PROT_EXEC) != 0) {
+        *err = errno;
+        return -1;
+    }
+    for (i = 0; i < n; i++)
+        dst[i] = words[i];
+    if (msync((void *)page, len, MS_SYNC) != 0) {
+        *err = errno;
+        *warn |= 1;
+    }
+    if (mprotect((void *)page, len, PROT_READ | PROT_EXEC) != 0) {
+        if (!*err)
+            *err = errno;
+        *warn |= 2;
+    }
+    return memcmp((const void *)addr, words, (size_t)n * 4) == 0 ? 0 : -2;
+}
+
 /* ------------------------------------------------------------------ install */
 
 #ifndef CPNAV_TEST
-static int write_text(u32 addr, const u32 *words, int n)
+/* the first way tried on the unit (cpnav 2): procfs refused it; kept as the fallback */
+static int write_text(u32 addr, const u32 *words, int n, int *err)
 {
     int fd = open("/proc/self/as", O_RDWR);
     int w;
-    if (fd < 0)
+    *err = 0;
+    if (fd < 0) {
+        *err = errno;
         return -1;
+    }
     if (lseek64(fd, (off64_t)addr, SEEK_SET) != (off64_t)addr) {
+        *err = errno;
         close(fd);
         return -2;
     }
     w = write(fd, words, n * 4);
+    if (w != n * 4)
+        *err = errno;
     close(fd);
     if (w != n * 4)
         return -3;
@@ -531,7 +626,8 @@ static void install(void *h)
 {
     u32 base, *funcs, words[2];
     void *lh = dlsym(h, "link_handle_iap2pkt");
-    int e;
+    const char *how;
+    int e, err = 0, warn = 0;
     if (!lh) {
         cplog_sd("install: link_handle_iap2pkt not found");
         return;
@@ -572,13 +668,48 @@ static void install(void *h)
     g_cpnav_cont = base + OFF_CONT;
     g_cpnav_done = base + OFF_DONE;
 
-    words[0] = 0xe51ff004u; /* ldr pc, [pc, #-4] */
-    words[1] = (u32)&cpnav_tramp;
-    e = write_text(base + OFF_HOOK, words, 2);
-    if (e) {
-        cplog_sd("install: could not patch the dispatch (%d); nothing changed", e);
+    if (file_exists(UNPROVEN)) {
+        cplog_sd("install: an earlier mm-ipod ended before the hook was proven;"
+                 " not patching until the unit restarts");
         return;
     }
+    if (hook_mark() != 0) {
+        cplog_sd("install: cannot write %s; not patching without it", UNPROVEN);
+        return;
+    }
+
+    words[0] = 0xe51ff004u; /* ldr pc, [pc, #-4] */
+    words[1] = (u32)&cpnav_tramp;
+    how = "mprotect";
+    e = patch_code(base + OFF_HOOK, words, 2, &err, &warn);
+    if (e == -1) {
+        cplog_sd("install: mprotect refused (errno %d); trying /proc/self/as", err);
+        how = "/proc/self/as";
+        e = write_text(base + OFF_HOOK, words, 2, &err);
+        if (e) {
+            cplog_sd("install: could not patch the dispatch (/proc/self/as %d, errno %d); nothing changed",
+                     e, err);
+            unlink(UNPROVEN);
+            return;
+        }
+    } else if (e == -2) {
+        u32 orig[2];
+        int err2, warn2;
+        orig[0] = HOOK_WORD0;
+        orig[1] = HOOK_WORD1;
+        cplog_sd("install: the patched words do not read back (errno %d); putting the original back", err);
+        if (patch_code(base + OFF_HOOK, orig, 2, &err2, &warn2) == 0) {
+            unlink(UNPROVEN);
+            cplog_sd("install: original back; nothing changed");
+        } else {
+            cplog_sd("install: could not put the original back (errno %d)", err2);
+        }
+        return;
+    }
+    if (warn & 1)
+        cplog_sd("install: cache write-back failed (errno %d); the hook starts when the line is evicted", err);
+    if (warn & 2)
+        cplog_sd("install: the page stayed writable (errno %d)", err);
 
     orig_sendmsgs = (ident_fn)funcs[13];
     orig_recvmsgs = (ident_fn)funcs[15];
@@ -587,7 +718,9 @@ static void install(void *h)
     funcs[15] = (u32)&my_recvmsgs;
     funcs[47] = (u32)&my_last;
     g_installed = 1;
-    cplog_sd("install: ok (dispatch hook + identification wrappers)");
+    g_install_pid = getpid();
+    cplog_sd("install: ok (dispatch hook via %s, identification wrappers); hook unproven until %u messages",
+             how, HOOK_PROVEN_MSGS);
 }
 
 /* ------------------------------------------------------------------ entry points */
@@ -615,13 +748,18 @@ __attribute__((constructor)) static void cpnav_init(void)
     ts(&s, &ms);
     if (dir && dir[0])
         snprintf(g_logpath, sizeof(g_logpath), "%s/cpnav-%ld-%d.log", dir, time(0), getpid());
-    cplog_sd("cpnav 2 loaded into pid %d (uptime %lds)", getpid(), s);
+    cplog_sd("cpnav 3 loaded into pid %d (uptime %lds)", getpid(), s);
 }
 
 /* mm-ipod exits (iPhone unplugged): tell the cluster the route is over. Not in a forked child:
  * it inherits the route but is not the process talking to the iPhone. */
 __attribute__((destructor)) static void cpnav_fini(void)
 {
+    /* a normal exit: the hook did not crash this mm-ipod */
+    if (g_installed && g_hook_msgs < HOOK_PROVEN_MSGS && getpid() == g_install_pid) {
+        unlink(UNPROVEN);
+        cplog_sd("exit: normal exit after %u hook messages; marker removed", g_hook_msgs);
+    }
     if (!g_rg.seq || getpid() != g_owner_pid)
         return;
     g_rg.state = 0;

@@ -12,6 +12,9 @@
 #   tools/unit-ssh.sh wifi [command]          SSH to 10.173.189.1: the car's own hotspot, the only
 #                                             Wi-Fi link M.I.B.'s Install SSHD opens
 #   tools/unit-ssh.sh <address> [command]     SSH to any other address
+#   tools/unit-ssh.sh push-lib [address]      put libcpnav/build/libcpnav.so on the unit (checked
+#                                             with the RCC's sha1sum); it loads at the next
+#                                             iPhone connection
 #   tools/unit-ssh.sh logs [address]          copy the cpnav logs, and the system logs and process
 #                                             start times of both processors (the start-up
 #                                             timeline), over SSH (default address: the hotspot)
@@ -44,8 +47,8 @@ case "${1:-}" in
         command -v telnet > /dev/null || { echo "unit-ssh: no telnet; run: brew install telnet" >&2; exit 1; }
         exec telnet 172.16.250.248 ;;
     wifi) HOST=10.173.189.1 ;;
-    logs) HOST=${2:-10.173.189.1} ;;
-    ''|-h|--help) sed -n '2,25p' "$0"; exit 0 ;;
+    logs|push-lib) HOST=${2:-10.173.189.1} ;;
+    ''|-h|--help) sed -n '2,28p' "$0"; exit 0 ;;
     *) HOST=$1 ;;
 esac
 [ -f "$KEY" ] || { echo "unit-ssh: no $KEY; run: tools/unit-ssh.sh setup /Volumes/<card>" >&2; exit 1; }
@@ -57,6 +60,28 @@ unit() {
         -o UserKnownHostsFile="$HOME/.ssh/known_hosts_mib2" -o ConnectTimeout=10 \
         root@"$HOST" "$@"
 }
+if [ "$1" = push-lib ]; then
+    LIB=$(cd "$(dirname "$0")/.." && pwd)/libcpnav/build/libcpnav.so
+    D=/mnt/app/cpnav
+    [ -f "$LIB" ] || { echo "unit-ssh: no $LIB; run: make lib" >&2; exit 1; }
+    want=$(shasum "$LIB" | cut -d' ' -f1)
+    echo "unit-ssh: copying libcpnav.so ($want)"
+    # no -n here: the library goes over stdin
+    ssh -o LogLevel=ERROR -i "$KEY" -o IdentitiesOnly=yes \
+        -o HostKeyAlgorithms=+ssh-rsa -o PubkeyAcceptedAlgorithms=+ssh-rsa -o WarnWeakCrypto=no \
+        -o UserKnownHostsFile="$HOME/.ssh/known_hosts_mib2" -o ConnectTimeout=10 \
+        root@"$HOST" "mount -uw /mnt/app && cat > $D/libcpnav.so.new" < "$LIB"
+    got=$(unit "on -f rcc /usr/bin/sha1sum /net/mmx$D/libcpnav.so.new" | cut -d' ' -f1)
+    if [ "$got" != "$want" ]; then
+        echo "unit-ssh: the copy on the unit does not match ($got); removed, nothing changed" >&2
+        unit "rm -f $D/libcpnav.so.new; mount -ur /mnt/app"
+        exit 1
+    fi
+    # the running mm-ipod keeps the old file; a new marker would block the new build
+    unit "chmod 755 $D/libcpnav.so.new && mv -f $D/libcpnav.so.new $D/libcpnav.so && mount -ur /mnt/app && rm -f /dev/shmem/cpnav.hook-unproven && ls -l $D/libcpnav.so"
+    echo "unit-ssh: installed and checked. It loads at the next iPhone connection: unplug the iPhone and plug it back in."
+    exit 0
+fi
 if [ "$1" = logs ]; then
     OUT=$(cd "$(dirname "$0")/.." && pwd)/build/logs/$(date +%Y%m%d-%H%M%S)
     mkdir -p "$OUT"
