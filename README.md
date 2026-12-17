@@ -57,11 +57,14 @@ had become 516301824. Its track text updated only when you re-entered the media 
   soon after it comes up is caught. After 3 starts in which it never did, the HMI starts stock
   until the installer runs again. Both jars report this way. In firmware update mode the jar is
   never loaded.
-- **SSH first.** The installer leaves out the cluster part until M.I.B.'s SSH server is on the
-  unit (`SKIP_SSH_CHECK` on the card overrides this). SSH runs from the unit's own start-up,
-  not the screen interface. With a USB network adapter in the car it is at 172.16.250.248.
+- **A way back first.** The installer leaves out the cluster part until M.I.B.'s SSH server is
+  on the unit (`SKIP_SSH_CHECK` on the card overrides this). The unit's firewall decides which
+  link can reach what: with a USB network adapter (172.16.250.248, set up by the unit's USB
+  launcher, not the screen interface) only telnet gets in, not SSH; SSH works on the unit's own
+  hotspot (10.173.189.1); nothing gets in while the unit is a client of another Wi-Fi network.
+  Telnet needs a root password (M.I.B. -> CONFIG -> Set root password).
   `installer/mod/cpnav/RECOVERY.txt` has the commands back to stock, and `tools/unit-ssh.sh`
-  connects with the options the unit's OpenSSH 5.2 needs.
+  connects (telnet for `usb`, SSH with the options OpenSSH 5.2 needs for `wifi`).
 - **Simulated unit.** `installer/sim/run.sh` runs the installer and the whole patched `lsd.sh`
   (sourced as `runHMI.sh` does, with a fake J9 that records its command line) under dash, bash,
   mksh and posh. mksh and posh descend from pdksh, like the unit's QNX ksh.
