@@ -1,0 +1,7 @@
+#!/bin/ksh
+read answer
+echo "mkqnx6fs $* answer=$answer" >> "$SIM/calls"
+[ "$SCENARIO" = mkfail ] && { echo "mkqnx6fs: error" >&2; exit 1; }
+[ "$answer" = y ] || exit 1
+[ -f "$SIM/mounted" ] && { echo "mkqnx6fs: device is mounted" >&2; exit 1; }
+rm -rf "$SIM/navdb"/* "$SIM/navdb"/.[!.]* 2>/dev/null; mkdir -p "$SIM/navdb/.boot"; exit 0

@@ -1,0 +1,3 @@
+#!/bin/ksh
+[ "$SCENARIO" = hang ] && sleep 60
+echo "fake rcc slog"

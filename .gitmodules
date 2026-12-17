@@ -1,0 +1,6 @@
+[submodule "third_party/mib2-android-auto-vc"]
+	path = third_party/mib2-android-auto-vc
+	url = https://github.com/MacsInSpace/mib2-android-auto-vc
+[submodule "third_party/jxe2jar"]
+	path = third_party/jxe2jar
+	url = https://github.com/luka-dev/jxe2jar

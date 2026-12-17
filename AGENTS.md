@@ -1,0 +1,13 @@
+# Agent notes
+
+- Never commit anything from `firmware/` or the M.I.B. backup (VW/Harman files, EEPROM, keys).
+  `.gitignore` covers `firmware/` and `build/`.
+- `make check` must pass before a change goes to the SD card. If a stock check changes, review
+  the diff in `build/cluster/checks.txt` before you update `cluster/expected-checks.txt`.
+- If `installer/lsd-block.sh` changes, `make package` prints the new SHA-1 for `LSD_OURS_SHA`
+  in `installer/mod/cpnav/cpnav.sh`. Update it and rerun `make check`.
+- Java in `cluster/overlay/src` must stay Java 1.2-level (no StringBuilder, generics, autoboxing,
+  String.split, regex) and ASCII-only (use `\uXXXX` escapes). The build checks the first part.
+- Shell that runs on the unit (installer, launcher, `lsd.sh` block) must work in QNX ksh, with no
+  awk, and must name the processor (`/net/mmx`, `/net/rcc`) for every path and command.
+- The user has no scan tool (no VCDS, no OBDeleven); don't suggest one.

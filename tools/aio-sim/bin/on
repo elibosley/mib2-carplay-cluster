@@ -1,0 +1,21 @@
+#!/bin/ksh
+# Stub for QNX "on -f mmx <cmd>". State lives in $SIM.
+[ "$1" = "-f" ] && shift 2
+echo "on: $*" >> "$SIM/calls"
+case "$1" in
+  df)
+    if [ "$2" = "-h" ]; then echo "fake df -h"; exit 0; fi
+    if [ -f "$SIM/mounted" ]; then echo "$(cat $SIM/devname)   1000 500 500 50% /mnt/navdb/"; exit 0; fi
+    echo "df: /mnt/navdb: No such file or directory" >&2; exit 1 ;;
+  umount)
+    [ "$SCENARIO" = umountfail ] && { echo "umount: busy" >&2; exit 1; }
+    rm -f "$SIM/mounted"; exit 0 ;;
+  mount)
+    touch "$SIM/mounted"; exit 0 ;;
+  /bin/sh)
+    PATH="$SIMBIN:$PATH" /bin/sh -c "$3"; exit $? ;;
+  sloginfo)
+    [ "$SCENARIO" = hang ] && sleep 60; echo "fake mmx slog"; exit 0 ;;
+  pidin) echo "fake mmx pidin"; exit 0 ;;
+  *) "$@" ;;
+esac

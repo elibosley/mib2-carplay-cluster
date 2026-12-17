@@ -1,9 +1,117 @@
 # mib2-carplay-cluster
 
-CarPlay route guidance for the instrument cluster of a VW Golf Mk7 with a Discover Pro
-MIB2 High head unit (Harman MHI2, firmware MU1427, MHI2_ER_VWG11_K3342_1).
+CarPlay on the instrument cluster of a VW Golf Mk7 GTI (Ireland) with a Discover Pro MIB2 High
+head unit: Harman MHI2, HW 052, part 3G0035050D, firmware MU1427 (MHI2_ER_VWG11_K3342_1).
 
-This first commit is stage 1 exactly as it was copied to the SD card on 2026-12-16:
-`libcpnav`, an LD_PRELOAD library for mm-ipod that asks the iPhone for iAP2 route guidance,
-logs it and publishes the current turn to PPS (`/ramdisk/pps/cpnav/rg`). The installer runs
-from the M.I.B. custom script. See `docs/iap2-route-guidance-spec.md` for the protocol.
+Stock, the cluster shows only "Apple CarPlay" for CarPlay audio and no turn arrows for Apple
+Maps. This add-on adds:
+
+- **Track text:** title, artist and album of the CarPlay track in the cluster's media line.
+- **Turn arrows:** the next turn, the distance bar and the road name from the iPhone's route,
+  in the cluster's navigation view.
+
+**Status (2026-12-17):** built and tested off the car only: host tests, checks against the
+unit's own class library, and the installer on a simulated unit. Not yet run in the car. Stage
+1 (the iPhone part alone, first commit) is on the SD card but has not been run either.
+
+## How it works
+
+```
+iPhone --iAP2--> mm-ipod + libcpnav.so --PPS /ramdisk/pps/cpnav/rg--> HMI (J9) + cpnav-cluster.jar --BAP--> cluster
+```
+
+1. **iPhone part, `libcpnav/`.** An LD_PRELOAD library for `mm-ipod`, the process that talks iAP2
+   to the iPhone. It declares a RouteGuidanceDisplayComponent in the accessory identification,
+   sends StartRouteGuidanceUpdates, decodes RouteGuidanceUpdate (0x5201) and
+   RouteGuidanceManeuverUpdate (0x5202), and publishes the current turn as a PPS object. It checks
+   the driver build byte for byte before it changes anything. If the iPhone rejects the
+   identification, it switches its additions off and the driver retries with the stock
+   identification. A launcher at `/mnt/app/eso/bin/apps/mm-ipod` (found first through `PATH`)
+   starts the stock `mm-ipod` with the library.
+2. **Cluster part, `cluster/`.** A jar loaded in front of the stock HMI classes. It is built from
+   [MacsInSpace/mib2-android-auto-vc](https://github.com/MacsInSpace/mib2-android-auto-vc)
+   (Android Auto data to the cluster, plus CarPlay track text), adapted to K3342 and extended by
+   the `cpnav` overlay (`cluster/overlay/`). The overlay reads the PPS object every 500 ms and
+   feeds CarPlay turns into the fork's NavigationHandler.
+3. **Installer, `installer/`.** Runs from the M.I.B. custom script. It checks every stock file it
+   depends on by SHA-1 and copies through `.new` files. It changes only one stock file,
+   `lsd.sh`, and keeps a checked backup of it.
+
+### Fixes to the fork
+
+The fork's K3342 classes carried listener IDs scrambled by an old jxe2jar. For example, 2410014
+had become 516301824. Its track text updated only when you re-entered the media screen.
+`cluster/fixups.sh` sets the values from this unit's own stock bytecode. It also adds the stock
+`throws` clauses and the nested class names that the newer converter keeps.
+
+### Safety
+
+- **Boot counter.** The `lsd.sh` block counts HMI starts in `/mnt/ota/cpnav/hmi_starts`. The jar
+  resets the count to 0 when it starts. After 3 starts in which it never did, the HMI starts
+  stock. In firmware update mode the jar is never loaded.
+- **Stock compatibility.** Every replaced class keeps every stock member with the same
+  signature (`cluster/abi-check.sh`). Listener ID arrays and `ldc` constants are compared with
+  the stock classes. All of these reports must match `cluster/expected-checks.txt`, or the build
+  fails.
+- **Version checks.** The installer refuses a driver, `mm-ipod` or `lsd.sh` that is not the exact
+  MU1427 file. It leaves an `lsd.sh` changed by another add-on alone.
+- **Uninstall.** Put `UNINSTALL` on the card and run the script. Every file goes, and the stock
+  `lsd.sh` is restored from its checked backup.
+
+## Layout
+
+| Path | What |
+| --- | --- |
+| `libcpnav/` | iPhone part (C, freestanding, links only against the unit's libc imports); `test.sh` runs it under qemu-arm |
+| `cluster/` | jar build (`build-cluster.sh`), K3342 fixups, the cpnav overlay and its host tests, stock checks |
+| `installer/` | SD card files (`mod/`), the `lsd.sh` block, simulated-unit test (`sim/run.sh`) |
+| `tools/` | firmware import, packaging, copy to card, `lsd.sh` patcher, and the research tools used to read the firmware (IFS dump, ELF scan, iAP2 frames, AIO script simulation) |
+| `docs/iap2-route-guidance-spec.md` | iAP2 route guidance reference used for libcpnav |
+| `third_party/` | submodules pinned to the commits this was built and checked against |
+| `firmware/` | **not in git**: MU1427 files from the M.I.B. backup (`make firmware`) |
+
+## Build and test
+
+Needs Docker. Everything runs offline in the `mibdev` image.
+
+```sh
+git submodule update --init third_party/mib2-android-auto-vc
+make image
+make firmware BACKUP=/Volumes/MIB2/backup/MU1427-MHI2_ER_VWG11_K3342_1-AW7-MON04.11.1600063401
+make check        # libcpnav tests, both jars + 186 host tests + stock checks, installer sim (dash, bash)
+make card CARD=/Volumes/MIB2
+```
+
+`make firmware` copies `lsd.jxe`, `lsd.sh`, `mm-ipod` and `ipod-drvr-iap2.so` from the backup and
+checks their SHA-1s. If `firmware/lsd.jar` is missing, it converts `lsd.jxe` with the jxe2jar
+submodule, which is about 600 MB.
+
+## In the car
+
+See `installer/mod/cpnav/README.txt`, which is also on the card. In short: M.I.B. → Advanced
+Settings → Run Custom Script → "Run /mod/custom.sh from m.i.b. SD", then restart the unit by
+holding the power button about 10 seconds. Run the script again to save logs to
+`mod/cpnav/logs/`. Each log run also captures `pidin` and `sloginfo` from both processors, for
+the slow CarPlay start.
+
+## Open questions for the first car test
+
+- The fork's navigation classes were car-tested on P4521 firmware, not K3342. The K3342 classes
+  match them member for member, but the arrows have not been seen on this cluster yet.
+- Whether the iPhone sends the driving side (0x5202 field 8). Without it, roundabouts are drawn
+  anticlockwise until one maneuver carries it.
+- Whether QNX 6.5 runs the library's `.fini_array` at mm-ipod exit (the "route over" message). If
+  it doesn't, the route still ends 5 s after the last message once `/proc/<pid>` has gone.
+
+## Third-party code
+
+- [MacsInSpace/mib2-android-auto-vc](https://github.com/MacsInSpace/mib2-android-auto-vc), MIT
+  (fork of adi961/mib2-android-auto-vc). Submodule; changed at build time by
+  `cluster/fixups.sh` and `cluster/overlay.sh`.
+- [luka-dev/jxe2jar](https://github.com/luka-dev/jxe2jar): converts the unit's `lsd.jxe` to a
+  jar to compile against. Submodule, used only by `make firmware`.
+- DiPlay (github.com/shihabal3amri/DiPlay, GPL-3.0): the iAP2 route guidance details in `docs/`
+  were read from it. No code was copied.
+- [MacsInSpace/mib-cluster-map](https://github.com/MacsInSpace/mib-cluster-map), GPL: its
+  car-tested way of loading jars from `lsd.sh` (`-Xbootclasspath/p:`) is the model for the
+  block here. No code was copied.

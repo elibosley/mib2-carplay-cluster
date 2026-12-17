@@ -1,0 +1,369 @@
+package cpnav;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/** Host tests for the pure cpnav classes (no unit classes, no JUnit). Exit code 1 on failure. */
+public final class AllTests {
+    private static int failures;
+    private static int checks;
+
+    public static void main(String[] args) throws Exception {
+        parser();
+        turnMap();
+        trackerNormalRoute();
+        trackerWriterGone();
+        trackerStale();
+        trackerObjectMissing();
+        trackerNativeGuidance();
+        trackerTypeNotYetKnown();
+        trackerDrivingSideRemembered();
+        trackerRestartAndFirstReading();
+        System.out.println(checks + " checks, " + failures + " failed");
+        System.exit(failures == 0 ? 0 : 1);
+    }
+
+    static void check(boolean ok, String what) {
+        checks++;
+        if (!ok) {
+            failures++;
+            System.out.println("FAIL: " + what);
+        }
+    }
+
+    static void eq(Object want, Object got, String what) {
+        check(want == null ? got == null : want.equals(got), what + ": want <" + want + "> got <" + got + ">");
+    }
+
+    static byte[] utf8(String s) throws Exception {
+        return s.getBytes("UTF-8");
+    }
+
+    static RgState parse(String s) throws Exception {
+        byte[] b = utf8(s);
+        return RgParser.parse(b, b.length);
+    }
+
+    // ---------------------------------------------------------------- parser
+
+    static void parser() throws Exception {
+        // exactly what libcpnav's publish() writes, as PPS hands it back
+        RgState s = parse("@rg\nseq:n:12\npid:n:4567\nstate:n:1\nactive:n:1\nman_index:n:7\nman_type:n:33\n"
+                + "side:n:1\ndist_next:n:350\ndist_dest:n:12000\ntime_dest:n:900\neta:n:1766000000\n"
+                + "road::N11\nnext_road::Sr\u00e1id an R\u00ed\nsource::Maps\n");
+        check(s != null, "full object parses");
+        eq(Long.valueOf(12), Long.valueOf(s.seq), "seq");
+        eq(Integer.valueOf(4567), Integer.valueOf(s.pid), "pid");
+        eq(Integer.valueOf(1), Integer.valueOf(s.state), "state");
+        eq(Integer.valueOf(7), Integer.valueOf(s.manIndex), "man_index");
+        eq(Integer.valueOf(33), Integer.valueOf(s.manType), "man_type");
+        eq(Integer.valueOf(1), Integer.valueOf(s.side), "side");
+        eq(Long.valueOf(350), Long.valueOf(s.distNext), "dist_next");
+        eq(Long.valueOf(12000), Long.valueOf(s.distDest), "dist_dest");
+        eq(Long.valueOf(900), Long.valueOf(s.timeDest), "time_dest");
+        eq("N11", s.road, "road");
+        eq("Sr\u00e1id an R\u00ed", s.nextRoad, "next_road with Irish fadas");
+        eq("Maps", s.source, "source");
+        eq("Sr\u00e1id an R\u00ed", s.displayRoad(), "display road prefers next_road");
+        check(s.routeActive() && !s.routeEnded(), "state 1 is active");
+
+        check(parse("") == null, "empty is null");
+        check(RgParser.parse(new byte[10], 0) == null, "len 0 is null");
+        check(RgParser.parse(new byte[10], -1) == null, "len -1 (read at EOF) is null");
+        check(parse("@rg\nstate:n:1\n") == null, "no seq is null");
+        check(RgParser.parse(null, 5) == null, "null buffer");
+
+        // a shorter new text over a longer old one (plain file, not PPS): new values win
+        s = parse("seq:n:9\nstate:n:2\nroad::A\nseq:n:8\nstate:n:1\nroad::Old Long Road\nsource::x");
+        eq(Long.valueOf(9), Long.valueOf(s.seq), "first seq wins");
+        eq(Integer.valueOf(2), Integer.valueOf(s.state), "first state wins");
+        eq("A", s.road, "first road wins");
+        check(s.routeEnded(), "state 2 ends");
+
+        // negative numbers, garbage numbers, CRLF, PPS qualifiers and deletions
+        s = parse("@rg\r\nseq:n:3\r\nman_index:n:-1\r\nman_type:n:-1\r\nside:n:-1\r\ndist_next:n:abc\r\n"
+                + "[n]state:n:4\r\n-road\r\nroad::\r\nnext_road::\r\nweird line\r\n::\r\nsource::Waze");
+        eq(Long.valueOf(3), Long.valueOf(s.seq), "CRLF seq");
+        eq(Integer.valueOf(-1), Integer.valueOf(s.manIndex), "negative index");
+        eq(Integer.valueOf(-1), Integer.valueOf(s.side), "side unknown");
+        eq(Long.valueOf(-1), Long.valueOf(s.distNext), "garbage number stays unknown");
+        eq(Integer.valueOf(4), Integer.valueOf(s.state), "[n] qualifier dropped");
+        eq("", s.road, "deleted/empty road");
+        eq("Waze", s.source, "last line without newline");
+        eq("", s.displayRoad(), "no road at all");
+
+        // UTF-8: emoji (surrogate pair), malformed and truncated bytes, control characters
+        byte[] b = new byte[] { 's', 'e', 'q', ':', 'n', ':', '1', '\n', 'r', 'o', 'a', 'd', ':', ':',
+            (byte) 0xf0, (byte) 0x9f, (byte) 0x9a, (byte) 0x97, ' ', (byte) 0xff, 'A', (byte) 0xc3, '\n',
+            's', 'o', 'u', 'r', 'c', 'e', ':', ':', 'a', 0x01, 'b', (byte) 0xe2, (byte) 0x82 };
+        s = RgParser.parse(b, b.length);
+        eq("\ud83d\ude97 \ufffdA\ufffd", s.road, "emoji, bad byte, truncated sequence");
+        eq("a b\ufffd\ufffd", s.source, "control char to space, truncated 3-byte sequence");
+        eq("\ufffd", RgParser.utf8(new byte[] { (byte) 0xc0, (byte) 0x80 }, 0, 1), "overlong lead byte");
+        eq("\ufffd\ufffd", RgParser.utf8(new byte[] { (byte) 0xe0, (byte) 0x80, (byte) 0x80 }, 0, 2), "truncated");
+        eq("\ufffd\ufffd\ufffd", RgParser.utf8(new byte[] { (byte) 0xed, (byte) 0xa0, (byte) 0x80 }, 0, 3), "surrogate code point");
+        eq("\u20ac", RgParser.utf8(new byte[] { (byte) 0xe2, (byte) 0x82, (byte) 0xac }, 0, 3), "euro sign");
+        check(RgParser.number(utf8(" 42 "), 0, 4) == 42, "spaces around number");
+        check(RgParser.number(utf8("-"), 0, 1) == Long.MIN_VALUE, "lone minus");
+        check(RgParser.number(utf8("1234567890123456789"), 0, 19) == Long.MIN_VALUE, "too long");
+
+        // len shorter than the buffer: only len bytes count
+        b = utf8("seq:n:5\nstate:n:1\nroad::Abc");
+        s = RgParser.parse(b, b.length - 2);
+        eq("A", s.road, "parse honours len");
+    }
+
+    // ---------------------------------------------------------------- turn map
+
+    static void turnMap() {
+        TurnMap.Turn t;
+        for (int type = 0; type < 70; type++) {
+            check(TurnMap.map(type, true) != null && TurnMap.map(type, false) != null, "type " + type + " maps");
+        }
+        t = TurnMap.map(1, true);
+        check(t.event == TurnMap.EV_TURN && t.side == TurnMap.SIDE_LEFT, "1 left turn");
+        t = TurnMap.map(2, false);
+        check(t.event == TurnMap.EV_TURN && t.side == TurnMap.SIDE_RIGHT, "2 right turn");
+        t = TurnMap.map(28, true);
+        check(t.event == TurnMap.EV_ROUNDABOUT_ENTER_AND_EXIT && t.number == 1 && t.side == TurnMap.SIDE_LEFT && t.angle == 0,
+                "28 roundabout exit 1, clockwise in Ireland");
+        t = TurnMap.map(46, false);
+        check(t.event == TurnMap.EV_ROUNDABOUT_ENTER_AND_EXIT && t.number == 19 && t.side == TurnMap.SIDE_RIGHT,
+                "46 roundabout exit 19, anticlockwise on the right");
+        t = TurnMap.map(29, true);
+        check(t.number == 2, "29 is exit 2");
+        t = TurnMap.map(4, true);
+        check(t.event == TurnMap.EV_U_TURN && t.side == TurnMap.SIDE_RIGHT, "U-turn crosses to the right in Ireland");
+        t = TurnMap.map(4, false);
+        check(t.event == TurnMap.EV_U_TURN && t.side == TurnMap.SIDE_LEFT, "U-turn to the left on the right");
+        t = TurnMap.map(8, true);
+        check(t.event == TurnMap.EV_OFF_RAMP && t.side == TurnMap.SIDE_LEFT, "off-ramp on the left in Ireland");
+        t = TurnMap.map(22, false);
+        check(t.event == TurnMap.EV_OFF_RAMP && t.side == TurnMap.SIDE_LEFT, "22 highway off-ramp left");
+        t = TurnMap.map(23, true);
+        check(t.event == TurnMap.EV_OFF_RAMP && t.side == TurnMap.SIDE_RIGHT, "23 highway off-ramp right");
+        t = TurnMap.map(7, true);
+        check(t.event == TurnMap.EV_ROUNDABOUT_EXIT && t.side == TurnMap.SIDE_LEFT, "7 exit roundabout, left in Ireland");
+        t = TurnMap.map(6, true);
+        check(t.event == TurnMap.EV_ROUNDABOUT_ENTER, "6 enter roundabout");
+        t = TurnMap.map(13, true);
+        check(t.event == TurnMap.EV_SLIGHT_TURN && t.side == TurnMap.SIDE_LEFT, "13 keep left");
+        t = TurnMap.map(53, true);
+        check(t.event == TurnMap.EV_SLIGHT_TURN && t.side == TurnMap.SIDE_RIGHT, "53 change highway right");
+        t = TurnMap.map(47, true);
+        check(t.event == TurnMap.EV_SHARP_TURN && t.side == TurnMap.SIDE_LEFT, "47 sharp left");
+        t = TurnMap.map(25, true);
+        check(t.event == TurnMap.EV_DESTINATION && t.side == TurnMap.SIDE_RIGHT, "25 arrive right");
+        t = TurnMap.map(12, true);
+        check(t.event == TurnMap.EV_DESTINATION && t.side == TurnMap.SIDE_UNSPECIFIED, "12 arrive");
+        t = TurnMap.map(11, true);
+        check(t.event == TurnMap.EV_DEPART, "11 start route");
+        t = TurnMap.map(5, true);
+        check(t.event == TurnMap.EV_STRAIGHT, "5 follow road");
+        t = TurnMap.map(16, true);
+        check(t.event == TurnMap.EV_FERRY_BOAT, "16 ferry");
+        t = TurnMap.map(0, true);
+        check(t.event == TurnMap.EV_UNKNOWN, "0 no turn");
+        t = TurnMap.map(54, true);
+        check(t.event == TurnMap.EV_UNKNOWN, "54 unknown");
+        t = TurnMap.map(-1, true);
+        check(t.event == TurnMap.EV_UNKNOWN, "-1 unknown");
+        check(TurnMap.map(2, true).equals(TurnMap.map(2, false)), "plain turns ignore the driving side");
+        check(!TurnMap.map(28, true).equals(TurnMap.map(28, false)), "roundabouts depend on the driving side");
+    }
+
+    // ---------------------------------------------------------------- tracker
+
+    /** Records sink calls as short strings. */
+    static final class Rec implements RouteTracker.Sink {
+        final List calls = new ArrayList();
+        final List logs = new ArrayList();
+
+        public void started() {
+            this.calls.add("start");
+        }
+
+        public void turn(String road, TurnMap.Turn t) {
+            this.calls.add("turn " + t.event + "/" + t.side + "/" + t.number + " '" + road + "'");
+        }
+
+        public void distance(int meters) {
+            this.calls.add("dist " + meters);
+        }
+
+        public void stopped(String reason) {
+            this.calls.add("stop " + reason);
+        }
+
+        public void log(String line) {
+            this.logs.add(line);
+        }
+
+        String take() {
+            StringBuffer b = new StringBuffer();
+            for (int i = 0; i < this.calls.size(); i++) {
+                if (i > 0) {
+                    b.append(" | ");
+                }
+                b.append(this.calls.get(i));
+            }
+            this.calls.clear();
+            return b.toString();
+        }
+    }
+
+    static RgState st(long seq, int state, int man, int type, int side, long dist, String road, String next) {
+        RgState s = new RgState();
+        s.seq = seq;
+        s.pid = 100;
+        s.state = state;
+        s.manIndex = man;
+        s.manType = type;
+        s.side = side;
+        s.distNext = dist;
+        s.road = road;
+        s.nextRoad = next;
+        s.source = "Maps";
+        return s;
+    }
+
+    /** A tracker that has already taken its first (untrusted) reading. */
+    static RouteTracker primed(Rec r) {
+        RouteTracker t = new RouteTracker(r);
+        t.update(st(0, 0, -1, -1, -1, -1, "", ""), true, false, 0);
+        r.take();
+        return t;
+    }
+
+    static void trackerNormalRoute() {
+        Rec r = new Rec();
+        RouteTracker t = primed(r);
+        t.update(st(2, 1, -1, -1, -1, -1, "", ""), true, false, 500);
+        eq("", r.take(), "route without turn data is not shown");
+        check(!t.guiding(), "not guiding yet");
+        t.update(st(3, 1, 7, 2, 1, 350, "N11", "Main Street"), true, false, 1000);
+        eq("start | turn 4/2/0 'Main Street' | dist 350", r.take(), "route starts with turn and distance");
+        check(t.guiding(), "guiding");
+        t.update(st(4, 1, 7, 2, 1, 300, "N11", "Main Street"), true, false, 1500);
+        eq("dist 300", r.take(), "distance change only");
+        t.update(st(4, 1, 7, 2, 1, 300, "N11", "Main Street"), true, false, 2000);
+        eq("", r.take(), "same reading: nothing");
+        t.update(st(5, 1, -1, -1, 1, 280, "N11", ""), true, false, 2500);
+        eq("dist 280", r.take(), "empty list: turn kept, distance follows");
+        t.update(st(6, 1, -1, -1, 1, 270, "N11", ""), true, false, 4000);
+        eq("dist 270", r.take(), "still empty after 1.5 s: turn kept");
+        t.update(st(7, 1, -1, -1, 1, 270, "N11", ""), true, false, 5600);
+        eq("turn 0/3/0 '' | dist 270", r.take(), "empty for 3 s: turn hidden, distance re-sent");
+        t.update(st(8, 1, -1, -1, 1, 260, "N11", ""), true, false, 9000);
+        eq("dist 260", r.take(), "hidden turn not hidden again");
+        t.update(st(9, 3, 8, 33, 1, 200, "N11", ""), true, false, 9500);
+        eq("turn 13/1/6 'N11' | dist 200", r.take(), "roundabout exit 6 clockwise, current road when no next road (state 3 active)");
+        t.update(st(10, 1, 9, 33, 1, 150, "N11", ""), true, false, 10000);
+        eq("turn 13/1/6 'N11' | dist 150", r.take(), "same turn type at a new index is a new turn");
+        t.update(st(11, 1, 9, 33, 1, 150, "N11", "R756"), true, false, 10500);
+        eq("turn 13/1/6 'R756' | dist 150", r.take(), "road name change re-sends the turn");
+        t.update(st(12, 2, 9, 33, 1, 0, "N11", "R756"), true, false, 11000);
+        eq("stop arrived (state 2)", r.take(), "arrived ends the route");
+        check(!t.guiding(), "not guiding after arrival");
+        t.update(st(13, 2, 9, 33, 1, 0, "N11", "R756"), true, false, 11500);
+        eq("", r.take(), "nothing after the end");
+        boolean logged = false;
+        for (int i = 0; i < r.logs.size(); i++) {
+            String l = (String) r.logs.get(i);
+            check(l.indexOf("Main Street") < 0 && l.indexOf("R756") < 0, "road names stay out of logs: " + l);
+            logged |= l.startsWith("CarPlay route ended: arrived");
+        }
+        check(logged, "end logged");
+    }
+
+    static void trackerWriterGone() {
+        Rec r = new Rec();
+        RouteTracker t = primed(r);
+        t.update(st(1, 1, 1, 1, 1, 500, "", "A"), true, false, 1000);
+        r.take();
+        t.update(st(2, 1, 1, 1, 1, 490, "", "A"), false, false, 1500);
+        eq("dist 490", r.take(), "pid check fails but messages still come: keep going");
+        t.update(st(2, 1, 1, 1, 1, 490, "", "A"), false, false, 6400);
+        eq("", r.take(), "4.9 s quiet and pid gone: still kept");
+        t.update(st(2, 1, 1, 1, 1, 490, "", "A"), false, false, 6500);
+        eq("stop mm-ipod 100 has gone (iPhone unplugged)", r.take(), "5 s quiet and pid gone: ended");
+        t.update(st(2, 1, 1, 1, 1, 490, "", "A"), false, false, 7000);
+        eq("", r.take(), "dead writer's object does not restart the route");
+    }
+
+    static void trackerStale() {
+        Rec r = new Rec();
+        RouteTracker t = primed(r);
+        t.update(st(1, 1, 1, 2, 0, 900, "", "B"), true, false, 1000);
+        eq("start | turn 4/2/0 'B' | dist 900", r.take(), "start");
+        t.update(st(1, 1, 1, 2, 0, 900, "", "B"), true, false, 30999);
+        eq("", r.take(), "just under 30 s: kept (stopped at lights)");
+        t.update(st(1, 1, 1, 2, 0, 900, "", "B"), true, false, 31000);
+        eq("stop no update from the iPhone for 30 s", r.take(), "30 s without a message: ended");
+        t.update(st(2, 1, 1, 2, 0, 880, "", "B"), true, false, 31500);
+        eq("start | turn 4/2/0 'B' | dist 880", r.take(), "messages again: route back");
+    }
+
+    static void trackerObjectMissing() {
+        Rec r = new Rec();
+        RouteTracker t = primed(r);
+        t.update(null, true, false, 100);
+        eq("", r.take(), "no object while idle: nothing");
+        t.update(st(1, 1, 1, 1, 0, 100, "", "C"), true, false, 1000);
+        r.take();
+        t.update(null, true, false, 1500);
+        eq("", r.take(), "unreadable once: kept");
+        t.update(null, true, false, 30999);
+        eq("", r.take(), "unreadable under 30 s: kept");
+        t.update(null, true, false, 31000);
+        eq("stop route object gone for 30 s", r.take(), "unreadable for 30 s: ended");
+    }
+
+    static void trackerNativeGuidance() {
+        Rec r = new Rec();
+        RouteTracker t = primed(r);
+        t.update(st(1, 1, 1, 1, 0, 100, "", ""), true, true, 1000);
+        eq("", r.take(), "car's own route: CarPlay route not taken over");
+        t.update(st(2, 1, 1, 1, 0, 90, "", ""), true, false, 1500);
+        eq("start | turn 4/1/0 '' | dist 90", r.take(), "car route over: CarPlay route shown");
+        t.update(st(3, 1, 1, 1, 0, 80, "", ""), true, true, 2000);
+        eq("dist 80", r.take(), "car guidance flag while shown: kept (it may be our own data)");
+    }
+
+    static void trackerTypeNotYetKnown() {
+        Rec r = new Rec();
+        RouteTracker t = primed(r);
+        t.update(st(1, 1, 5, -1, -1, 700, "", ""), true, false, 1000);
+        eq("start | dist 700", r.take(), "index known, details not yet: distance only");
+        t.update(st(2, 1, 5, 14, -1, 650, "", "D"), true, false, 1500);
+        eq("turn 3/2/0 'D' | dist 650", r.take(), "details arrive: turn");
+    }
+
+    static void trackerDrivingSideRemembered() {
+        Rec r = new Rec();
+        RouteTracker t = primed(r);
+        t.update(st(1, 1, 1, 28, 1, 100, "", ""), true, false, 1000);
+        eq("start | turn 13/1/1 '' | dist 100", r.take(), "left-hand traffic roundabout");
+        t.update(st(2, 1, 2, 29, -1, 90, "", ""), true, false, 1500);
+        eq("turn 13/1/2 '' | dist 90", r.take(), "side not sent: last known side kept");
+        Rec r2 = new Rec();
+        RouteTracker t2 = primed(r2);
+        t2.update(st(1, 1, 1, 28, -1, 100, "", ""), true, false, 1000);
+        eq("start | turn 13/2/1 '' | dist 100", r2.take(), "side never sent: right-hand traffic");
+    }
+
+    static void trackerRestartAndFirstReading() {
+        Rec r = new Rec();
+        RouteTracker t = new RouteTracker(r);
+        t.update(st(40, 1, 1, 1, 1, 100, "", ""), true, false, 1000);
+        eq("", r.take(), "first reading after HMI start is not trusted");
+        t.update(st(40, 1, 1, 1, 1, 100, "", ""), true, false, 1500);
+        eq("", r.take(), "unchanged: still not trusted");
+        t.update(st(41, 1, 1, 1, 1, 100, "", ""), true, false, 2000);
+        eq("start | turn 4/1/0 '' | dist 100", r.take(), "first change: route shown");
+        t.update(st(42, 0, -1, -1, 1, -1, "", ""), true, false, 2500);
+        eq("stop no route (state 0)", r.take(), "state 0 ends");
+        t.update(st(43, 1, 3, 2, 1, 500, "", "E"), true, false, 3000);
+        eq("start | turn 4/2/0 'E' | dist 500", r.take(), "next route starts again");
+    }
+}
