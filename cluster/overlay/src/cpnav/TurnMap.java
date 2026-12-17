@@ -4,10 +4,11 @@ package cpnav;
  * iAP2 RouteGuidanceManeuverType (0x5202 parameter 3) to the Android Auto turn
  * event that the cluster code (NavigationHandler / NavTurn) already draws.
  *
- * The numbers below are org.dsi.ifc.androidauto2.Constants' values on MU1427;
- * CarPlayRoute checks them against the unit's class when it starts and stays
- * off if any differs. They are repeated here so the host tests need no unit
- * classes.
+ * The numbers below are org.dsi.ifc.androidauto2.Constants' values on MU1427.
+ * The build checks them against the stock class in the unit's lsd.jar
+ * (test/cpnav/ConstantsCheck.java); the jar's own copy of Constants (from the
+ * fork) cannot be trusted for that. They are repeated here so the host tests
+ * need no unit classes.
  *
  * Driving side matters for U-turns, plain off-ramps and roundabouts: NavTurn
  * draws a clockwise roundabout (Ireland, UK) for side LEFT and mirrors the exit.

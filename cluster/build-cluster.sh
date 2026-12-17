@@ -42,6 +42,14 @@ javac -nowarn -d $T /c/overlay/src/cpnav/RgState.java /c/overlay/src/cpnav/RgPar
     /c/overlay/src/cpnav/TurnMap.java /c/overlay/src/cpnav/RouteTracker.java /c/overlay/test/cpnav/AllTests.java
 java -cp $T cpnav.AllTests
 
+echo "== TurnMap against the Constants NavTurn reads (the jar's), and the unit's"
+javac -nowarn -d $T -cp $T /c/overlay/test/cpnav/ConstantsCheck.java
+if ! java -cp $T cpnav.ConstantsCheck $L /out/cpnav-cluster-full.jar $O/full-src $O/music-src > $O/turnmap.txt; then
+    cat $O/turnmap.txt
+    exit 1
+fi
+cat $O/turnmap.txt
+
 echo "== class files are Java 1.2 (major 46)"
 for v in full music; do
     bad=$(cd $O/$v-classes && for f in $(find . -name '*.class'); do
@@ -68,6 +76,8 @@ done
     sh /c/run-arrays.sh $O/full-classes
     echo "== ldc constants (full)"
     sh /c/consts.sh $O/full-classes || true
+    echo "== TurnMap constants"
+    cat $O/turnmap.txt
 } > /out/checks.txt 2>&1
 if diff -u /c/expected-checks.txt /out/checks.txt; then
     echo "== stock checks: same as cluster/expected-checks.txt"

@@ -17,7 +17,12 @@ package cpnav;
  *    GONE_GRACE_MS (libcpnav also publishes state 0 when mm-ipod exits normally);
  *  - the first reading after the HMI starts proves nothing about freshness: a route
  *    is only taken up once the object changes;
- *  - a route is not taken over while the car's own navigation is guiding.
+ *  - a route is not taken over while the car's own navigation is guiding;
+ *  - a new turn whose details (type) have not arrived yet shows no arrow rather
+ *    than the previous turn's.
+ *
+ * The tracker records a turn, distance or start only once the sink call returned,
+ * so a call that throws is made again on the next reading.
  */
 public final class RouteTracker {
     public static final long STALE_MS = 30000;
@@ -54,7 +59,8 @@ public final class RouteTracker {
     private long emptySinceMs = -1;
     private long sentDistance = -1;
     private boolean distanceDue;
-    private String waitReason = "";
+    /** Why a route is not shown, without the numbers that change every reading. */
+    private String waitCode = "";
     private int turnsLogged;
 
     public RouteTracker(Sink sink) {
@@ -82,25 +88,33 @@ public final class RouteTracker {
         }
         long quietMs = nowMs - this.lastChangeMs;
         String stop = null;
+        String code = null;
         if (s == null) {
             // missing or unreadable for a moment: keep what is shown until it is stale
             if (!this.guiding || quietMs < STALE_MS) {
                 return;
             }
+            code = "missing";
             stop = "route object gone for " + (quietMs / 1000) + " s";
         } else if (!writerAlive && quietMs >= GONE_GRACE_MS) {
+            code = "gone " + s.pid;
             stop = "mm-ipod " + s.pid + " has gone (iPhone unplugged)";
         } else if (s.routeEnded()) {
+            code = "ended " + s.state;
             stop = s.state == 2 ? "arrived (state 2)" : "no route (state 0)";
         } else if (!s.routeActive()) {
-            stop = "state " + s.state;
+            code = "state " + s.state;
+            stop = code;
         } else if (quietMs >= STALE_MS) {
+            code = "stale";
             stop = "no update from the iPhone for " + (quietMs / 1000) + " s";
         } else if (!this.guiding && nativeGuiding) {
+            code = "native";
             stop = "the car's own navigation is guiding";
         } else if (!this.guiding && s.distNext < 0 && s.manIndex < 0) {
             // some apps only report their name and "guiding", with no turns:
             // the cluster would switch to an empty guidance view
+            code = "no turns " + s.source;
             stop = "no turn data from '" + s.source + "' yet";
         }
 
@@ -108,21 +122,21 @@ public final class RouteTracker {
             if (this.guiding) {
                 this.guiding = false;
                 this.clearTurn();
-                this.sink.stopped(stop);
                 this.sink.log("CarPlay route ended: " + stop);
-            } else if (s != null && s.routeActive() && !stop.equals(this.waitReason)) {
+                this.sink.stopped(stop);
+            } else if (s != null && s.routeActive() && !code.equals(this.waitCode)) {
                 this.sink.log("CarPlay route not shown: " + stop);
             }
-            this.waitReason = stop;
+            this.waitCode = code;
             return;
         }
-        this.waitReason = "";
+        this.waitCode = "";
 
         if (!this.guiding) {
-            this.guiding = true;
             this.clearTurn();
-            this.sink.log("CarPlay route started: " + s);
             this.sink.started();
+            this.guiding = true;
+            this.sink.log("CarPlay route started: " + s);
         }
         this.follow(s, nowMs);
     }
@@ -151,38 +165,55 @@ public final class RouteTracker {
             String road = s.displayRoad();
             if (this.turn == null || !t.equals(this.turn) || !road.equals(this.turnRoad)
                     || s.manIndex != this.turnIndex) {
+                boolean newTurn = s.manIndex != this.turnIndex || s.manType != this.turnType;
+                this.sink.turn(road, t);
                 this.turn = t;
                 this.turnRoad = road;
-                if (s.manIndex != this.turnIndex || s.manType != this.turnType) {
+                this.turnIndex = s.manIndex;
+                this.turnType = s.manType;
+                this.distanceDue = true;
+                if (newTurn) {
                     this.logTurn("turn " + s.manIndex + ": iAP2 type " + s.manType + " -> " + t
                             + (s.side < 0 ? " (driving side not sent, using " + (lht ? "left" : "right") + ")" : ""));
                 }
-                this.turnIndex = s.manIndex;
-                this.turnType = s.manType;
-                this.sink.turn(road, t);
-                this.distanceDue = true;
             }
-        } else if (s.manIndex < 0 && this.turn != null && this.turn.event != TurnMap.EV_UNKNOWN) {
+        } else if (s.manIndex >= 0) {
+            // the next turn changed but its details (type) have not arrived yet: the old
+            // arrow would point the wrong way, so show none until they come
+            this.emptySinceMs = -1;
+            if (s.manIndex != this.turnIndex) {
+                if (this.turn != null && this.turn.event != TurnMap.EV_UNKNOWN) {
+                    TurnMap.Turn none = TurnMap.map(0, lht);
+                    this.sink.turn("", none);
+                    this.turn = none;
+                    this.turnRoad = "";
+                    this.distanceDue = true;
+                    this.logTurn("turn " + s.manIndex + ": details not received yet, arrow hidden");
+                }
+                this.turnIndex = s.manIndex;
+                this.turnType = -1;
+            }
+        } else if (this.turn != null && this.turn.event != TurnMap.EV_UNKNOWN) {
             // empty list: keep the last turn for a moment (normal every few seconds)
             if (this.emptySinceMs < 0) {
                 this.emptySinceMs = nowMs;
             } else if (nowMs - this.emptySinceMs >= EMPTY_HIDE_MS) {
-                this.turn = TurnMap.map(0, lht);
+                TurnMap.Turn none = TurnMap.map(0, lht);
+                this.sink.turn("", none);
+                this.turn = none;
                 this.turnRoad = "";
                 this.turnIndex = -1;
                 this.turnType = -1;
-                this.logTurn("no maneuver for " + EMPTY_HIDE_MS / 1000 + " s (rerouting?): turn hidden");
-                this.sink.turn("", this.turn);
                 this.distanceDue = true;
+                this.logTurn("no maneuver for " + EMPTY_HIDE_MS / 1000 + " s (rerouting?): turn hidden");
             }
         }
-        // manIndex set but its details (type) not received yet: keep what is shown
 
         if (s.distNext >= 0 && (this.distanceDue || s.distNext != this.sentDistance)) {
             // without a turn yet the cluster shows "follow the road" with the distance
+            this.sink.distance(s.distNext > Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) s.distNext);
             this.sentDistance = s.distNext;
             this.distanceDue = false;
-            this.sink.distance(s.distNext > Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) s.distNext);
         }
     }
 

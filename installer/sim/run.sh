@@ -35,7 +35,7 @@ PKG=/net/mmx/fs/sda0/mod/cpnav
 LSD=$M/eso/hmi/lsd/lsd.sh
 OTA=/net/mmx/mnt/ota/cpnav
 STOCK=079c8a3fe53096df6eeb0f3b7ca753d1b21d8c3a
-OURS=d0c1f16be53914a649041bd0774b219bd02fa215
+OURS=28dd92e28ef065b6414ef0d5ae4e84578ee636fc
 fails=0
 n=0
 sha() { set -- $(sha1sum "$1" 2>/dev/null); echo "$1"; }
@@ -59,13 +59,15 @@ ok '[ "$(cat $OTA/hmi_starts)" = 0 ]' "start counter 0"
 ok '[ "$(head -1 /fake/mount.log)" = "-uw /net/mmx/mnt/app" ] && [ "$(tail -1 /fake/mount.log)" = "-ur /net/mmx/mnt/app" ]' "app mounted rw, then ro again"
 ok 'grep -q "^Installed. Restart the unit" $(lastlog)' "log says installed"
 ok '[ -z "$(find $M $OTA -name "*.new")" ]' "no .new files left"
+ok '[ "$(stat -c %a $LSD)" = 755 ] && [ "$(stat -c %a $M/eso/bin/apps/mm-ipod)" = 755 ] && [ "$(stat -c %a $M/cpnav/libcpnav.so)" = 755 ]' "lsd.sh, launcher and library mode 755"
+ok 'grep -q "Checking the package" /tmp/out.txt && ! grep -q "STOP" /tmp/out.txt' "package checked, nothing stopped"
 D=$(ls -d $PKG/logs/diag-* | tail -1)
 ok '[ -f $D/cluster.log ] && [ -f $D/hmi-starts.txt ] && [ -f $D/iap2.log ] && [ -f $D/mmx-pidin.txt ]' "logs collected"
 ok 'grep -q "lsd.sh sha1 $OURS" $D/installed-files.txt' "lsd.sh state recorded"
 
 echo "########## 2. the lsd.sh block at HMI start"
 sed -n '/^## cpnav cluster add-on (begin)/,/^## cpnav cluster add-on (end)/p' $LSD > /tmp/block.sh
-ok '[ $(wc -l < /tmp/block.sh) = 27 ]' "block found in the installed lsd.sh"
+ok '[ $(wc -l < /tmp/block.sh) = 30 ]' "block found in the installed lsd.sh"
 hmi() { # runs the block like lsd.sh does; prints BOOTCLASSPATH
     RUN_MODE=${1:-normal} BOOTCLASSPATH=-Xbootclasspath/a:/ifs/lsd.jxe $RUNSH -c '. /tmp/block.sh; echo "$BOOTCLASSPATH"'
 }
@@ -79,7 +81,10 @@ ok '[ "$(cat $OTA/hmi_starts)" = 3 ] && grep -q "not loaded: 3 HMI starts" $OTA/
 printf '0\n' > $OTA/hmi_starts   # what CarPlayRoute.markHealthy writes
 ok '[ "$(hmi)" = "-Xbootclasspath/a:/ifs/lsd.jxe$P" ]' "after the add-on reported in: loaded again"
 echo "x1" > $OTA/hmi_starts
-ok '[ "$(hmi)" = "-Xbootclasspath/a:/ifs/lsd.jxe" ]' "garbage counter: stock"
+ok '[ "$(hmi)" = "-Xbootclasspath/a:/ifs/lsd.jxe" ] && grep -q "start counter is unreadable" $OTA/lsd.log' "garbage counter: stock, reason logged"
+ok '[ "$(cat $OTA/hmi_starts)" = x1 ]' "garbage counter left for the logs"
+: > $OTA/hmi_starts
+ok '[ "$(hmi)" = "-Xbootclasspath/a:/ifs/lsd.jxe$P" ] && [ "$(cat $OTA/hmi_starts)" = 1 ]' "empty counter (write cut short): counted as 0, loaded"
 echo 0 > $OTA/hmi_starts
 ok '[ "$(hmi swdl)" = "-Xbootclasspath/a:/ifs/lsd.jxe" ] && [ "$(cat $OTA/hmi_starts)" = 0 ]' "firmware update mode: stock, not counted"
 rm $OTA/hmi_starts; mkdir $OTA/hmi_starts
@@ -143,12 +148,28 @@ ok '[ "$(sha $LSD)" = $OTHER ] && [ ! -e $M/cpnav ] && [ ! -e $M/eso/bin/apps/mm
 rm -f $PKG/UNINSTALL.done
 cp /lsdsrc/lsd.sh.stock $LSD
 
-echo "########## 8. damaged package on the card"
+echo "########## 8. damaged package on the card: nothing on the unit changes"
+nothing() { [ "$(sha $LSD)" = $STOCK ] && [ ! -e $M/cpnav ] && [ ! -e $M/eso/bin/apps/mm-ipod ] && [ -z "$(cat /fake/mount.log)" ]; }
 cp $PKG/lsd/lsd.sh.cpnav /tmp/lsdpkg; echo x >> $PKG/lsd/lsd.sh.cpnav
 run
-ok '[ "$(sha $LSD)" = $STOCK ] && [ ! -e $M/cpnav/cpnav-cluster.jar ]' "damaged lsd.sh.cpnav: lsd.sh not touched"
-ok 'grep -q "package files missing or damaged" /tmp/out.txt' "reason given"
+ok 'nothing' "damaged lsd.sh.cpnav: nothing installed, app not even mounted rw"
+ok 'grep -q "STOP: mod/cpnav/lsd/lsd.sh.cpnav on the SD card is damaged" /tmp/out.txt && grep -q "Nothing on the unit was changed" /tmp/out.txt' "reason given"
 cp /tmp/lsdpkg $PKG/lsd/lsd.sh.cpnav
+cp $PKG/bin/cpnav-cluster-full.jar /tmp/jarpkg; printf 'x' | dd of=$PKG/bin/cpnav-cluster-full.jar bs=1 seek=100 conv=notrunc 2>/dev/null
+run
+ok 'nothing && grep -q "cpnav-cluster-full.jar on the SD card is damaged" /tmp/out.txt' "damaged jar: nothing installed"
+cp /tmp/jarpkg $PKG/bin/cpnav-cluster-full.jar
+mv $PKG/bin/libcpnav.so /tmp/libpkg
+run
+ok 'nothing && grep -q "libcpnav.so on the SD card is damaged or missing" /tmp/out.txt' "missing library: nothing installed"
+mv /tmp/libpkg $PKG/bin/libcpnav.so
+mv $PKG/SHA1SUMS /tmp/sums
+run
+ok 'nothing && grep -q "SHA1SUMS is missing" /tmp/out.txt' "no SHA1SUMS: nothing installed"
+head -2 /tmp/sums > $PKG/SHA1SUMS
+run
+ok 'nothing && grep -q "SHA1SUMS on the SD card is incomplete" /tmp/out.txt' "cut-short SHA1SUMS: nothing installed"
+mv /tmp/sums $PKG/SHA1SUMS
 
 echo "########## 9. /mnt/ota not writable"
 rm -rf $OTA; touch $OTA
@@ -180,6 +201,34 @@ run
 ok '[ "$(sha $LSD)" = $OURS ] && [ ! -e $M/cpnav/cpnav-cluster.jar ]' "lsd.sh kept (block inert), jar removed"
 ok 'grep -q "could NOT restore" /tmp/out.txt && ! grep -q "^Removed." /tmp/out.txt' "reported as a failure, not as removed"
 ok '[ "$(hmi)" = "-Xbootclasspath/a:/ifs/lsd.jxe" ]' "inert block: stock HMI start"
+
+echo "########## 13. a copy that goes wrong on the unit never replaces lsd.sh"
+# 12 left its UNINSTALL marker (that uninstall failed on purpose)
+cp /lsdsrc/lsd.sh.stock $LSD; chmod 644 $LSD
+run; rm -f $PKG/UNINSTALL $PKG/UNINSTALL.done
+ok '[ ! -e $M/cpnav ] && [ ! -e $M/eso/bin/apps/mm-ipod ] && [ "$(sha $LSD)" = $STOCK ]' "clean unit to start from"
+# a cp that damages what it writes to lsd.sh.new
+printf '#!/bin/sh
+/bin/cp "$@" || exit 1
+case "$2" in *lsd.sh.new) echo x >> "$2" ;; esac
+' > /fake/cp; chmod +x /fake/cp
+run
+ok '[ "$(sha $LSD)" = $STOCK ] && [ "$(stat -c %a $LSD)" = 644 ]' "lsd.sh never replaced (stock content and mode)"
+ok '[ ! -e $M/cpnav/cpnav-cluster.jar ] && [ ! -e $LSD.new ]' "jar removed, no .new left"
+ok 'grep -q "lsd.sh did not copy correctly" /tmp/out.txt && grep -q "Stock lsd.sh is back in place" /tmp/out.txt' "reported"
+# a cp that damages the jar copy
+printf '#!/bin/sh
+/bin/cp "$@" || exit 1
+case "$2" in *cpnav-cluster.jar.new) echo x >> "$2" ;; esac
+' > /fake/cp
+run
+ok '[ "$(sha $LSD)" = $STOCK ] && [ ! -e $M/cpnav/cpnav-cluster.jar ] && [ ! -e $M/cpnav/cpnav-cluster.jar.new ]' "damaged jar copy: not installed, lsd.sh stock"
+ok 'grep -q "copied jar does not match" /tmp/out.txt' "reported"
+rm /fake/cp
+run
+ok '[ "$(sha $LSD)" = $OURS ] && [ "$(stat -c %a $LSD)" = 755 ] && grep -q "^Installed." /tmp/out.txt' "good copy: installed"
+touch $PKG/UNINSTALL; run; rm -f $PKG/UNINSTALL.done
+ok '[ "$(sha $LSD)" = $STOCK ] && [ "$(stat -c %a $LSD)" = 755 ]' "uninstall: stock lsd.sh, mode 755"
 
 echo "== $n checks, $fails failed ($RUNSH)"
 exit $fails

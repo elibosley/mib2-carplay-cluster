@@ -215,6 +215,30 @@ int main(void)
     feed("40 40 00 0e 52 01  00 08 00 0a 00 00 00 64");
     read_pps();
     EXPECT(strstr(g_pps, "dist_next:n:100\n") != 0, "new distance:\n%s", g_pps);
+    /* 3d2. the arrival above cleared the old route's maneuvers */
+    EXPECT(find_man(7) == 0 && find_man(8) == 0, "maneuvers of the ended route still cached");
+    /* 3d3. a maneuver sent before its route's first 0x5201 survives the next 0x5201 */
+    feed("40 40 00 21 52 02  00 06 00 01 00 07  00 05 00 03 02  00 10 00 04 4d 61 69 6e 20 53 74 72 65 65 74 00");
+    feed("40 40 00 0b 52 01  00 05 00 01 01");
+    EXPECT(find_man(7) != 0, "a new route's maneuver was dropped");
+    /* 3d4. a road name longer than the buffer is cut at a character boundary */
+    {
+        u8 v[200];
+        char d[8];
+        memset(v, 'a', sizeof(v));
+        v[5] = 0xc3; v[6] = 0xa9;               /* e-acute at bytes 5-6, cut after byte 6 of 7 */
+        getstr(d, sizeof(d), v, sizeof(v));
+        EXPECT(!strcmp(d, "aaaaa\xc3\xa9"), "complete 2-byte char kept: '%s'", d);
+        v[5] = 'a'; v[6] = 0xe2; v[7] = 0x82; v[8] = 0xac; /* euro sign at 6-8, cut after byte 6 */
+        getstr(d, sizeof(d), v, sizeof(v));
+        EXPECT(!strcmp(d, "aaaaaa"), "partial 3-byte char dropped: '%s'", d);
+        v[6] = 0xf0; v[7] = 0x9f; v[8] = 0x9a; v[9] = 0x97;
+        getstr(d, sizeof(d), v, sizeof(v));
+        EXPECT(!strcmp(d, "aaaaaa"), "partial 4-byte char dropped: '%s'", d);
+        getstr(d, sizeof(d), (const u8 *)"short", 6);
+        EXPECT(!strcmp(d, "short"), "short name: '%s'", d);
+    }
+
     /* 3e. mm-ipod exits: route over */
     cpnav_fini();
     read_pps();

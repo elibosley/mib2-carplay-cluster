@@ -85,7 +85,9 @@ static u32 g_rg_updates, g_man_updates, g_lane_updates;
 static char g_logpath[160];
 static u32 g_logbytes;
 #define LOG_LIMIT (2u * 1024u * 1024u)
-#define SD_RG_LINES 30u
+/* route guidance lines also written to the SD card: few, the SD write blocks the iAP2 receive
+ * thread. The RAM log has them all and the log collector copies it. */
+#define SD_RG_LINES 3u
 
 static void ts(long *s, long *ms)
 {
@@ -172,14 +174,26 @@ static u32 be16(const u8 *p) { return ((u32)p[0] << 8) | p[1]; }
 static u32 be32(const u8 *p) { return ((u32)p[0] << 24) | ((u32)p[1] << 16) | ((u32)p[2] << 8) | p[3]; }
 static u64 be64(const u8 *p) { return ((u64)be32(p) << 32) | be32(p + 4); }
 
-/* copy a UTF-8 param into dst, dropping control characters (keeps PPS lines intact) */
+/* copy a UTF-8 param into dst, dropping control characters (keeps PPS lines intact); a name
+ * longer than dst is cut at a character boundary, never inside a multi-byte character */
 static void getstr(char *dst, u32 cap, const u8 *p, u32 n)
 {
-    u32 i, j = 0;
+    u32 i, j = 0, k, need;
+    u8 lead;
     for (i = 0; i < n && j + 1 < cap; i++) {
         if (p[i] == 0)
             break;
         dst[j++] = (p[i] < 0x20 || p[i] == 0x7f) ? ' ' : (char)p[i];
+    }
+    if (i < n && p[i] != 0 && j > 0) {
+        /* cut: drop the last character if it is incomplete */
+        k = j - 1;
+        while (k > 0 && ((u8)dst[k] & 0xc0) == 0x80)
+            k--;
+        lead = (u8)dst[k];
+        need = lead >= 0xf0 ? 4 : lead >= 0xe0 ? 3 : lead >= 0xc0 ? 2 : 1;
+        if (j - k < need)
+            j = k;
     }
     dst[j] = 0;
 }
@@ -349,8 +363,8 @@ static void publish(void)
                  g_rg.road, m ? m->road : "", g_rg.source);
     if (n <= 0)
         return;
-    if (n > (int)sizeof(buf))
-        n = sizeof(buf);
+    if (n >= (int)sizeof(buf))
+        n = sizeof(buf) - 1; /* snprintf cut it; never write the NUL */
     mkdir("/ramdisk/pps/cpnav", 0777);
     fd = open("/ramdisk/pps/cpnav/rg", O_WRONLY | O_CREAT, 0666);
     if (fd >= 0) {
@@ -363,7 +377,7 @@ static void on_rg_update(const u8 *p, u32 len)
 {
     u32 off = 0;
     char extra[200];
-    int xe = 0;
+    int xe = 0, was = g_rg.state;
     extra[0] = 0;
     g_rg_updates++;
     while (off + 4 <= len) {
@@ -391,6 +405,10 @@ static void on_rg_update(const u8 *p, u32 len)
         /* route over: nothing of it may show when the next one starts */
         g_rg.cur_index = -1;
         g_rg.have_next = 0;
+        /* its maneuvers neither, in case the next route reuses their indexes; only when the
+         * route ends here, since the next route's maneuvers may arrive before its first 0x5201 */
+        if (was != 0 && was != 2)
+            memset(g_man, 0, sizeof(g_man));
     }
     (g_rg_updates <= SD_RG_LINES ? cplog_sd : cplog)("rx 5201 RG state=%d next=%um dest=%um t=%llus man=%d road='%s' app='%s' other:%s",
          g_rg.state, g_rg.dist_next, g_rg.dist_dest, g_rg.time_dest, g_rg.cur_index,

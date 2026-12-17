@@ -13,8 +13,10 @@
 # backed up and checked):
 #   iPhone part:  /mnt/app/cpnav/libcpnav.so and the launcher /mnt/app/eso/bin/apps/mm-ipod
 #   cluster part: /mnt/app/cpnav/cpnav-cluster.jar, /mnt/ota/cpnav/ (start counter), and
-#                 /mnt/app/eso/hmi/lsd/lsd.sh with a 27-line block that loads the jar
+#                 /mnt/app/eso/hmi/lsd/lsd.sh with a 30-line block that loads the jar
 #                 (stock copy kept as /mnt/app/cpnav/lsd.sh.stock)
+# Before it changes anything it checks every package file on the SD card against
+# mod/cpnav/SHA1SUMS, and every file it copies is checked before it replaces the old one.
 
 SD=/net/mmx/fs/sda0
 PKG=$SD/mod/cpnav
@@ -39,11 +41,49 @@ sha() {
     echo "$1"
 }
 
-# copy $1 to $2 through $2.new, then check the result
+# copy $1 to $2 through $2.new, with mode $3 if given: $2 is only replaced by a checked copy
 put() {
+    want=$(sha "$1")
     rm -f "$2.new"
-    cp "$1" "$2.new" && mv -f "$2.new" "$2" || return 1
-    [ "$(sha "$2")" = "$(sha "$1")" ]
+    if [ -z "$want" ] || ! cp "$1" "$2.new" || [ "$(sha "$2.new")" != "$want" ]; then
+        rm -f "$2.new"
+        return 1
+    fi
+    if [ -n "$3" ] && ! chmod $3 "$2.new"; then
+        rm -f "$2.new"
+        return 1
+    fi
+    mv -f "$2.new" "$2" || return 1
+    [ "$(sha "$2")" = "$want" ]
+}
+
+# write the MMX's file systems out now (lsd.sh decides how the HMI starts)
+flush() {
+    on -f mmx /bin/sync > /dev/null 2>&1
+}
+
+# every package file against SHA1SUMS (written by tools/package.sh): a copy to the SD card
+# that went wrong stops here, before anything on the unit changes
+check_package() {
+    if [ ! -f $PKG/SHA1SUMS ]; then
+        say "STOP: mod/cpnav/SHA1SUMS is missing on the SD card."
+        return 1
+    fi
+    bad=0
+    count=0
+    while read want f; do
+        [ -n "$f" ] || continue
+        count=$((count + 1))
+        if [ "$(sha $PKG/$f)" != "$want" ]; then
+            say "STOP: mod/cpnav/$f on the SD card is damaged or missing."
+            bad=1
+        fi
+    done < $PKG/SHA1SUMS
+    if [ $bad = 0 ] && [ $count -lt 5 ]; then
+        say "STOP: mod/cpnav/SHA1SUMS on the SD card is incomplete."
+        bad=1
+    fi
+    [ $bad = 0 ]
 }
 
 # stock files of MU1427 this build was made against
@@ -53,7 +93,7 @@ MMIPOD=$APP/armle/usr/sbin/mm-ipod
 MMIPOD_SHA=04d4c2884e2aa294d38c216f8b8ebe2526505f09
 LSD=$APP/eso/hmi/lsd/lsd.sh
 LSD_STOCK_SHA=079c8a3fe53096df6eeb0f3b7ca753d1b21d8c3a
-LSD_OURS_SHA=d0c1f16be53914a649041bd0774b219bd02fa215
+LSD_OURS_SHA=28dd92e28ef065b6414ef0d5ae4e84578ee636fc
 
 LAUNCHER=$APP/eso/bin/apps/mm-ipod
 LIBDIR=$APP/cpnav
@@ -100,8 +140,9 @@ uninstall() {
     ok=1
     cur=$(sha $LSD)
     if [ "$cur" = "$LSD_OURS_SHA" ]; then
-        if [ "$(sha $LSD_BACKUP)" = "$LSD_STOCK_SHA" ] && put $LSD_BACKUP $LSD && \
+        if [ "$(sha $LSD_BACKUP)" = "$LSD_STOCK_SHA" ] && put $LSD_BACKUP $LSD 755 && \
            [ "$(sha $LSD)" = "$LSD_STOCK_SHA" ]; then
+            flush
             say "lsd.sh: stock version restored."
             rm -f $LSD_BACKUP
         else
@@ -153,12 +194,11 @@ install_iphone() {
         return 1
     fi
     mkdir -p $LIBDIR
-    if ! put $PKG/bin/libcpnav.so $LIBDIR/libcpnav.so || ! put $PKG/mm-ipod.sh $LAUNCHER; then
+    if ! put $PKG/bin/libcpnav.so $LIBDIR/libcpnav.so 755 || ! put $PKG/mm-ipod.sh $LAUNCHER 755; then
         say "FAILED: copied files do not match. Removing them again."
         rm -f $LAUNCHER $LIBDIR/libcpnav.so
         return 1
     fi
-    chmod 755 $LIBDIR/libcpnav.so $LAUNCHER
     # usblauncher finds mm-ipod through PATH=/eso/bin/apps; /eso is /mnt/app/eso on the MMX
     if [ -z "$(on -f mmx /bin/ls /eso/bin/apps/mm-ipod 2>/dev/null)" ] && \
        [ ! -f /net/mmx/eso/bin/apps/mm-ipod ]; then
@@ -209,9 +249,11 @@ install_cluster() {
             rm -f $LSD_BACKUP $JAR
             return 1
         fi
-        if ! put $PKG/lsd/lsd.sh.cpnav $LSD || [ "$(sha $LSD)" != "$LSD_OURS_SHA" ]; then
-            say "FAILED (cluster part): lsd.sh did not copy correctly. Putting the stock file back."
-            put $LSD_BACKUP $LSD
+        if ! put $PKG/lsd/lsd.sh.cpnav $LSD 755 || [ "$(sha $LSD)" != "$LSD_OURS_SHA" ]; then
+            say "FAILED (cluster part): lsd.sh did not copy correctly."
+            # put only replaces lsd.sh with a checked copy, so it is normally still stock
+            [ "$(sha $LSD)" = "$LSD_STOCK_SHA" ] || put $LSD_BACKUP $LSD 755
+            flush
             if [ "$(sha $LSD)" = "$LSD_STOCK_SHA" ]; then
                 say "        Stock lsd.sh is back in place."
             else
@@ -221,6 +263,7 @@ install_cluster() {
             rm -f $JAR
             return 1
         fi
+        flush
         say "lsd.sh: cpnav block added (stock copy kept as /mnt/app/cpnav/lsd.sh.stock)."
     else
         say "lsd.sh: cpnav block already there."
@@ -230,7 +273,12 @@ install_cluster() {
 }
 
 install() {
-    say "Checking the unit and installing..."
+    say "Checking the package and the unit..."
+    if ! check_package; then
+        say "Nothing on the unit was changed. Copy the package to the SD card again."
+        return 1
+    fi
+    say "Installing..."
     mount -uw /net/mmx/mnt/app
     install_iphone
     r1=$?

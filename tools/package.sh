@@ -23,5 +23,8 @@ if [ "$(sha "$C/lsd/lsd.sh.cpnav")" != "$ours" ]; then
     exit 1
 fi
 chmod 755 "$P/mod/custom.sh" "$C/cpnav.sh" "$C/mm-ipod.sh" "$C/bin/libcpnav.so"
+# what cpnav.sh checks on the SD card before it changes anything on the unit
+(cd "$C" && shasum bin/libcpnav.so bin/cpnav-cluster-full.jar bin/cpnav-cluster-music.jar \
+    mm-ipod.sh lsd/lsd.sh.cpnav) > "$C/SHA1SUMS"
 (cd "$P" && find mod -type f | sort | xargs shasum) > "$R/build/package.sha1"
 cat "$R/build/package.sha1"

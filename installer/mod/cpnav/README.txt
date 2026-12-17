@@ -5,6 +5,8 @@ Install or update
   2. Open the engineering menu as you do for M.I.B., then M.I.B. -> Advanced Settings ->
      Run Custom Script -> "Run /mod/custom.sh from m.i.b. SD".
   3. When it says "Installed", restart the unit: hold the power button about 10 seconds.
+  If it says STOP, nothing was changed; the message says why. A damaged copy on the card is
+  found before anything is installed: copy the package to the card again.
 
 The card does not have to stay in the car after the install.
 
@@ -19,5 +21,10 @@ Remove
 
 If the screen stays black after the restart
   Restart it again, up to three more times (hold the power button about 10 seconds).
-  The unit loads the add-on at most 3 times without it reporting in; the fourth start is
-  stock. Then run the script with UNINSTALL.
+  The add-on reports in once the unit has run with it for about 30 seconds. The unit loads
+  it at most 3 times without that report; the fourth start is stock. Then run the script
+  with UNINSTALL.
+
+If the track text and arrows stop appearing
+  Three starts in a row that each ended within 30 seconds also count as failed starts, and
+  the unit then starts stock. Run the script again to switch the add-on back on.

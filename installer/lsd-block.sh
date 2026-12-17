@@ -1,15 +1,18 @@
 ## cpnav cluster add-on (begin)
 ## CarPlay track text and turn arrows on the cluster: loads cpnav-cluster.jar in front of
 ## the stock classes. Each HMI start is counted in /mnt/ota/cpnav/hmi_starts and the add-on
-## sets the count back to 0 once the HMI runs with it; after 3 starts without that, the HMI
-## starts stock. Removed by the cpnav uninstaller (mod/cpnav/UNINSTALL on the SD card).
+## sets the count back to 0 once the HMI has run with it for about 30 s; after 3 starts
+## without that, the HMI starts stock. Removed by the cpnav uninstaller (mod/cpnav/UNINSTALL).
 CPNAV_JAR=/mnt/app/cpnav/cpnav-cluster.jar
 CPNAV_STATE=/mnt/ota/cpnav
 if [ "${RUN_MODE}" != "swdl" ] && [ -f $CPNAV_JAR ] && [ -d $CPNAV_STATE ]; then
     CPNAV_N=0
     [ -f $CPNAV_STATE/hmi_starts ] && read CPNAV_N < $CPNAV_STATE/hmi_starts
-    case "$CPNAV_N" in ''|*[!0-9]*) CPNAV_N=9 ;; esac
-    if [ $CPNAV_N -lt 3 ]; then
+    # empty: a write cut short, count it as 0; any other text: never load
+    case "$CPNAV_N" in '') CPNAV_N=0 ;; *[!0-9]*) CPNAV_N=bad ;; esac
+    if [ "$CPNAV_N" = bad ]; then
+        echo "cpnav: not loaded: the start counter is unreadable (install again to reset it)" > $CPNAV_STATE/lsd.log
+    elif [ $CPNAV_N -lt 3 ]; then
         CPNAV_N=$((CPNAV_N + 1))
         echo $CPNAV_N > $CPNAV_STATE/hmi_starts
         CPNAV_CHECK=

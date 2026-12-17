@@ -33,9 +33,10 @@ iPhone --iAP2--> mm-ipod + libcpnav.so --PPS /ramdisk/pps/cpnav/rg--> HMI (J9) +
    (Android Auto data to the cluster, plus CarPlay track text), adapted to K3342 and extended by
    the `cpnav` overlay (`cluster/overlay/`). The overlay reads the PPS object every 500 ms and
    feeds CarPlay turns into the fork's NavigationHandler.
-3. **Installer, `installer/`.** Runs from the M.I.B. custom script. It checks every stock file it
-   depends on by SHA-1 and copies through `.new` files. It changes only one stock file,
-   `lsd.sh`, and keeps a checked backup of it.
+3. **Installer, `installer/`.** Runs from the M.I.B. custom script. Before it changes anything,
+   it checks every package file on the card against `mod/cpnav/SHA1SUMS` and every stock file it
+   depends on by SHA-1. It copies through `.new` files and replaces a file only with a checked
+   copy. It changes only one stock file, `lsd.sh`, and keeps a checked backup of it.
 
 ### Fixes to the fork
 
@@ -47,8 +48,15 @@ had become 516301824. Its track text updated only when you re-entered the media 
 ### Safety
 
 - **Boot counter.** The `lsd.sh` block counts HMI starts in `/mnt/ota/cpnav/hmi_starts`. The jar
-  resets the count to 0 when it starts. After 3 starts in which it never did, the HMI starts
-  stock. In firmware update mode the jar is never loaded.
+  resets the count to 0 once the HMI has run with it for about 30 s, so an HMI that keeps
+  restarting soon after it comes up is caught. After 3 starts in which it never did, the HMI
+  starts stock until the installer runs again. Both jars report this way. In firmware update
+  mode the jar is never loaded.
+- **Turn constants.** The jar carries the fork's decompiled `org.dsi.ifc.androidauto2.Constants`,
+  which replaces the unit's at runtime. In that copy 104 of 139 numbers are 0. Stock classes
+  carry their own copies and are unaffected. The build checks that `TurnMap` matches the copy
+  that `NavTurn` reads. It also fails if any fork or cpnav source names one of the zeroed fields
+  (`cluster/overlay/test/cpnav/ConstantsCheck.java`).
 - **Stock compatibility.** Every replaced class keeps every stock member with the same
   signature (`cluster/abi-check.sh`). Listener ID arrays and `ldc` constants are compared with
   the stock classes. All of these reports must match `cluster/expected-checks.txt`, or the build
@@ -78,7 +86,7 @@ Needs Docker. Everything runs offline in the `mibdev` image.
 git submodule update --init third_party/mib2-android-auto-vc
 make image
 make firmware BACKUP=/Volumes/MIB2/backup/MU1427-MHI2_ER_VWG11_K3342_1-AW7-MON04.11.1600063401
-make check        # libcpnav tests, both jars + 186 host tests + stock checks, installer sim (dash, bash)
+make check        # libcpnav tests, both jars + 202 host tests + stock checks, installer sim (dash, bash)
 make card CARD=/Volumes/MIB2
 ```
 

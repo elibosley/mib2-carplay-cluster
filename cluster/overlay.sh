@@ -23,9 +23,16 @@ perl -0777 -pi -e '
         applyTurn(road, turnSide, event, turnAngle, turnNumber);
     }
 
-    /** cpnav: a CarPlay route started. CarPlayRoute sets its guiding flag first. */
+    /**
+     * cpnav: a CarPlay route started. CarPlayRoute sets its guiding flag first. The
+     * cluster functions are woken even if the reset fails, so they see the flag.
+     */
     public void phoneRouteStarted() {
-        navStarted();
+        try {
+            navStarted();
+        } catch (Throwable t) {
+            MIBLogger.getInstance().error("cpnav: route start reset failed: " + t);
+        }
         wakeCockpitFunctions();
     }
 
@@ -34,7 +41,11 @@ perl -0777 -pi -e '
      * while its flag is still on, then clears the flag, then calls this.
      */
     public void phoneRouteStopped() {
-        navStopped();
+        try {
+            navStopped();
+        } catch (Throwable t) {
+            MIBLogger.getInstance().error("cpnav: route stop reset failed: " + t);
+        }
         wakeCockpitFunctions();
     }
 
@@ -58,14 +69,15 @@ perl -0777 -pi -e '
 grep -q "return cpnav.CarPlayRoute.guiding() ||" "$PG" && grep -q '", carplay route "' "$PG" || \
   { echo "overlay: PhoneGuiding not patched" >&2; exit 1; }
 
-# AndroidAutoTarget: the timer event, start and stop next to CarPlayNowPlaying.
+# AndroidAutoTarget: the timer event, start and stop next to CarPlayNowPlaying. The
+# track-text-only jar starts it too: its timer reports the HMI start to lsd.sh.
 perl -0777 -pi -e '
   s{(public void gotEvent\(EventGeneric eventGeneric\) throws Exception \{\n)}{$1        if (eventGeneric.getReceiverEventId() == cpnav.CarPlayRoute.TIMER_EVENT) {\n            cpnav.CarPlayRoute.tick();\n            return;\n        }\n};
-  s{(\n        CarPlayNowPlaying\.start\(this\);\n)}{$1        if (!Variant.MUSIC_ONLY) {\n            cpnav.CarPlayRoute.start(this, this.navigationHandler);\n        }\n};
+  s{(\n        CarPlayNowPlaying\.start\(this\);\n)}{$1        cpnav.CarPlayRoute.start(this, this.navigationHandler, !Variant.MUSIC_ONLY);\n};
   s{(\n        CarPlayNowPlaying\.stop\(\);\n)}{$1        cpnav.CarPlayRoute.stop();\n};
   s{(MIBLogger\.getInstance\(\)\.info\("VCAndroidAuto mod available \(MacsInSpace fork 0\.1\.5-beta7")}{$1 + " + cpnav CarPlay route"};
 ' "$AAT"
-grep -q "cpnav.CarPlayRoute.tick();" "$AAT" && grep -q "cpnav.CarPlayRoute.start(this, this.navigationHandler);" "$AAT" && \
+grep -q "cpnav.CarPlayRoute.tick();" "$AAT" && grep -q "cpnav.CarPlayRoute.start(this, this.navigationHandler, !Variant.MUSIC_ONLY);" "$AAT" && \
   grep -q "cpnav.CarPlayRoute.stop();" "$AAT" && grep -q '+ " + cpnav CarPlay route"' "$AAT" || \
   { echo "overlay: AndroidAutoTarget not patched" >&2; exit 1; }
 echo "overlay: applied"

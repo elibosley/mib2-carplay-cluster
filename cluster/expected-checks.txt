@@ -82,3 +82,8 @@ de.vw.mib.asl.internal.androidauto.target.AndroidAutoTarget
 de.vw.mib.bap.mqbab2.navsd.functions.RGStatus
    stock only: 
    build only: 3110002 
+== TurnMap constants
+TurnMap against the jar's Constants: 17 numbers, 0 different
+  the unit's lsd.jar differs: NAVIGATIONTURNSIDE_UNSPECIFIED = 0 (jar 3; NavTurn reads the jar's)
+the jar's Constants differs from the unit's in 104 of 139 int fields
+sources naming one of them: none

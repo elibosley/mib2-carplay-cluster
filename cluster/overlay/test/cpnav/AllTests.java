@@ -19,6 +19,8 @@ public final class AllTests {
         trackerTypeNotYetKnown();
         trackerDrivingSideRemembered();
         trackerRestartAndFirstReading();
+        trackerNotShownLoggedOnce();
+        trackerRetriesFailedCalls();
         System.out.println(checks + " checks, " + failures + " failed");
         System.exit(failures == 0 ? 0 : 1);
     }
@@ -178,20 +180,33 @@ public final class AllTests {
     static final class Rec implements RouteTracker.Sink {
         final List calls = new ArrayList();
         final List logs = new ArrayList();
+        /** "start", "turn", "dist" or "stop": that call throws once, like a failing cluster call. */
+        String failNext;
+
+        private void maybeFail(String kind) {
+            if (kind.equals(this.failNext)) {
+                this.failNext = null;
+                throw new RuntimeException("cluster call failed (test)");
+            }
+        }
 
         public void started() {
+            this.maybeFail("start");
             this.calls.add("start");
         }
 
         public void turn(String road, TurnMap.Turn t) {
+            this.maybeFail("turn");
             this.calls.add("turn " + t.event + "/" + t.side + "/" + t.number + " '" + road + "'");
         }
 
         public void distance(int meters) {
+            this.maybeFail("dist");
             this.calls.add("dist " + meters);
         }
 
         public void stopped(String reason) {
+            this.maybeFail("stop");
             this.calls.add("stop " + reason);
         }
 
@@ -337,6 +352,19 @@ public final class AllTests {
         eq("start | dist 700", r.take(), "index known, details not yet: distance only");
         t.update(st(2, 1, 5, 14, -1, 650, "", "D"), true, false, 1500);
         eq("turn 3/2/0 'D' | dist 650", r.take(), "details arrive: turn");
+        t.update(st(3, 1, 6, -1, -1, 600, "", ""), true, false, 2000);
+        eq("turn 0/3/0 '' | dist 600", r.take(), "next turn without details: old arrow hidden");
+        t.update(st(4, 1, 6, -1, -1, 590, "", ""), true, false, 2500);
+        eq("dist 590", r.take(), "still no details: not hidden again");
+        t.update(st(5, 1, 6, 2, -1, 580, "", "E"), true, false, 3000);
+        eq("turn 4/2/0 'E' | dist 580", r.take(), "details arrive: new arrow");
+        t.update(st(6, 1, -1, -1, -1, 570, "", ""), true, false, 3500);
+        t.update(st(7, 1, -1, -1, -1, 560, "", ""), true, false, 7000);
+        eq("dist 570 | turn 0/3/0 '' | dist 560", r.take(), "empty list hides after 3 s");
+        t.update(st(8, 1, 9, -1, -1, 550, "", ""), true, false, 7500);
+        eq("dist 550", r.take(), "no arrow shown: nothing to hide for a turn without details");
+        t.update(st(9, 1, 9, 1, -1, 540, "", "F"), true, false, 8000);
+        eq("turn 4/1/0 'F' | dist 540", r.take(), "its details arrive: arrow");
     }
 
     static void trackerDrivingSideRemembered() {
@@ -365,5 +393,78 @@ public final class AllTests {
         eq("stop no route (state 0)", r.take(), "state 0 ends");
         t.update(st(43, 1, 3, 2, 1, 500, "", "E"), true, false, 3000);
         eq("start | turn 4/2/0 'E' | dist 500", r.take(), "next route starts again");
+    }
+
+    static int countLogs(Rec r, String prefix) {
+        int n = 0;
+        for (int i = 0; i < r.logs.size(); i++) {
+            if (((String) r.logs.get(i)).startsWith(prefix)) {
+                n++;
+            }
+        }
+        return n;
+    }
+
+    static void trackerNotShownLoggedOnce() {
+        // an old object (state 1) left after a restart: stale from the first reading on
+        Rec r = new Rec();
+        RouteTracker t = new RouteTracker(r);
+        for (long ms = 1000; ms <= 120000; ms += 500) {
+            t.update(st(40, 1, 1, 1, 1, 100, "", ""), true, false, ms);
+        }
+        eq("", r.take(), "stale object: never shown");
+        eq(Integer.valueOf(1), Integer.valueOf(countLogs(r, "CarPlay route not shown")), "stale: logged once, not every second");
+        // a different reason is logged again, once
+        for (long ms = 120500; ms <= 130000; ms += 500) {
+            t.update(st(41 + ms, 1, -1, -1, 1, -1, "", ""), true, false, ms);
+        }
+        eq(Integer.valueOf(2), Integer.valueOf(countLogs(r, "CarPlay route not shown")), "new reason logged once");
+        eq("", r.take(), "no turn data: not shown");
+    }
+
+    static void trackerRetriesFailedCalls() {
+        Rec r = new Rec();
+        RouteTracker t = primed(r);
+        r.failNext = "start";
+        try {
+            t.update(st(1, 1, 1, 2, 1, 400, "", "G"), true, false, 1000);
+            check(false, "start failure reaches the caller");
+        } catch (RuntimeException e) {
+            // CarPlayRoute counts it
+        }
+        check(!t.guiding(), "failed start: not guiding");
+        t.update(st(1, 1, 1, 2, 1, 400, "", "G"), true, false, 1500);
+        eq("start | turn 4/2/0 'G' | dist 400", r.take(), "start tried again");
+
+        r.failNext = "turn";
+        try {
+            t.update(st(2, 1, 2, 1, 1, 300, "", "H"), true, false, 2000);
+            check(false, "turn failure reaches the caller");
+        } catch (RuntimeException e) {
+            // counted
+        }
+        t.update(st(2, 1, 2, 1, 1, 300, "", "H"), true, false, 2500);
+        eq("turn 4/1/0 'H' | dist 300", r.take(), "turn sent again");
+
+        r.failNext = "dist";
+        try {
+            t.update(st(3, 1, 2, 1, 1, 250, "", "H"), true, false, 3000);
+            check(false, "distance failure reaches the caller");
+        } catch (RuntimeException e) {
+            // counted
+        }
+        t.update(st(3, 1, 2, 1, 1, 250, "", "H"), true, false, 3500);
+        eq("dist 250", r.take(), "distance sent again");
+
+        r.failNext = "stop";
+        try {
+            t.update(st(4, 0, -1, -1, 1, -1, "", ""), true, false, 4000);
+            check(false, "stop failure reaches the caller");
+        } catch (RuntimeException e) {
+            // CarPlayRoute.stopped clears its flag in a finally
+        }
+        check(!t.guiding(), "a failed stop still ends the route");
+        t.update(st(5, 0, -1, -1, 1, -1, "", ""), true, false, 4500);
+        eq("", r.take(), "no second stop");
     }
 }

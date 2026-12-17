@@ -4,7 +4,6 @@ import de.adi961.miblogger.MIBLogger;
 import de.vw.mib.asl.internal.androidauto.target.NavigationHandler;
 import de.vw.mib.bap.mqbab2.common.api.APIFactory;
 import de.vw.mib.genericevents.AbstractTarget;
-import org.dsi.ifc.androidauto2.Constants;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -21,13 +20,15 @@ import java.io.FileOutputStream;
  *
  * Runs on the Android Auto target's own thread: the timer event arrives through
  * AndroidAutoTarget.gotEvent, like the unit's other target timers. Every call is
- * wrapped; after MAX_ERRORS failures it switches itself off and clears the
- * cluster, so a fault here costs the arrows and nothing else.
+ * wrapped; after MAX_ERRORS failures in a row it switches itself off and clears
+ * the cluster, so a fault here costs the arrows and nothing else.
  *
- * It also tells lsd.sh that the HMI came up with the add-on: lsd.sh counts HMI
- * starts in /mnt/ota/cpnav/hmi_starts and starts stock after 3 starts in which
- * this never ran. start() resets the count: reaching it means the VM started with
- * the jar and the Android Auto target (a replaced class) loaded and started.
+ * It also tells lsd.sh that the HMI runs with the add-on: lsd.sh counts HMI
+ * starts in /mnt/ota/cpnav/hmi_starts and starts stock after 3 starts that never
+ * reported in. The report (the count back to 0) goes out once the timer has run
+ * HEALTHY_TICKS times, about 30 s after the Android Auto target started, so an HMI
+ * that keeps restarting soon after it comes up is counted. Both jars do this; the
+ * track-text-only jar runs the timer for nothing else and stops it after the report.
  */
 public final class CarPlayRoute implements RouteTracker.Sink {
     /** Timer event id: unused by the Android Auto target's handlers (they switch on others). */
@@ -36,22 +37,27 @@ public final class CarPlayRoute implements RouteTracker.Sink {
     private static final String RG_PATH = "/ramdisk/pps/cpnav/rg";
     private static final String STARTS_PATH = "/mnt/ota/cpnav/hmi_starts";
     private static final int MAX_ERRORS = 20;
+    /** Timer ticks before the HMI start counts as good: 60 x 500 ms = 30 s. */
+    private static final int HEALTHY_TICKS = 60;
 
     private static CarPlayRoute instance;
     private static volatile boolean guiding;
 
     private final AbstractTarget owner;
     private final NavigationHandler handler;
+    private final boolean routes;
     private final RouteTracker tracker;
     private final byte[] buf = new byte[4096];
     private int ticks;
-    private int errors;
+    private int errorsInRow;
+    private int errorsLogged;
     private boolean procCheckWarned;
     private String lastDiag = "";
 
-    private CarPlayRoute(AbstractTarget owner, NavigationHandler handler) {
+    private CarPlayRoute(AbstractTarget owner, NavigationHandler handler, boolean routes) {
         this.owner = owner;
         this.handler = handler;
+        this.routes = routes;
         this.tracker = new RouteTracker(this);
     }
 
@@ -60,23 +66,24 @@ public final class CarPlayRoute implements RouteTracker.Sink {
         return guiding;
     }
 
-    /** Called once from AndroidAutoTarget.startup(). */
-    public static synchronized void start(AbstractTarget owner, NavigationHandler handler) {
+    /**
+     * Called once from AndroidAutoTarget.startup().
+     *
+     * @param routes false in the track-text-only jar: the timer then only reports
+     *               the HMI start as good and stops
+     */
+    public static synchronized void start(AbstractTarget owner, NavigationHandler handler, boolean routes) {
         if (instance != null) {
             return;
         }
-        markHealthy();
         try {
-            String bad = constantsDiffer();
-            if (bad != null) {
-                log0("CarPlay route: not started, the unit's turn constants differ (" + bad + ")");
-                return;
-            }
-            CarPlayRoute next = new CarPlayRoute(owner, handler);
-            owner.startTimer(TIMER_EVENT, TICK_MS, true);
+            CarPlayRoute next = new CarPlayRoute(owner, handler, routes);
             instance = next;
-            log0("CarPlay route: started, reading " + RG_PATH + " every " + TICK_MS + " ms");
+            owner.startTimer(TIMER_EVENT, TICK_MS, true);
+            log0("CarPlay route: started" + (routes ? ", reading " + RG_PATH + " every " + TICK_MS + " ms"
+                    : " (track text only: reports the HMI start, no arrows)"));
         } catch (Throwable t) {
+            instance = null;
             log0("CarPlay route: start failed " + t);
         }
     }
@@ -115,6 +122,16 @@ public final class CarPlayRoute implements RouteTracker.Sink {
         if (++this.ticks == 1) {
             log("CarPlay route: timer running");
         }
+        if (this.ticks == HEALTHY_TICKS) {
+            markHealthy();
+            if (!this.routes) {
+                this.switchOff(null);
+                return;
+            }
+        }
+        if (!this.routes) {
+            return;
+        }
         try {
             // the timer is the clock: the system clock jumps when the car sets the time
             long now = this.ticks * TICK_MS;
@@ -127,24 +144,35 @@ public final class CarPlayRoute implements RouteTracker.Sink {
                 return; // nothing published yet: no CarPlay route since the last boot
             }
             this.tracker.update(s, alive, nativeGuiding(), now);
+            this.errorsInRow = 0;
         } catch (Throwable t) {
-            if (++this.errors <= 5) {
+            // the tracker records a cluster call only once it went through, so the next
+            // tick tries the same call again
+            ++this.errorsInRow;
+            if (++this.errorsLogged <= 20) {
                 log("CarPlay route: tick failed " + t);
             }
-            if (this.errors >= MAX_ERRORS) {
-                log("CarPlay route: " + this.errors + " failures, switching off");
-                synchronized (CarPlayRoute.class) {
-                    if (instance == this) {
-                        instance = null;
-                    }
-                }
-                try {
-                    this.owner.stopTimer(TIMER_EVENT);
-                } catch (Throwable t2) {
-                    // nothing more to do
-                }
-                this.end("switched off after failures");
+            if (this.errorsInRow >= MAX_ERRORS) {
+                log("CarPlay route: " + this.errorsInRow + " failures in a row, switching off");
+                this.switchOff("switched off after failures");
             }
+        }
+    }
+
+    /** Stops the timer for good; ends a shown route with reason (null: none can be shown). */
+    private void switchOff(String reason) {
+        synchronized (CarPlayRoute.class) {
+            if (instance == this) {
+                instance = null;
+            }
+        }
+        try {
+            this.owner.stopTimer(TIMER_EVENT);
+        } catch (Throwable t) {
+            // nothing more to do
+        }
+        if (reason != null) {
+            this.end(reason);
         }
     }
 
@@ -166,7 +194,15 @@ public final class CarPlayRoute implements RouteTracker.Sink {
 
     public void started() {
         guiding = true; // first, so the cluster functions woken below see it
-        this.handler.phoneRouteStarted();
+        boolean ok = false;
+        try {
+            this.handler.phoneRouteStarted();
+            ok = true;
+        } finally {
+            if (!ok) {
+                guiding = false; // the tracker tries the start again next tick
+            }
+        }
     }
 
     public void turn(String road, TurnMap.Turn t) {
@@ -274,35 +310,6 @@ public final class CarPlayRoute implements RouteTracker.Sink {
                 }
             }
         }
-    }
-
-    /** null if TurnMap's numbers match the unit's Constants, else the first that differs. */
-    private static String constantsDiffer() {
-        int[][] pairs = new int[][] {
-            { TurnMap.SIDE_LEFT, Constants.NAVIGATIONTURNSIDE_LEFT },
-            { TurnMap.SIDE_RIGHT, Constants.NAVIGATIONTURNSIDE_RIGHT },
-            { TurnMap.SIDE_UNSPECIFIED, Constants.NAVIGATIONTURNSIDE_UNSPECIFIED },
-            { TurnMap.EV_UNKNOWN, Constants.NAVIGATIONTURNEVENT_UNKNOWN },
-            { TurnMap.EV_DEPART, Constants.NAVIGATIONTURNEVENT_DEPART },
-            { TurnMap.EV_SLIGHT_TURN, Constants.NAVIGATIONTURNEVENT_SLIGHT_TURN },
-            { TurnMap.EV_TURN, Constants.NAVIGATIONTURNEVENT_TURN },
-            { TurnMap.EV_SHARP_TURN, Constants.NAVIGATIONTURNEVENT_SHARP_TURN },
-            { TurnMap.EV_U_TURN, Constants.NAVIGATIONTURNEVENT_U_TURN },
-            { TurnMap.EV_ON_RAMP, Constants.NAVIGATIONTURNEVENT_ON_RAMP },
-            { TurnMap.EV_OFF_RAMP, Constants.NAVIGATIONTURNEVENT_OFF_RAMP },
-            { TurnMap.EV_ROUNDABOUT_ENTER, Constants.NAVIGATIONTURNEVENT_ROUNDABOUT_ENTER },
-            { TurnMap.EV_ROUNDABOUT_EXIT, Constants.NAVIGATIONTURNEVENT_ROUNDABOUT_EXIT },
-            { TurnMap.EV_ROUNDABOUT_ENTER_AND_EXIT, Constants.NAVIGATIONTURNEVENT_ROUNDABOUT_ENTER_AND_EXIT },
-            { TurnMap.EV_STRAIGHT, Constants.NAVIGATIONTURNEVENT_STRAIGHT },
-            { TurnMap.EV_FERRY_BOAT, Constants.NAVIGATIONTURNEVENT_FERRY_BOAT },
-            { TurnMap.EV_DESTINATION, Constants.NAVIGATIONTURNEVENT_DESTINATION },
-        };
-        for (int i = 0; i < pairs.length; i++) {
-            if (pairs[i][0] != pairs[i][1]) {
-                return "entry " + i + ": " + pairs[i][0] + " != " + pairs[i][1];
-            }
-        }
-        return null;
     }
 
     private static void log0(String message) {
