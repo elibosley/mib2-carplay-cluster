@@ -50,8 +50,9 @@ case "${1:-}" in
 esac
 [ -f "$KEY" ] || { echo "unit-ssh: no $KEY; run: tools/unit-ssh.sh setup /Volumes/<card>" >&2; exit 1; }
 unit() {
-    # -n: the list below is on stdin, and ssh would pass it to the unit
-    ssh -n -i "$KEY" -o IdentitiesOnly=yes \
+    # -n: the list below is on stdin, and ssh would pass it to the unit;
+    # LogLevel=ERROR: no login banner at the top of every file
+    ssh -n -o LogLevel=ERROR -i "$KEY" -o IdentitiesOnly=yes \
         -o HostKeyAlgorithms=+ssh-rsa -o PubkeyAcceptedAlgorithms=+ssh-rsa -o WarnWeakCrypto=no \
         -o UserKnownHostsFile="$HOME/.ssh/known_hosts_mib2" -o ConnectTimeout=10 \
         root@"$HOST" "$@"
