@@ -265,66 +265,8 @@ int main(void)
     cpnav_on_msg(0, 0x5201, (const u8 *)"\0\xff\0\1\1", 5);
     cpnav_on_msg(0, 0x5202, (const u8 *)"\0\2\0\1", 4);
 
-    /* 6. patch_code on a live function: the new instruction runs, the page is read+execute again */
-    {
-        u32 *code = mmap(0, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-        int (*fn)(void) = (int (*)(void))code;
-        u32 w2[2] = {0xe3a00002u, 0xe12fff1eu}; /* mov r0, #2 ; bx lr */
-        int err = -1, warn = -1, r;
-        char maps[256], line[256];
-        FILE *f;
-        code[0] = 0xe3a00001u;                  /* mov r0, #1 */
-        code[1] = 0xe12fff1eu;                  /* bx lr */
-        mprotect(code, 4096, PROT_READ | PROT_EXEC);
-        __builtin___clear_cache((char *)code, (char *)(code + 2));
-        EXPECT(fn() == 1, "test function before the patch");
-        r = patch_code((u32)code + 0, w2, 1, &err, &warn);
-        EXPECT(r == 0 && warn == 0 && err == 0, "patch_code: r %d warn %d err %d", r, warn, err);
-        EXPECT(fn() == 2, "the patched instruction runs");
-        snprintf(maps, sizeof(maps), "%08x-", (u32)code);
-        f = fopen("/proc/self/maps", "r");
-        r = 0;
-        while (f && fgets(line, sizeof(line), f))
-            if (!strncmp(line, maps, strlen(maps)))
-                r = !strncmp(line + strlen(maps) + 9, "r-x", 3);
-        if (f)
-            fclose(f);
-        EXPECT(r, "the page is read+execute after the patch");
-        munmap(code, 4096);
-    }
-
-    /* 6b. a page that cannot be made writable (shared from a read-only file): refused with
-     * errno, nothing written */
-    {
-        static u8 zero[4096];
-        u32 w = 0xe3a00002u;
-        int fd = open("/tmp/cpnav-ro", O_RDWR | O_CREAT | O_TRUNC, 0644), err = 0, warn = 0, r;
-        u32 *ro;
-        write(fd, zero, sizeof(zero));
-        close(fd);
-        fd = open("/tmp/cpnav-ro", O_RDONLY);
-        ro = mmap(0, 4096, PROT_READ, MAP_SHARED, fd, 0);
-        r = patch_code((u32)ro, &w, 1, &err, &warn);
-        EXPECT(r == -1 && err == EACCES && ro[0] == 0, "read-only shared page: r %d err %d word %08x", r, err, ro[0]);
-        munmap(ro, 4096);
-        close(fd);
-    }
-
-    /* 7. the RAM marker: kept until HOOK_PROVEN_MSGS messages went through the hook */
-    {
-        int i;
-        unlink(UNPROVEN);
-        EXPECT(!file_exists(UNPROVEN), "no marker to start with");
-        EXPECT(hook_mark() == 0 && file_exists(UNPROVEN), "marker written");
-        g_hook_msgs = 0;
-        for (i = 0; i < (int)HOOK_PROVEN_MSGS - 1; i++)
-            cpnav_on_msg(0, 0x4e09, (const u8 *)"", 0);
-        EXPECT(file_exists(UNPROVEN), "marker kept after %u messages", HOOK_PROVEN_MSGS - 1);
-        cpnav_on_msg(0, 0x4e09, (const u8 *)"", 0);
-        EXPECT(!file_exists(UNPROVEN), "marker removed after %u messages", HOOK_PROVEN_MSGS);
-        cpnav_on_msg(0, 0x4e09, (const u8 *)"", 0);
-        EXPECT(g_hook_msgs == HOOK_PROVEN_MSGS, "counter stops at %u", HOOK_PROVEN_MSGS);
-    }
+    /* (tests 6/6b/7 removed with cpnav 4: the driver is patched on disk, not in memory;
+     * the on-disk patcher is verified by disassembly, and arming is a plain data write.) */
 
     printf("%s (%d failures)\n", fails ? "TESTS FAILED" : "ALL TESTS PASSED", fails);
     printf("--- RAM log:\n");
