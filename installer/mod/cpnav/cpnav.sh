@@ -25,10 +25,14 @@ SD=/net/mmx/fs/sda0
 PKG=$SD/mod/cpnav
 APP=/net/mmx/mnt/app
 OTA=/net/mmx/mnt/ota/cpnav
-TS=$(/net/rcc/usr/bin/date +%Y%m%d-%H%M%S 2>/dev/null)
+# the RCC's clock: the MMX's stays at 1970 until the car sets it, and /net/rcc/usr/bin/date
+# would run on the MMX
+TS=$(on -f rcc /usr/bin/date +%Y%m%d-%H%M%S 2>/dev/null)
 [ -n "$TS" ] || TS=run$$
 LOGDIR=$PKG/logs
 LOG=$LOGDIR/install-$TS.txt
+# the unit mounts SD cards read-only (/etc/mcd.mnt); M.I.B.'s own scripts remount them too
+mount -uw $SD
 mkdir -p $LOGDIR
 
 say() {
@@ -329,3 +333,5 @@ fi
 collect
 say "----------------------------------------"
 say "Done. You can go back."
+# write the logs out to the card now
+flush

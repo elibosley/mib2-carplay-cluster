@@ -69,7 +69,9 @@ ok '[ "$(sha $M/cpnav/cpnav-cluster.jar)" = "$(sha $PKG/bin/cpnav-cluster-full.j
 ok '[ "$(sha $LSD)" = $OURS ]' "lsd.sh patched"
 ok '[ "$(sha $M/cpnav/lsd.sh.stock)" = $STOCK ]' "stock lsd.sh backed up"
 ok '[ "$(cat $OTA/hmi_starts)" = 0 ]' "start counter 0"
-ok '[ "$(head -1 /fake/mount.log)" = "-uw /net/mmx/mnt/app" ] && [ "$(tail -1 /fake/mount.log)" = "-ur /net/mmx/mnt/app" ]' "app mounted rw, then ro again"
+ok '[ "$(head -1 /fake/mount.log)" = "-uw /net/mmx/fs/sda0" ]' "SD card remounted writable first (the unit mounts it read-only)"
+ok '[ "$(sed -n 2p /fake/mount.log)" = "-uw /net/mmx/mnt/app" ] && [ "$(tail -1 /fake/mount.log)" = "-ur /net/mmx/mnt/app" ]' "app mounted rw, then ro again"
+ok 'ls $PKG/logs/install-$(date +%Y%m)*.txt > /dev/null 2>&1' "log named with the RCC clock"
 ok 'grep -q "^Installed. Restart the unit" $(lastlog)' "log says installed"
 ok '[ -z "$(find $M $OTA -name "*.new")" ]' "no .new files left"
 ok '[ "$(sha $M/cpnav/gate.sh)" = "$(sha $PKG/gate.sh)" ] && [ "$(stat -c %a $M/cpnav/gate.sh)" = 755 ]' "gate.sh copied, mode 755"
@@ -187,7 +189,7 @@ rm -f $PKG/UNINSTALL.done
 cp /lsdsrc/lsd.sh.stock $LSD
 
 echo "########## 8. damaged package on the card: nothing on the unit changes"
-nothing() { [ "$(sha $LSD)" = $STOCK ] && [ ! -e $M/cpnav ] && [ ! -e $M/eso/bin/apps/mm-ipod ] && [ -z "$(cat /fake/mount.log)" ]; }
+nothing() { [ "$(sha $LSD)" = $STOCK ] && [ ! -e $M/cpnav ] && [ ! -e $M/eso/bin/apps/mm-ipod ] && ! grep -q mnt/app /fake/mount.log; }
 cp $PKG/lsd/lsd.sh.cpnav /tmp/lsdpkg; echo x >> $PKG/lsd/lsd.sh.cpnav
 run
 ok 'nothing' "damaged lsd.sh.cpnav: nothing installed, app not even mounted rw"
