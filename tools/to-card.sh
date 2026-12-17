@@ -11,9 +11,13 @@ P=$R/build/package
 [ -d "$CARD/mod" ] && [ -d "$CARD/esd" ] || { echo "to-card: $CARD is not an M.I.B. card (no mod/ and esd/)" >&2; exit 1; }
 [ -f "$R/build/package.sha1" ] || { echo "to-card: run make package first" >&2; exit 1; }
 export COPYFILE_DISABLE=1
-if [ -f "$CARD/mod/custom.sh" ] && ! grep -q "mod/cpnav/cpnav.sh" "$CARD/mod/custom.sh" && [ ! -f "$CARD/mod/custom.sh.orig" ]; then
-    mv "$CARD/mod/custom.sh" "$CARD/mod/custom.sh.orig"
-    echo "to-card: kept the card's own custom.sh as custom.sh.orig"
+# the card's own custom.sh is kept, never overwritten: as custom.sh.orig, or under a dated
+# name if custom.sh.orig is already taken
+if [ -f "$CARD/mod/custom.sh" ] && ! grep -q "mod/cpnav/cpnav.sh" "$CARD/mod/custom.sh"; then
+    keep=custom.sh.orig
+    [ -e "$CARD/mod/$keep" ] && keep=custom.sh.orig-$(date +%Y%m%d-%H%M%S)
+    mv "$CARD/mod/custom.sh" "$CARD/mod/$keep"
+    echo "to-card: kept the card's own custom.sh as mod/$keep"
 fi
 rm -f "$CARD/mod/cpnav/ENABLE"   # stage 1 marker, not used any more
 (cd "$P" && find mod -type d) | while read -r d; do mkdir -p "$CARD/$d"; done
