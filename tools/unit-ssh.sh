@@ -18,8 +18,9 @@
 # The unit's firewall drops every incoming connection when the unit has joined another
 # network (for example an iPhone hotspot), so neither works that way.
 #
-# SSH uses the options the unit's OpenSSH 5.2 needs; its host key is kept apart from your
-# other hosts, in ~/.ssh/known_hosts_mib2.
+# SSH uses the options the unit's OpenSSH 5.2 needs, without the warning that it has no
+# post-quantum key exchange; its host key is kept apart from your other hosts, in
+# ~/.ssh/known_hosts_mib2.
 set -eu
 KEY=$HOME/.ssh/mib2_rsa
 case "${1:-}" in
@@ -49,7 +50,7 @@ esac
 unit() {
     # -n: the list below is on stdin, and ssh would pass it to the unit
     ssh -n -i "$KEY" -o IdentitiesOnly=yes \
-        -o HostKeyAlgorithms=+ssh-rsa -o PubkeyAcceptedAlgorithms=+ssh-rsa \
+        -o HostKeyAlgorithms=+ssh-rsa -o PubkeyAcceptedAlgorithms=+ssh-rsa -o WarnWeakCrypto=no \
         -o UserKnownHostsFile="$HOME/.ssh/known_hosts_mib2" -o ConnectTimeout=10 \
         root@"$HOST" "$@"
 }
@@ -76,6 +77,6 @@ LIST
 fi
 shift
 exec ssh -i "$KEY" -o IdentitiesOnly=yes \
-    -o HostKeyAlgorithms=+ssh-rsa -o PubkeyAcceptedAlgorithms=+ssh-rsa \
+    -o HostKeyAlgorithms=+ssh-rsa -o PubkeyAcceptedAlgorithms=+ssh-rsa -o WarnWeakCrypto=no \
     -o UserKnownHostsFile="$HOME/.ssh/known_hosts_mib2" -o ConnectTimeout=10 \
     root@"$HOST" "$@"
