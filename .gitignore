@@ -1,0 +1,6 @@
+# VW/Harman firmware files: copied from the M.I.B. backup by tools/import-firmware.sh, never committed
+/firmware/
+# build outputs
+/build/
+/libcpnav/build/
+.DS_Store
