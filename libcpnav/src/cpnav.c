@@ -4,28 +4,37 @@
  * Asks the iPhone for route guidance, logs what it sends, and publishes the current turn for
  * the cluster add-on (cpnav-cluster.jar, which reads it in the HMI).
  *
- * Loaded into mm-ipod with LD_PRELOAD by the /eso/bin/apps/mm-ipod launcher. When mm-ipod
- * dlopen()s ipod-drvr-iap2.so, we:
+ * Loaded into mm-ipod with LD_PRELOAD by the /eso/bin/apps/mm-ipod launcher. mm-ipod dlopen()s
+ * ipod-drvr-iap2.so (the iAP2 driver) and ipod-transport-usbdevice.so (the USB link under it).
+ * When both are loaded, we:
  *   1. check that the driver is the exact build we analysed (MU1427, 740 KB, offsets below);
- *   2. hook the driver's incoming control-message dispatch (two instructions, see tramp.S);
+ *   2. put our function in the transport's "receive" slot. The driver reads that pointer from
+ *      the transport's interface table for every read, so we see each byte the iPhone sends
+ *      after the stock function has returned it, and change none of them;
  *   3. wrap three IdentificationInformation builders so the accessory declares a
  *      RouteGuidanceDisplayComponent (param 30) and the route guidance messages;
- *   4. once identification is accepted and authentication succeeded, send
+ *   4. add the route guidance messages to the driver's table of known messages. The driver
+ *      ignores a known message it has no use for, but loses one of its 3 receive buffers for
+ *      each unknown one, so without this the link to the iPhone stops after a few turns;
+ *   5. once identification is accepted and authentication succeeded, send
  *      StartRouteGuidanceUpdates (0x5200);
- *   5. decode RouteGuidanceUpdate (0x5201), RouteGuidanceManeuverUpdate (0x5202) and
+ *   6. decode RouteGuidanceUpdate (0x5201), RouteGuidanceManeuverUpdate (0x5202) and
  *      LaneGuidanceInformation (0x5204), log them, and publish the current turn to PPS
  *      (/ramdisk/pps/cpnav/rg) for the cluster add-on (stage 2).
  *
+ * Steps 2 to 4 only write pointers in writable data (.data of the two modules). The unit
+ * refuses to make a module's code writable, and no file of the unit is changed.
+ *
  * Safety: any mismatch means we change nothing. If the iPhone rejects the identification
  * (0x1D03), our additions are switched off before the driver retries, so CarPlay falls back
- * to the stock identification.
+ * to the stock identification. If mm-ipod keeps dying soon after the hook goes in, the hook
+ * stays out until the unit restarts (MARKER).
  *
  * Wire format and values: DiPlay (GPL-3.0, github.com/shihabal3amri/DiPlay), see
  * iap2-route-guidance-spec.md.
  */
 #include "qnx.h"
 
-#define HIDDEN __attribute__((visibility("hidden")))
 #define EXPORT __attribute__((visibility("default")))
 
 /* ---- driver build fingerprint (ipod-drvr-iap2.so from MU1427 app.img) ---- */
@@ -40,22 +49,11 @@
 #define OFF_IDENT_SENDMSGS 0xc454u
 #define OFF_IDENT_RECVMSGS 0xbd48u
 #define OFF_IDENT_TSPWIFI 0xabf8u
-#define OFF_HOOK 0x13470u   /* four displaced words: movw r2,#0x5702 ; cmp r3,r2 ; beq ; bhi */
-#define OFF_CONT 0x13480u   /* the instruction after the displaced four (fall-through) */
-#define OFF_EQ   0x13820u   /* what the displaced "beq" took */
-#define OFF_HI   0x13524u   /* what the displaced "bhi" took */
-#define OFF_DONE 0x1401cu   /* driver common exit (message consumed) */
-#define OFF_SLOT 0xaf09cu   /* spare .data word libcpnav fills with &cpnav_tramp */
-/* stock dispatch words at OFF_HOOK, and our on-disk patch (see tools/patch-driver.py) */
-#define STOCK0 0xe3052702u
-#define STOCK1 0xe1530002u
-#define STOCK2 0x0a0000e8u
-#define STOCK3 0x8a000028u
-#define PATCH0 0xe59fc004u  /* ldr r12,[pc,#4]   */
-#define PATCH1 0xe08fc00cu  /* add r12,pc,r12    */
-#define PATCH2 0xe59cf000u  /* ldr pc,[r12]      */
-#define PATCH3 ((OFF_SLOT) - 0x1347cu)  /* .word: vaddr distance to the slot */
-#define HOOK_PROVEN_MSGS 20u
+
+/* ---- transport module (ipod-transport-*.so): ipod_module[8] -> interface table ---- */
+#define MOD_IFACE 8
+#define IF_SEND 10
+#define IF_RECV 11
 
 /* ---- driver packet layout (from packet_addparam_blob / link_send_message) ---- */
 #define PKT_BASE(p) (*(u8 **)((u8 *)(p) + 24))
@@ -71,14 +69,11 @@ typedef int (*send_fn)(void *ctx, void *pkt, int msgid);
 typedef void *(*pop_fn)(void *ctx);
 typedef int (*push_fn)(void *ctx, void *pkt);
 
-/* used by tramp.S */
-HIDDEN u32 g_cpnav_cont;
-HIDDEN u32 g_cpnav_eq;
-HIDDEN u32 g_cpnav_hi;
-HIDDEN u32 g_cpnav_done;
-extern void cpnav_tramp(void) HIDDEN;
-int cpnav_on_msg(void *ctx, u32 id, const u8 *p, u32 len) HIDDEN;
+typedef int (*recv_fn)(void *dev, u8 *buf, int len, int timeout);
 
+static void cpnav_on_msg(u32 id, const u8 *p, u32 len);
+
+static recv_fn orig_recv;
 static blob_fn f_blob;
 static nodata_fn f_nodata;
 static send_fn f_send;
@@ -86,8 +81,9 @@ static pop_fn f_pop;
 static push_fn f_push;
 static ident_fn orig_sendmsgs, orig_recvmsgs, orig_last;
 
-static int g_installed __attribute__((unused));
-static u32 g_hook_msgs; /* messages through the hook, counted up to HOOK_PROVEN_MSGS */
+static void *g_ctx;       /* the driver's context, from the identification builders */
+static u32 g_link_gen;    /* counts link set-ups (SYN) */
+static u32 g_hook_msgs;   /* control messages seen, counted up to HOOK_PROVEN_MSGS */
 static int g_disable_ident; /* set after IdentificationRejected */
 static int g_ident_added;   /* our additions were in the last IdentificationInformation */
 static int g_add_fail;
@@ -257,6 +253,7 @@ static int my_sendmsgs(void *ctx, void *pkt)
 {
     u32 before = PKT_PLEN(pkt);
     int r = orig_sendmsgs(ctx, pkt), e;
+    g_ctx = ctx;
     g_ident_added = 0;
     g_add_fail = 0;
     if (r == -1 || g_disable_ident)
@@ -304,7 +301,6 @@ static void send_start(void *ctx)
     static const u8 comp_id[] = {0x00, 0x2a};
     void *pkt;
     int r;
-    g_sent_start = 1;
     pkt = f_pop(ctx);
     if (!pkt) {
         cplog_sd("start: no free packet");
@@ -320,10 +316,29 @@ static void send_start(void *ctx)
     cplog_sd("tx 5200 StartRouteGuidanceUpdates -> %d", r);
 }
 
-static void maybe_start(void *ctx)
+/* The driver holds its link lock while it reads, and a send takes that lock and then waits for
+ * an ACK that the reading thread has to receive. So the start request gets its own thread. The
+ * delay lets the driver handle AuthenticationSucceeded first. */
+#define START_DELAY_US 500000u
+
+static void *start_thread(void *gen)
 {
-    if (g_seen_accept && g_seen_auth && !g_sent_start && g_ident_added && !g_disable_ident)
-        send_start(ctx);
+    usleep(START_DELAY_US);
+    if ((u32)gen == g_link_gen)
+        send_start(g_ctx);
+    return 0;
+}
+
+static void maybe_start(void)
+{
+    pthread_t t;
+    int e;
+    if (!g_seen_accept || !g_seen_auth || g_sent_start || !g_ident_added || g_disable_ident || !g_ctx)
+        return;
+    g_sent_start = 1;
+    e = pthread_create(&t, 0, start_thread, (void *)g_link_gen);
+    if (e)
+        cplog_sd("start: no thread (%d)", e);
 }
 
 /* ------------------------------------------------------------------ route guidance state */
@@ -471,23 +486,28 @@ static void on_maneuver(const u8 *p, u32 len)
     }
 }
 
-/* ------------------------------------------------------------------ dispatch hook */
+/* ------------------------------------------------------------------ incoming messages */
 
-/* Liveness only: the on-disk patch routes every incoming control message through this hook.
- * The first message and the count to HOOK_PROVEN_MSGS show in the log that the hook is live. */
+/* One byte is added per hook, and the file goes once HOOK_PROVEN_MSGS messages came through. It
+ * is in RAM, so a restart of the unit clears it. */
+#define MARKER "/dev/shmem/cpnav.hook-unproven"
+#define HOOK_PROVEN_MSGS 20u
+#define MAX_UNPROVEN 2
+
 static void hook_seen(u32 id)
 {
     if (g_hook_msgs >= HOOK_PROVEN_MSGS)
         return;
     if (++g_hook_msgs == 1)
-        cplog_sd("hook: first message %04x through the dispatch hook", id);
-    if (g_hook_msgs == HOOK_PROVEN_MSGS)
+        cplog_sd("hook: first message %04x", id);
+    if (g_hook_msgs == HOOK_PROVEN_MSGS) {
+        unlink(MARKER);
         cplog_sd("hook: live (%u messages)", g_hook_msgs);
+    }
 }
 
-int cpnav_on_msg(void *ctx, u32 id, const u8 *p, u32 len)
+static void cpnav_on_msg(u32 id, const u8 *p, u32 len)
 {
-    id &= 0xffff;
     hook_seen(id);
     if ((id >> 8) != 0x52 && id != 0x1d03)
         cplog("rx %04x (%u bytes)", id, len);
@@ -498,7 +518,7 @@ int cpnav_on_msg(void *ctx, u32 id, const u8 *p, u32 len)
     case 0x1d02: /* IdentificationAccepted */
         g_seen_accept = 1;
         cplog_sd("identification accepted%s", g_ident_added ? " (with route guidance)" : " (stock)");
-        maybe_start(ctx);
+        maybe_start();
         break;
     case 0x1d03: /* IdentificationRejected */
         cplog_sd("rx 1d03 IdentificationRejected");
@@ -510,51 +530,209 @@ int cpnav_on_msg(void *ctx, u32 id, const u8 *p, u32 len)
         break;
     case 0xaa05: /* AuthenticationSucceeded */
         g_seen_auth = 1;
-        maybe_start(ctx);
+        maybe_start();
         break;
     case 0x5201:
         on_rg_update(p, len);
-        return 1;
+        break;
     case 0x5202:
         on_maneuver(p, len);
-        return 1;
+        break;
     case 0x5204:
         g_lane_updates++;
         if (g_lane_updates <= 40)
             hexdump(g_lane_updates <= 10, "rx 5204 lane guidance", p, len);
-        return 1;
+        break;
     default:
-        if ((id >> 8) == 0x52) {
+        if ((id >> 8) == 0x52)
             hexdump(1, "rx 52xx other", p, len);
-            return 1;
+    }
+}
+
+/* ------------------------------------------------------------------ incoming bytes */
+
+/* iAP2 link frame: ff 5a, length (2, whole frame), control, sequence, ack, session, header
+ * checksum; then, if the frame is longer, the payload and its checksum. Each part sums to 0. */
+#define FR_HDR 9u
+#define FR_SYN 0x80u
+
+static struct {
+    u8 hdr[FR_HDR];
+    u32 hn;        /* header bytes held */
+    u32 need, got; /* payload bytes with checksum: expected, held */
+    u8 body[65536];
+} g_fr;
+
+/* Messages on the control session: 40 40, length (2, whole message), id (2), parameters. A long
+ * one spans frames. One over 4 KB is skipped; none of ours is near that. */
+static struct {
+    u8 ctl; /* control session id, 0 until known */
+    int have_seq;
+    u8 seq;
+    u32 got, total;
+    u8 msg[4096];
+} g_rx;
+
+static void msg_bytes(const u8 *p, u32 n)
+{
+    while (n) {
+        if (g_rx.got < 6) {
+            g_rx.msg[g_rx.got++] = *p++;
+            n--;
+            if (g_rx.got < 6)
+                continue;
+            g_rx.total = be16(g_rx.msg + 2);
+            if (be16(g_rx.msg) != 0x4040 || g_rx.total < 6) {
+                g_rx.got = 0; /* not a message: the rest of this frame is not one either */
+                return;
+            }
+        } else {
+            u32 take = g_rx.total - g_rx.got;
+            if (take > n)
+                take = n;
+            if (g_rx.total <= sizeof(g_rx.msg))
+                memcpy(g_rx.msg + g_rx.got, p, take);
+            g_rx.got += take;
+            p += take;
+            n -= take;
+        }
+        if (g_rx.got == g_rx.total) {
+            g_rx.got = 0;
+            if (g_rx.total <= sizeof(g_rx.msg))
+                cpnav_on_msg(be16(g_rx.msg + 4), g_rx.msg + 6, g_rx.total - 6);
         }
     }
-    return 0;
+}
+
+static void on_syn(u8 seq, const u8 *p, u32 n)
+{
+    u32 i;
+    g_rx.ctl = 0;
+    g_rx.have_seq = 1;
+    g_rx.seq = seq;
+    g_rx.got = 0;
+    /* 10 bytes of link parameters, then {id, type, version} per session; type 0 is control */
+    for (i = 10; i + 3 <= n; i += 3)
+        if (p[i + 1] == 0)
+            g_rx.ctl = p[i];
+    g_link_gen++;
+    g_seen_accept = 0;
+    g_seen_auth = 0;
+    g_sent_start = 0;
+    cplog("link up, control session %u", g_rx.ctl);
+}
+
+static void on_frame(void)
+{
+    u8 seq = g_fr.hdr[5], sess = g_fr.hdr[7], sum = 0, ahead;
+    u32 i, n = g_fr.need;
+    if (n == 0)
+        return; /* an ACK: it does not advance the sequence */
+    for (i = 0; i < n; i++)
+        sum += g_fr.body[i];
+    if (sum)
+        return; /* the driver drops it too, and the iPhone sends it again */
+    n--;
+    if (g_fr.hdr[4] & FR_SYN) {
+        on_syn(seq, g_fr.body, n);
+        return;
+    }
+    ahead = (u8)(seq - g_rx.seq);
+    if (g_rx.have_seq && (ahead == 0 || ahead >= 0x80))
+        return; /* sent again */
+    if (g_rx.have_seq && ahead != 1)
+        g_rx.got = 0; /* a frame is missing, so is the rest of its message */
+    g_rx.have_seq = 1;
+    g_rx.seq = seq;
+    if (!g_rx.ctl && n >= 6 && be16(g_fr.body) == 0x4040)
+        g_rx.ctl = sess;
+    if (g_rx.ctl && sess == g_rx.ctl)
+        msg_bytes(g_fr.body, n);
+}
+
+static int hdr_ok(void)
+{
+    const u8 *h = g_fr.hdr;
+    u32 i;
+    u8 sum = 0;
+    if (h[0] != 0xff || (g_fr.hn > 1 && h[1] != 0x5a))
+        return 0;
+    if (g_fr.hn < FR_HDR)
+        return 1;
+    for (i = 0; i < FR_HDR; i++)
+        sum += h[i];
+    return sum == 0 && be16(h + 2) >= FR_HDR;
+}
+
+static void rx_bytes(const u8 *p, u32 n)
+{
+    while (n) {
+        if (g_fr.hn < FR_HDR) {
+            g_fr.hdr[g_fr.hn++] = *p++;
+            n--;
+            while (g_fr.hn && !hdr_ok()) {
+                u32 i;
+                for (i = 1; i < g_fr.hn; i++)
+                    g_fr.hdr[i - 1] = g_fr.hdr[i];
+                g_fr.hn--;
+            }
+            if (g_fr.hn < FR_HDR)
+                continue;
+            g_fr.need = be16(g_fr.hdr + 2) - FR_HDR;
+            g_fr.got = 0;
+        } else {
+            u32 take = g_fr.need - g_fr.got;
+            if (take > n)
+                take = n;
+            memcpy(g_fr.body + g_fr.got, p, take);
+            g_fr.got += take;
+            p += take;
+            n -= take;
+        }
+        if (g_fr.got == g_fr.need) {
+            on_frame();
+            g_fr.hn = 0;
+        }
+    }
+}
+
+/* in the transport's interface table, in place of its receive function */
+static int my_recv(void *dev, u8 *buf, int len, int timeout)
+{
+    int n = orig_recv(dev, buf, len, timeout);
+    if (n > 0)
+        rx_bytes(buf, (u32)n);
+    return n;
 }
 
 /* ------------------------------------------------------------------ install */
 
-#ifndef CPNAV_TEST
-/*
- * The driver file is patched on disk (tools/patch-driver.py) so its dispatch jumps through the
- * spare data word at OFF_SLOT to cpnav_tramp. Here, in the process, we only:
- *   - confirm the on-disk patch is present (else behave exactly stock);
- *   - fill OFF_SLOT with &cpnav_tramp (a write to the driver's writable .data, which the unit
- *     allows -- unlike writing its code, which it refuses);
- *   - resolve the four hand-back targets for the trampoline;
- *   - wrap the identification functions so the phone is told we can show route guidance.
- * No code is written at run time.
- */
-static void install(void *h)
+static u32 *g_idents; /* the driver's identification table, once the driver is checked */
+static u32 *g_msgs;   /* the driver's table of known messages: {name, messages, count} by id >> 8 */
+
+/* the driver's description of one message: id & 0xff is its place in the list */
+struct msg_def { const char *name; u16 dir; u16 reply; const void *params; };
+enum { TO_IPHONE = 1, FROM_IPHONE = 2 };
+static const struct msg_def rg_msgs[] = {
+    {"StartRouteGuidanceUpdates", TO_IPHONE, 0, 0},
+    {"RouteGuidanceUpdate", FROM_IPHONE, 0, 0},
+    {"RouteGuidanceManeuverUpdate", FROM_IPHONE, 0, 0},
+    {"StopRouteGuidanceUpdates", TO_IPHONE, 0, 0},
+    {"LaneGuidanceInformation", FROM_IPHONE, 0, 0},
+};
+static u32 *g_iface;  /* the transport's interface table, once it is checked */
+static int g_hooked;
+
+static void check_driver(void *h)
 {
-    u32 base, *funcs, *hook, *slot;
+    u32 base, *funcs, *msgs;
+    const struct msg_def *ident;
     void *lh = dlsym(h, "link_handle_iap2pkt");
     if (!lh) {
         cplog_sd("install: link_handle_iap2pkt not found");
         return;
     }
     base = (u32)lh - OFF_LINK_HANDLE_IAP2PKT;
-    cplog_sd("install: driver base 0x%08x", base);
 
 #define CHECK_SYM(name, off)                                                        \
     if ((u32)dlsym(h, name) != base + (off)) {                                      \
@@ -576,50 +754,85 @@ static void install(void *h)
         cplog_sd("install: identification table differs, not touching this driver");
         return;
     }
-
-    hook = (u32 *)(base + OFF_HOOK);
-    if (hook[0] == STOCK0 && hook[1] == STOCK1 && hook[2] == STOCK2 && hook[3] == STOCK3) {
-        cplog_sd("install: driver not patched (stock dispatch); cluster arrows need the on-disk"
-                 " patch -- run the installer. Nothing changed; CarPlay is untouched.");
+    msgs = (u32 *)(base + OFF_CTRL_MSG_TABLE);
+    ident = (const struct msg_def *)msgs[3 * 0x1d + 1];
+    if (msgs[3 * 0x1d + 2] != 7 || strcmp(ident[2].name, "IdentificationAccepted") ||
+        ident[2].dir != FROM_IPHONE || msgs[3 * 0x52 + 1] || msgs[3 * 0x52 + 2]) {
+        cplog_sd("install: message table differs, not touching this driver");
         return;
     }
-    if (hook[0] != PATCH0 || hook[1] != PATCH1 || hook[2] != PATCH2 || hook[3] != PATCH3) {
-        cplog_sd("install: dispatch is neither stock nor our patch (%08x %08x %08x %08x);"
-                 " not touching this driver", hook[0], hook[1], hook[2], hook[3]);
-        return;
-    }
-
-    /* hand-back targets for the trampoline's not-consumed path */
-    g_cpnav_cont = base + OFF_CONT;
-    g_cpnav_eq = base + OFF_EQ;
-    g_cpnav_hi = base + OFF_HI;
-    g_cpnav_done = base + OFF_DONE;
-
     f_blob = (blob_fn)(base + OFF_ADDPARAM_BLOB);
     f_nodata = (nodata_fn)(base + OFF_ADDPARAM_NODATA);
     f_send = (send_fn)(base + OFF_LINK_SEND_MESSAGE);
     f_pop = (pop_fn)(base + OFF_SENDLIST_POP);
     f_push = (push_fn)(base + OFF_SENDLIST_PUSH);
+    g_msgs = msgs;
+    g_idents = funcs;
+    cplog_sd("install: driver base 0x%08x", base);
+}
 
-    /* arm the slot the patched dispatch jumps through */
-    slot = (u32 *)(base + OFF_SLOT);
-    if (*slot != 0 && *slot != (u32)&cpnav_tramp)
-        cplog_sd("install: slot 0x%08x was not zero (%08x); overwriting", (u32)slot, *slot);
-    *slot = (u32)&cpnav_tramp;
+static void check_transport(void *h)
+{
+    u32 *mod = (u32 *)dlsym(h, "ipod_module"), *iface = mod ? (u32 *)mod[MOD_IFACE] : 0;
+    u32 rx = (u32)dlsym(h, "usbdevice_data_recv"), tx = (u32)dlsym(h, "usbdevice_data_send");
+    if (!iface || !rx || !tx || iface[IF_RECV] != rx || iface[IF_SEND] != tx) {
+        cplog_sd("install: transport table not as expected, not touching it");
+        return;
+    }
+    g_iface = iface;
+}
 
-    orig_sendmsgs = (ident_fn)funcs[13];
-    orig_recvmsgs = (ident_fn)funcs[15];
-    orig_last = (ident_fn)funcs[47];
-    funcs[13] = (u32)&my_sendmsgs;
-    funcs[15] = (u32)&my_recvmsgs;
-    funcs[47] = (u32)&my_last;
-    g_installed = 1;
-    cplog_sd("install: armed (dispatch -> slot -> cpnav_tramp 0x%08x; identification wrappers)",
-             (u32)&cpnav_tramp);
+static int hook_keeps_failing(void)
+{
+    int fd = open(MARKER, O_WRONLY | O_CREAT | O_APPEND, 0644);
+    off64_t tries = 0;
+    if (fd >= 0) {
+        tries = lseek64(fd, 0, SEEK_END);
+        write(fd, "x", 1);
+        close(fd);
+    }
+    return tries >= MAX_UNPROVEN;
+}
+
+/* both modules are loaded and checked: no iPhone traffic has passed yet */
+static void hook(void)
+{
+    if (hook_keeps_failing()) {
+        cplog_sd("install: the last %d connections ended early with the hook in; staying out until"
+                 " the unit restarts", MAX_UNPROVEN);
+        return;
+    }
+    g_hooked = 1;
+    orig_sendmsgs = (ident_fn)g_idents[13];
+    orig_recvmsgs = (ident_fn)g_idents[15];
+    orig_last = (ident_fn)g_idents[47];
+    g_msgs[3 * 0x52] = (u32)"RouteGuidance";
+    g_msgs[3 * 0x52 + 1] = (u32)rg_msgs;
+    g_msgs[3 * 0x52 + 2] = sizeof(rg_msgs) / sizeof(rg_msgs[0]);
+    orig_recv = (recv_fn)g_iface[IF_RECV];
+    g_iface[IF_RECV] = (u32)&my_recv;
+    g_idents[13] = (u32)&my_sendmsgs;
+    g_idents[15] = (u32)&my_recvmsgs;
+    g_idents[47] = (u32)&my_last;
+    cplog_sd("install: hooked (transport receive 0x%08x -> 0x%08x; identification; messages)",
+             (u32)orig_recv, (u32)&my_recv);
+}
+
+static void module_loaded(void *h, const char *name)
+{
+    if (!g_idents && strstr(name, "ipod-drvr-iap2"))
+        check_driver(h);
+    else if (!g_iface && strstr(name, "ipod-transport-usbdevice"))
+        check_transport(h);
+    else
+        return;
+    if (g_idents && g_iface && !g_hooked)
+        hook();
 }
 
 /* ------------------------------------------------------------------ entry points */
 
+#ifndef CPNAV_TEST
 EXPORT void *dlopen(const char *name, int mode)
 {
     static void *(*real)(const char *, int);
@@ -629,8 +842,8 @@ EXPORT void *dlopen(const char *name, int mode)
     if (!real)
         return 0;
     h = real(name, mode);
-    if (h && name && !g_installed && strstr(name, "ipod-drvr-iap2"))
-        install(h);
+    if (h && name)
+        module_loaded(h, name);
     return h;
 }
 
@@ -643,7 +856,7 @@ __attribute__((constructor)) static void cpnav_init(void)
     ts(&s, &ms);
     if (dir && dir[0])
         snprintf(g_logpath, sizeof(g_logpath), "%s/cpnav-%ld-%d.log", dir, time(0), getpid());
-    cplog_sd("cpnav 4 loaded into pid %d (uptime %lds)", getpid(), s);
+    cplog_sd("cpnav 5 loaded into pid %d (uptime %lds)", getpid(), s);
 }
 
 /* mm-ipod exits (iPhone unplugged): tell the cluster the route is over. Not in a forked child:

@@ -42,7 +42,8 @@ static int fake_nodata(void *ctx, void *pkt, int id)
 }
 
 static struct fakepkt g_pkt;
-static int sent_id;
+static volatile int sent_id;
+static int sends;
 static u8 sent_params[256];
 static u32 sent_len;
 static void *fake_pop(void *ctx) { memset(&g_pkt, 0, sizeof(g_pkt)); memset(pktbuf, 0, sizeof(pktbuf)); g_pkt.base = pktbuf; g_pkt.cap = sizeof(pktbuf); return &g_pkt; }
@@ -50,9 +51,11 @@ static int fake_push(void *ctx, void *pkt) { return 0; }
 static int fake_send(void *ctx, void *pkt, int id)
 {
     struct fakepkt *p = pkt;
-    sent_id = id;
     sent_len = p->plen;
     memcpy(sent_params, p->msg + 6, p->plen);
+    sends++;
+    __sync_synchronize();
+    sent_id = id;
     return 0;
 }
 
@@ -82,7 +85,7 @@ static void build_ident(void)
     static const u8 name[] = "VOLKSWAGEN";
     fake_pop(0);
     fake_blob(0, &g_pkt, 0, name, sizeof(name));
-    my_sendmsgs(0, &g_pkt);
+    my_sendmsgs(&g_pkt, &g_pkt);
     my_recvmsgs(0, &g_pkt);
     { static const u8 cur[] = {0x03, 0xe8}; fake_blob(0, &g_pkt, 9, cur, 2); }
     my_last(0, &g_pkt);
@@ -131,9 +134,72 @@ static const char *read_pps(void)
     return g_pps;
 }
 
-static void feed(const char *hex)
+/* ---- a pretend iPhone: link frames, read back by the driver through the hooked table ---- */
+static u8 wire[300000];
+static u32 wn, wr;
+static u8 tx_seq;
+#define SESS_CTL 10
+#define SESS_FILE 11
+
+static u8 neg_sum(const u8 *p, u32 n) { u8 c = 0; while (n--) c += *p++; return (u8)(0 - c); }
+
+static void put_frame(u8 ctl, u8 seq, u8 sess, const u8 *pl, u32 n)
 {
-    u8 b[256];
+    u8 *h = wire + wn;
+    u32 total = 9 + (n ? n + 1 : 0);
+    h[0] = 0xff; h[1] = 0x5a; h[2] = (u8)(total >> 8); h[3] = (u8)total;
+    h[4] = ctl; h[5] = seq; h[6] = 0; h[7] = sess; h[8] = neg_sum(h, 8);
+    if (n) { memcpy(h + 9, pl, n); h[9 + n] = neg_sum(pl, n); }
+    wn += total;
+}
+
+static void put_syn(void)
+{
+    static const u8 syn[] = {1, 5, 0xff, 0xff, 0x03, 0xe8, 0x00, 0x17, 3, 3, SESS_FILE, 1, 1, SESS_CTL, 0, 1};
+    put_frame(0xc0, tx_seq, 0, syn, sizeof(syn));
+}
+
+static u32 put_msg(u8 *m, u32 id, const u8 *params, u32 n)
+{
+    m[0] = m[1] = 0x40; m[2] = (u8)((n + 6) >> 8); m[3] = (u8)(n + 6); m[4] = (u8)(id >> 8); m[5] = (u8)id;
+    memcpy(m + 6, params, n);
+    return n + 6;
+}
+
+/* stands in for usbdevice_data_recv: up to len bytes of what the iPhone sent */
+static u32 chunk;
+static int stock_recv_fn(void *dev, u8 *buf, int len, int timeout)
+{
+    u32 n = wn - wr;
+    if (n > (u32)len) n = (u32)len;
+    if (chunk && n > chunk) n = chunk;
+    memcpy(buf, wire + wr, n);
+    wr += n;
+    return (int)n;
+}
+
+/* the driver's read loop; what it gets must be exactly what the iPhone sent */
+static void pump(void)
+{
+    static u8 got[sizeof(wire)];
+    u32 n = 0;
+    int r;
+    while ((r = my_recv(0, got + n, 4096, 10)) > 0)
+        n += (u32)r;
+    EXPECT(n == wn && !memcmp(got, wire, wn), "the driver's bytes changed (%u of %u)", n, wn);
+    wn = wr = 0;
+}
+
+static void say(u32 id, const u8 *params, u32 n)
+{
+    static u8 m[70000];
+    u32 len = put_msg(m, id, params, n);
+    put_frame(0x40, ++tx_seq, SESS_CTL, m, len);
+    pump();
+}
+
+static u32 unhex(const char *hex, u8 *b)
+{
     u32 n = 0;
     while (*hex) {
         unsigned x;
@@ -143,37 +209,144 @@ static void feed(const char *hex)
         b[n++] = (u8)x;
         hex += 2;
     }
-    /* b = 40 40 len len id id params... */
-    cpnav_on_msg(0, be16(b + 4), b + 6, be16(b + 2) - 6);
+    return n;
+}
+
+/* a whole message as hex, sent in one frame */
+static void feed(const char *hex)
+{
+    u8 b[256];
+    u32 n = unhex(hex, b);
+    put_frame(0x40, ++tx_seq, SESS_CTL, b, n);
+    pump();
+}
+
+static int wait_sent(void)
+{
+    int i;
+    for (i = 0; i < 300 && !sent_id; i++)
+        usleep(10000);
+    return sent_id;
+}
+
+static void link_tests(void)
+{
+    static u8 big[70000], zeros[65529];
+    u8 m[256], a[64], raw[600];
+    u32 n, i, k, before;
+
+    /* every split of a frame across reads gives the same result */
+    for (chunk = 1; chunk <= 40; chunk++) {
+        u8 d[] = {0, 8, 0, 0x0a, 0, 0, 1, 0};
+        d[7] = (u8)chunk;
+        say(0x5201, d, 8);
+        EXPECT(g_rg.dist_next == 256 + chunk, "reads of %u: dist %u", chunk, g_rg.dist_next);
+    }
+    chunk = 0;
+    /* a message spread over three frames, with an ACK and another session's frame between */
+    n = put_msg(m, 0x5201, (const u8 *)"\0\10\0\x0a\0\0\x03\xe8", 8);
+    put_frame(0x40, ++tx_seq, SESS_CTL, m, 3);
+    put_frame(0x40, tx_seq, 0, 0, 0);
+    put_frame(0x40, ++tx_seq, SESS_FILE, (const u8 *)"@@artwork", 9);
+    put_frame(0x40, ++tx_seq, SESS_CTL, m + 3, 5);
+    put_frame(0x40, ++tx_seq, SESS_CTL, m + 8, n - 8);
+    pump();
+    EXPECT(g_rg.dist_next == 1000, "split message: dist %u", g_rg.dist_next);
+    /* a frame sent again is not handled twice */
+    n = put_msg(m, 0x5201, (const u8 *)"\0\10\0\x0a\0\0\0\x05", 8);
+    before = g_rg_updates;
+    put_frame(0x40, ++tx_seq, SESS_CTL, m, n);
+    put_frame(0x40, tx_seq, SESS_CTL, m, n);
+    put_frame(0x40, (u8)(tx_seq - 1), SESS_CTL, m, n);
+    pump();
+    EXPECT(g_rg_updates == before + 1, "resent frame handled %u times", g_rg_updates - before);
+    /* a damaged frame is dropped, the good copy that follows counts */
+    put_frame(0x40, ++tx_seq, SESS_CTL, m, n);
+    wire[wn - 3] ^= 0x55;
+    put_frame(0x40, tx_seq, SESS_CTL, m, n);
+    pump();
+    EXPECT(g_rg_updates == before + 2, "damaged frame: %u updates", g_rg_updates - before);
+    /* noise before a frame, also noise that starts like one */
+    memcpy(wire + wn, "\xff\x55\x02\x00\xee\x10\xff\xff\x5a\x00", 10); wn += 10;
+    put_frame(0x40, ++tx_seq, SESS_CTL, m, n);
+    pump();
+    EXPECT(g_rg_updates == before + 3, "after noise: %u updates", g_rg_updates - before);
+    /* a lost first part does not swallow the next message */
+    put_frame(0x40, ++tx_seq, SESS_CTL, m, 4);
+    tx_seq++;
+    put_frame(0x40, ++tx_seq, SESS_CTL, m, n);
+    pump();
+    EXPECT(g_rg_updates == before + 4, "after a gap: %u updates", g_rg_updates - before);
+    /* two messages in one frame */
+    memcpy(raw, m, n); memcpy(raw + n, m, n);
+    put_frame(0x40, ++tx_seq, SESS_CTL, raw, 2 * n);
+    pump();
+    EXPECT(g_rg_updates == before + 6, "two in one frame: %u updates", g_rg_updates - before);
+    /* the largest message (64 KB in 4 KB frames) is skipped whole */
+    i = put_msg(big, 0x5201, zeros, 65529);
+    for (k = 0; k < i; k += 4000)
+        put_frame(0x40, ++tx_seq, SESS_CTL, big + k, i - k > 4000 ? 4000 : i - k);
+    put_frame(0x40, ++tx_seq, SESS_CTL, m, n);
+    pump();
+    EXPECT(g_rg_updates == before + 7, "after a 64 KB message: %u updates", g_rg_updates - before);
+    /* random bytes: no crash, no change to what the driver reads, and it recovers */
+    srand(1);
+    for (k = 0; k < 2000; k++) {
+        chunk = (u32)rand() % 70;
+        n = (u32)rand() % sizeof(raw);
+        for (i = 0; i < n; i++)
+            raw[i] = (rand() & 3) ? (u8)rand() : (rand() & 1) ? 0xff : 0x5a;
+        memcpy(wire + wn, raw, n); wn += n;
+        for (i = 0; i < sizeof(a); i++) a[i] = (u8)rand();
+        put_frame(0x40, (u8)rand(), SESS_CTL, a, (u32)rand() % sizeof(a));
+        pump();
+    }
+    chunk = 0;
+    g_fr.hn = 0;
+    put_syn();
+    say(0x5201, (const u8 *)"\0\10\0\x0a\0\0\0\x63", 8);
+    EXPECT(g_rg.dist_next == 99, "after random bytes: dist %u", g_rg.dist_next);
 }
 
 int main(void)
 {
+    (void)module_loaded; /* realdrv.c tests it, with the real modules */
     char pps[512];
     FILE *f;
     size_t r;
 
     f_blob = fake_blob; f_nodata = fake_nodata; f_send = fake_send; f_pop = fake_pop; f_push = fake_push;
-    orig_sendmsgs = stock_send; orig_recvmsgs = stock_recv; orig_last = stock_last;
+    orig_sendmsgs = stock_send; orig_recvmsgs = stock_recv; orig_last = stock_last; orig_recv = stock_recv_fn;
     mkdir("/ramdisk", 0777); mkdir("/ramdisk/pps", 0777);
 
     /* 1. identification with additions, both with and without a param after the last builder */
     last_adds = 0; build_ident(); check_ident(1);
     last_adds = 1; build_ident(); check_ident(1);
 
-    /* 2. start request goes out once, after both accept and auth, with DiPlay's exact body */
-    sent_id = 0;
-    cpnav_on_msg(0, 0x1d02, (const u8 *)"", 0);
-    EXPECT(sent_id == 0, "sent before auth");
-    cpnav_on_msg(0, 0xaa05, (const u8 *)"", 0);
+    /* 2. start request goes out once per link, after both accept and auth, with DiPlay's exact
+     * body, and never from the reading thread */
+    put_syn(); pump();
+    EXPECT(g_rx.ctl == SESS_CTL, "control session %u", g_rx.ctl);
+    say(0x1d02, 0, 0);
+    EXPECT(!g_sent_start, "start before auth");
+    say(0xaa05, 0, 0);
+    EXPECT(g_sent_start && !sent_id, "start must not go out from the reading thread");
     {
         static const u8 want[] = {0x00, 0x06, 0x00, 0x00, 0x00, 0x2a, 0x00, 0x04, 0x00, 0x01, 0x00, 0x04, 0x00, 0x02};
-        EXPECT(sent_id == 0x5200, "start not sent (id %x)", sent_id);
+        EXPECT(wait_sent() == 0x5200, "start not sent (id %x)", sent_id);
         EXPECT(sent_len == sizeof(want) && !memcmp(sent_params, want, sizeof(want)), "start body wrong (len %u)", sent_len);
     }
+    say(0xaa05, 0, 0);
+    /* a new link asks again; one that drops inside the delay sends nothing */
+    put_syn(); pump();
+    say(0x1d02, 0, 0); say(0xaa05, 0, 0);
+    put_syn(); pump();
+    say(0x1d02, 0, 0);
+    usleep(START_DELAY_US + 300000);
+    EXPECT(sends == 1, "%d starts sent, expected 1", sends);
     sent_id = 0;
-    cpnav_on_msg(0, 0xaa05, (const u8 *)"", 0);
-    EXPECT(sent_id == 0, "start sent twice");
+    say(0xaa05, 0, 0);
+    EXPECT(wait_sent() == 0x5200 && sends == 2, "no start on the new link");
 
     /* 3. route guidance frames from the spec */
     feed("40 40 00 21 52 02  00 06 00 01 00 07  00 05 00 03 02  00 10 00 04 4d 61 69 6e 20 53 74 72 65 65 74 00");
@@ -253,24 +426,24 @@ int main(void)
         EXPECT(g_rg.seq == before, "exit hook published from a process that is not the owner");
     }
     g_owner_pid = getpid();
-    EXPECT(cpnav_on_msg(0, 0x4e09, (const u8 *)"", 0) == 0, "non-52xx message consumed");
-    EXPECT(cpnav_on_msg(0, 0x5204, (const u8 *)"\0\6\0\0\0\x2a", 6) == 1, "5204 not consumed");
+    say(0x5204, (const u8 *)"\0\6\0\0\0\x2a", 6);
+    EXPECT(g_lane_updates == 1, "lane guidance not seen");
 
     /* 4. rejection switches the additions off for the retry */
-    cpnav_on_msg(0, 0x1d03, (const u8 *)"\0\4\0\x1e", 4);
+    say(0x1d03, (const u8 *)"\0\4\0\x1e", 4);
     EXPECT(g_disable_ident == 1, "rejection did not disable additions");
     build_ident(); check_ident(0);
 
     /* 5. a malformed frame (param length past the end) must not crash or loop */
-    cpnav_on_msg(0, 0x5201, (const u8 *)"\0\xff\0\1\1", 5);
-    cpnav_on_msg(0, 0x5202, (const u8 *)"\0\2\0\1", 4);
+    say(0x5201, (const u8 *)"\0\xff\0\1\1", 5);
+    say(0x5202, (const u8 *)"\0\2\0\1", 4);
 
-    /* (tests 6/6b/7 removed with cpnav 4: the driver is patched on disk, not in memory;
-     * the on-disk patcher is verified by disassembly, and arming is a plain data write.) */
+    /* 6. the link layer */
+    link_tests();
 
     printf("%s (%d failures)\n", fails ? "TESTS FAILED" : "ALL TESTS PASSED", fails);
     printf("--- RAM log:\n");
     fflush(stdout);
-    system("cat /dev/shmem/cpnav.log");
+    system("head -60 /dev/shmem/cpnav.log");
     return fails != 0;
 }

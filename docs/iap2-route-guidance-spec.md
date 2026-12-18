@@ -441,7 +441,8 @@ The control client forwards every frame that is not a control message through `o
 
 ## 7. Implications for an mm-ipod hook
 
-**[inferred]** Everything in this section is my inference.
+**[inferred]** Everything in this section is my inference. What was built, and what the unit's driver
+really does, is in `mm-ipod-hook.md`.
 
 - **Identification must carry:**
   - Parameter 30 with at least sub-params 0 and 1. Add 2 and 4 to get road names, and 7 and 8 to get lanes.

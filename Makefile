@@ -7,7 +7,7 @@ FW = $(CURDIR)/firmware
 OUT = $(CURDIR)/build
 FORK = $(CURDIR)/third_party/mib2-android-auto-vc
 
-.PHONY: all image firmware lib lib-test cluster package sim check card clean
+.PHONY: all image firmware lib lib-test real-test cluster package sim check card clean
 
 all: check
 
@@ -17,8 +17,8 @@ image:
 firmware:
 	IMAGE=$(IMAGE) sh tools/import-firmware.sh "$(BACKUP)" $(FW)
 
-$(FW)/lsd.jar $(FW)/lsd.sh.stock:
-	@echo "firmware/ is empty: run make firmware BACKUP=<M.I.B. backup folder>" >&2; exit 1
+$(FW)/lsd.jar $(FW)/lsd.sh.stock $(FW)/iap2.cfg $(FW)/bin/ipod-transport-usbdevice.so:
+	@echo "$@ is missing: run make firmware BACKUP=<M.I.B. backup folder>" >&2; exit 1
 
 $(FORK)/src:
 	git submodule update --init third_party/mib2-android-auto-vc
@@ -29,6 +29,10 @@ lib:
 
 lib-test:
 	$(DOCKER) -v $(CURDIR)/libcpnav:/c:ro $(IMAGE) sh /c/test.sh
+
+# libcpnav inside the unit's own iAP2 driver and transport (qemu-arm), against a pretend iPhone
+real-test: $(FW)/iap2.cfg $(FW)/bin/ipod-transport-usbdevice.so
+	$(DOCKER) -v $(CURDIR)/libcpnav:/c:ro -v $(FW):/fw:ro $(IMAGE) sh /c/test-real.sh
 
 # cluster jars, host tests and the stock-compatibility checks
 cluster: $(FW)/lsd.jar $(FORK)/src
@@ -47,7 +51,7 @@ sim: package
 		grep -E "FAIL|checks" $(OUT)/sim-$$s.txt; [ $$rc = 0 ] || exit 1; \
 	done
 
-check: lib-test sim
+check: lib-test real-test sim
 
 # make card CARD=/Volumes/MIB2
 card: package

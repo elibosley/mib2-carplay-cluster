@@ -10,9 +10,11 @@ Maps. This add-on adds:
 - **Turn arrows:** the next turn, the distance bar and the road name from the iPhone's route,
   in the cluster's navigation view.
 
-**Status (2026-12-17):** built and tested off the car only: host tests, checks against the
-unit's own class library, and the installer on a simulated unit. Not yet run in the car. Stage
-1 (the iPhone part alone, first commit) is on the SD card but has not been run either.
+**Status (2026-12-18):** installed in the car. The cluster jar loads and CarPlay still works.
+This unit turned out to show the song text without the add-on, so what the add-on is for is the
+arrows. They have not been seen yet: the unit refused the way earlier libraries hooked the iPhone
+driver. The current library (cpnav 5) needs no code patch and passes inside the unit's own driver
+off the car (`make real-test`). It has not been in the car.
 
 ## How it works
 
@@ -23,8 +25,10 @@ iPhone --iAP2--> mm-ipod + libcpnav.so --PPS /ramdisk/pps/cpnav/rg--> HMI (J9) +
 1. **iPhone part, `libcpnav/`.** An LD_PRELOAD library for `mm-ipod`, the process that talks iAP2
    to the iPhone. It declares a RouteGuidanceDisplayComponent in the accessory identification,
    sends StartRouteGuidanceUpdates, decodes RouteGuidanceUpdate (0x5201) and
-   RouteGuidanceManeuverUpdate (0x5202), and publishes the current turn as a PPS object. It checks
-   the driver build byte for byte before it changes anything. If the iPhone rejects the
+   RouteGuidanceManeuverUpdate (0x5202), and publishes the current turn as a PPS object. It reads
+   the iPhone's data at the driver's receive pointer ([docs/mm-ipod-hook.md](docs/mm-ipod-hook.md)).
+   It checks the driver's offsets and tables before it changes anything, and writes only to tables
+   in memory. If the iPhone rejects the
    identification, it switches its additions off and the driver retries with the stock
    identification. A launcher at `/mnt/app/eso/bin/apps/mm-ipod` (found first through `PATH`)
    starts the stock `mm-ipod` with the library.
@@ -86,11 +90,13 @@ had become 516301824. Its track text updated only when you re-entered the media 
 
 | Path | What |
 | --- | --- |
-| `libcpnav/` | iPhone part (C, freestanding, links only against the unit's libc imports); `test.sh` runs it under qemu-arm |
+| `libcpnav/` | iPhone part (C, freestanding, links only against the unit's libc imports); `test.sh` runs it under qemu-arm, `test-real.sh` runs it inside the unit's own iAP2 driver |
 | `cluster/` | jar build (`build-cluster.sh`), K3342 fixups, the cpnav overlay and its host tests, stock checks |
 | `installer/` | SD card files (`mod/`, with `gate.sh` and `RECOVERY.txt`), the `lsd.sh` lines, simulated-unit test (`sim/run.sh`) |
 | `tools/` | firmware import, packaging, copy to card, `lsd.sh` patcher, and the research tools used to read the firmware (IFS dump, ELF scan, iAP2 frames, AIO script simulation) |
 | `docs/iap2-route-guidance-spec.md` | iAP2 route guidance reference used for libcpnav |
+| `docs/mm-ipod-hook.md` | where the iPhone part hooks in, and a stock driver bug it has to avoid |
+| `docs/wireless-carplay.md` | wireless CarPlay: what the unit has, what is missing, what to try first |
 | `third_party/` | submodules pinned to the commits this was built and checked against |
 | `firmware/` | **not in git**: MU1427 files from the M.I.B. backup (`make firmware`) |
 
@@ -102,12 +108,12 @@ Needs Docker. Everything runs offline in the `mibdev` image.
 git submodule update --init third_party/mib2-android-auto-vc
 make image
 make firmware BACKUP=/Volumes/MIB2/backup/MU1427-MHI2_ER_VWG11_K3342_1-AW7-MON04.11.1600063401
-make check        # libcpnav tests, both jars + 202 host tests + stock checks, installer sim (dash, bash, mksh, posh)
+make check        # libcpnav tests (also in the real driver), both jars + 202 host tests + stock checks, installer sim (dash, bash, mksh, posh)
 make card CARD=/Volumes/MIB2
 ```
 
-`make firmware` copies `lsd.jxe`, `lsd.sh`, `mm-ipod` and `ipod-drvr-iap2.so` from the backup and
-checks their SHA-1s. If `firmware/lsd.jar` is missing, it converts `lsd.jxe` with the jxe2jar
+`make firmware` copies `lsd.jxe`, `lsd.sh`, `mm-ipod`, the iAP2 driver, its USB transport and its
+settings (`iap2.cfg`) from the backup and checks their SHA-1s. If `firmware/lsd.jar` is missing, it converts `lsd.jxe` with the jxe2jar
 submodule, which is about 600 MB.
 
 ## In the car

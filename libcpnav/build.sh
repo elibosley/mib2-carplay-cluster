@@ -10,10 +10,9 @@ FLAGS="-marm -march=armv7-a -mtune=cortex-a9 -mfloat-abi=soft -fPIC -O2 -Wall -W
 # stub libc with the unit's soname
 $CC $FLAGS -fvisibility=default -shared -nostdlib -Wl,-soname,libc.so.3 -o build/libc.so.3 src/stub_libc.c
 $CC $FLAGS -c -o build/cpnav.o src/cpnav.c
-$CC $FLAGS -c -o build/tramp.o src/tramp.S
 $CC -shared -nostdlib -marm -mfloat-abi=soft -Wl,-soname,libcpnav.so -Wl,--hash-style=sysv -Wl,-z,norelro \
     -Wl,-z,noexecstack -Wl,--no-undefined -Wl,-z,max-page-size=4096 \
-    -o build/libcpnav.so build/cpnav.o build/tramp.o build/libc.so.3 -lgcc
+    -o build/libcpnav.so build/cpnav.o build/libc.so.3 -lgcc
 # match the e_flags of the unit's own libraries (0x05000002)
 python3 - <<'PY'
 import struct

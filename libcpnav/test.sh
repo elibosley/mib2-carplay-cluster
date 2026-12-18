@@ -5,5 +5,5 @@
 set -e
 mkdir -p /dev/shmem
 arm-linux-gnueabi-gcc -DCPNAV_TEST -O1 -Wall -Wextra -Wno-unused-parameter -Wno-unused-result \
-    -static -o /tmp/cpnav-test /c/src/test.c
+    -Wno-pointer-to-int-cast -Wno-int-to-pointer-cast -pthread -static -o /tmp/cpnav-test /c/src/test.c
 qemu-arm /tmp/cpnav-test

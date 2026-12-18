@@ -13,4 +13,9 @@
   String.split, regex) and ASCII-only (use `\uXXXX` escapes). The build checks the first part.
 - Shell that runs on the unit (installer, launcher, gate, `lsd.sh` block) must work in QNX ksh, with no
   awk, and must name the processor (`/net/mmx`, `/net/rcc`) for every path and command.
+- `libcpnav` may only write data in `mm-ipod`'s modules: the unit refuses to make their code
+  writable. Any message the accessory asks the iPhone for must be in the driver's message table, or
+  each one costs the driver a receive buffer and CarPlay stops (`docs/mm-ipod-hook.md`).
+- Test changes to `libcpnav` with `make real-test`, which runs the unit's own iAP2 driver. The
+  fakes in `libcpnav/src/test.c` do not show driver bugs.
 - The user has no scan tool (no VCDS, no OBDeleven); don't suggest one.
