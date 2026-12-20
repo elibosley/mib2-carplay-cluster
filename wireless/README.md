@@ -4,7 +4,7 @@ A port of [chrzanowy/mhi2-wireless-carplay](https://github.com/chrzanowy/mhi2-wi
 (GPL-3.0-or-later, commit `dc326f7`) from firmware MU1161 to this unit's MU1427 (`MHI2_ER_VWG11_K3342_1`,
 800x480, analogue dials), together with the arrows add-on of this repository.
 
-**State on 2026-12-18: built and tested at the desk, never run in a car.** The original is in daily use
+**State on 2026-12-20: works in the car (MU1427), over all levels up to `bridge`.** The original is in daily use
 on MU1161. Nobody was found who runs built-in wireless CarPlay on MU1427.
 
 ## What it consists of
@@ -73,6 +73,8 @@ the one before passed.
 | `arm` | The library is in the program's path, but asks nothing of it | `level 2a done` | Bluetooth restarts by itself with the factory program |
 | `register` | The car offers wireless CarPlay; a phone that tries is refused | `level 2b done` | as above |
 | `bridge` | Everything. Switch on the car's WLAN hotspot and unplug the cable | CarPlay appears | `unit.sh logs` |
+
+What the iPhone calls the car: `wireless/unit.sh name "Golf GTI" Volkswagen Golf` (from the next restart; the addresses the pairing is bound to stay). The receiver is set for right-hand drive in `port/card.py`.
 
 Set a level with `wireless/unit.sh level NAME`. `arm`, `register` and `bridge` are refused until the one
 before has passed on this unit: the line in the log, and then 90 seconds without the Bluetooth program ending.

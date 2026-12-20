@@ -34,6 +34,8 @@ for f in ('card/wlcp_card.py', 'card/wlcp.sh.in', 'card/build_card.py', 'card/ge
 ed('card/templates/airplayd.conf', ('main_width = 1264', 'main_width = 800'), ('main_height = 640', 'main_height = 480'),
    ('main_width_mm = 210', 'main_width_mm = 174'), ('main_height_mm = 106', 'main_height_mm = 104'),
    ('main_fps = 30\n', 'main_fps = 30\nalt_enable = no\ncluster_enable = no\n'))
+# right-hand drive: the car this port is for is Irish (car 2026-12-20: CarPlay put its dock on the left)
+ed('card/templates/airplayd.conf', ('main_fps = 30\n', 'main_fps = 30\nright_hand_drive = yes\n'))
 ed('card/templates/wlcpd.conf', ('ident_route_guidance = yes\n', 'ident_route_guidance = yes\nrg_sample_flag = /mnt/app/wlcp/bt/wlcpd.conf\n'))
 
 # bring-up in steps: while /mnt/persist/wlcp/BT_LEVEL names one, the wrapper loads that library and starts no daemon

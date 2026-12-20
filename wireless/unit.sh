@@ -46,6 +46,9 @@ copy)
     echo "unit.sh: copied and checked. Nothing uses it yet; next: wireless/unit.sh install" ;;
 install|level|off|on|remove|status)
     unit "/bin/ksh /net/mmx$D/wl.sh $1 ${2:-}" ;;
+name)
+    [ $# -ge 3 ] || { echo "usage: wireless/unit.sh name NAME MAKE [MODEL]" >&2; exit 1; }
+    unit "/bin/ksh /net/mmx$D/wl.sh name '$2' '$3' '${4:-$2}'" ;;
 logs)
     OUT=$R/build/logs/wireless-$(date +%Y%m%d-%H%M%S)
     mkdir -p "$OUT"

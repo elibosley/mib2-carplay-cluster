@@ -101,6 +101,16 @@ echo "another version" > $JAR; wl level log; ok '[ $rc = 0 ] && grep -q "another
 wl level bridge; ok '[ $rc = 1 ] && grep -q "not the one in this package" /tmp/out.txt && grep -q "another version" $JAR && [ "$(cat $P/BT_LEVEL)" = log ]' "an updated arrows add-on: level bridge is refused, the jar kept"
 rm $JAR; wl level bridge; ok '[ $rc = 1 ] && grep -q "is the arrows add-on on the unit" /tmp/out.txt && [ "$(cat $P/BT_LEVEL)" = log ]' "no arrows add-on on the unit: level bridge is refused"
 cp /pkg/cpnav-cluster-cable.jar $JAR
+# what the iPhone calls the car: name, model and manufacturer only, the addresses stay
+I=$P/identity; mkdir -p $I
+printf 'name = MHI2 CarPlay\nmodel = MHI2-WCP\nmanufacturer = mhi2-wireless-carplay\nserial = WL1\nbt_addr = 02:00:00:00:00:01\n' > $I/wlcpd.conf
+printf 'name = MHI2 CarPlay\nmodel = MHI2-WCP\nmanufacturer = mhi2-wireless-carplay\ndevice_id = 02:5A:5A:5A:5A:5B\nbt_id = 02:00:00:00:00:01\n' > $I/airplayd.conf
+printf 'name = MHI2 CarPlay\ndevice_id = 02:5A:5A:5A:5A:5B\n' > $I/wlcp-bonjour.conf
+wl name "Golf GTI" Volkswagen Golf
+ok '[ $rc = 0 ] && grep -qx "name = Golf GTI" $I/wlcp-bonjour.conf && grep -qx "manufacturer = Volkswagen" $I/airplayd.conf && grep -qx "model = Golf" $I/wlcpd.conf' "name: set in all three"
+ok 'grep -qx "device_id = 02:5A:5A:5A:5A:5B" $I/wlcp-bonjour.conf && grep -qx "bt_addr = 02:00:00:00:00:01" $I/wlcpd.conf && grep -qx "serial = WL1" $I/wlcpd.conf && [ ! -e $I/wlcpd.conf.new ]' "... the addresses and the rest kept"
+cp -R $I /tmp/id; wl name 'Bad"Name' VW; ok '[ $rc = 1 ] && diff -r /tmp/id $I > /dev/null' "a name with a quote: refused, unchanged"
+rm -rf $I /tmp/id; wl name Golf VW; ok '[ $rc = 1 ] && grep -q "no identity yet" /tmp/out.txt' "no identity yet: refused"
 # the stand-in is no factory file: remove must refuse rather than leave the car without Bluetooth
 wl remove; ok '[ $rc = 1 ] && grep -q "Bluetooth stack wrapper" $BT' "remove without a good factory copy: refused, the wrapper stays"
 cp /fw/btstack $U/mnt/app/wlcp/bt/real/btstack

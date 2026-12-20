@@ -7,6 +7,7 @@
 #   ksh /mnt/ota/wlcp-card/wl.sh on           back to the level that was set
 #   ksh /mnt/ota/wlcp-card/wl.sh remove       everything back as it was (logs and pairing stay)
 #   ksh /mnt/ota/wlcp-card/wl.sh status       read-only
+#   ksh /mnt/ota/wlcp-card/wl.sh name NAME MAKE [MODEL]   what the iPhone calls the car, from the next restart
 #
 # The levels are steps of getting it going on this firmware. Up to "register" only the Bluetooth
 # program is started with an add-on library that does a little more each time:
@@ -197,6 +198,28 @@ remove)
     readonly_again
     [ $rc = 0 ] || { say "STOP: the factory Bluetooth program was not put back, see above."; exit 1; }
     say "Removed. Restart the unit: hold the power button about 10 seconds." ;;
+name)
+    # only name, model and manufacturer of the identity the guard made; its addresses (which the phone's pairing is bound to) stay
+    model=${4:-$2}
+    [ -n "$2" ] && [ -n "$3" ] || die "usage: wl.sh name NAME MAKE [MODEL]"
+    case "$2$3$model" in *[\"\\=#]*) die "no quotes, backslashes, = or # in the names" ;; esac
+    I=$P/identity
+    [ -f $I/wlcpd.conf ] && [ -f $I/airplayd.conf ] && [ -f $I/wlcp-bonjour.conf ] || die "no identity yet: it is made at the first start at level bridge"
+    for f in wlcpd airplayd wlcp-bonjour; do
+        rm -f $I/$f.conf.new
+        ( umask 077
+          while IFS= read -r l; do
+              case "$l" in
+                  "name ="*|name=*) echo "name = $2" ;;
+                  "model ="*|model=*) echo "model = $model" ;;
+                  "manufacturer ="*|manufacturer=*) echo "manufacturer = $3" ;;
+                  *) echo "$l" ;;
+              esac
+          done < $I/$f.conf > $I/$f.conf.new ) && [ -s $I/$f.conf.new ] || { rm -f $I/*.conf.new; die "the identity could not be written; it is unchanged"; }
+    done
+    for f in wlcpd airplayd wlcp-bonjour; do mv -f $I/$f.conf.new $I/$f.conf || die "$f.conf could not be replaced: run this again"; done
+    flush
+    say "The car is \"$2\" by $3 from the next restart (hold the power button about 10 seconds)." ;;
 status)
     say "level: $(level_of)"
     case $(proven) in 2) say "passed: probe" ;; 3) say "passed: probe, arm" ;; 4) say "passed: probe, arm, register" ;; *) say "passed: none yet" ;; esac
@@ -209,6 +232,6 @@ status)
     else say "cluster jar: another version ($s)"; fi
     /bin/ksh $PKG/wlcp/wlcp.sh wl-status ;;
 *)
-    say "usage: wl.sh install | level NAME | off | on | remove | status"
+    say "usage: wl.sh install | level NAME | off | on | remove | status | name NAME MAKE [MODEL]"
     exit 1 ;;
 esac
