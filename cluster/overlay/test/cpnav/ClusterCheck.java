@@ -166,6 +166,7 @@ public final class ClusterCheck {
         start("DistanceToNextManeuver");
         start("DistanceToDestination");
         start("TimeToDestination");
+        start("TurnToInfo");
 
         Constructor c = CarPlayRoute.class.getDeclaredConstructors()[0];
         c.setAccessible(true);
@@ -252,6 +253,12 @@ public final class ClusterCheck {
                         + " type " + t.timeInfo.timeInfoType : "none");
     }
 
+    /** The street line under the arrow ("turn to"), or "none" before the unit sent one. */
+    static String turnTo() throws Exception {
+        Object s = sent.get("TurnToInfo");
+        return s == null ? "none" : String.valueOf(s.getClass().getField("turnToInfo").get(s));
+    }
+
     static String guidance() throws Exception {
         Object s = sent.get("RGStatus");
         return String.valueOf(s.getClass().getField("rg_Status").getInt(s));
@@ -266,6 +273,7 @@ public final class ClusterCheck {
         eq("13/192", arrow(), "right turn, already 30 km before it");
         eq("300 unit 1", next(), "30.0 km to the turn: the unit's own limit is 20");
         eq("470 unit 1, 0:42 type 0", left(), "47.0 km and 42 min to go");
+        eq("N11", turnTo(), "the road after the turn on the street line");
         reading(on + "man_index:n:2\nman_type:n:29\nside:n:1\nangle:n:0\ndist_next:n:150\ndist_dest:n:9400\ntime_dest:n:601\n");
         eq("22/0", arrow(), "roundabout, straight on");
         eq("2000 unit 0 bar 75", next(), "150 m to the turn, rounded the way the unit does, with the bar");
