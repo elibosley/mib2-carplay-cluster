@@ -532,8 +532,18 @@ static int drive(const char *path)
     mkdir("/tmp/drive", 0777);
     while (fgets(line, sizeof(line), f) && strncmp(line, "unplug", 6)) { /* main does that */
         int turn = !strncmp(line, "turn ", 5);
-        if (!turn && strncmp(line, "route ", 6)) continue; /* for DriveCheck */
         line[strcspn(line, "\r\n")] = 0;
+        if (!strncmp(line, "lanes raw ", 10)) {
+            /* a lane set as bytes */
+            const char *h = line + 10;
+            u32 at = 0, x;
+            for (; sscanf(h, "%2x", &x) == 1 && at < sizeof(b); h += 2) b[at++] = (u8)x;
+            tell(0x5204, b, at);
+            EXPECT(all_read(20), "message %d not read", n + 1);
+            keep_object(++n);
+            continue;
+        }
+        if (!turn && strncmp(line, "route ", 6)) continue; /* for DriveCheck */
         if (!strncmp(line + 5 + !turn, "raw ", 4)) {
             /* a message as bytes */
             const char *h = line + 9 + !turn;

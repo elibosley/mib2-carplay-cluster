@@ -50,6 +50,9 @@ public final class ClusterCheck {
     private static final Map sent = new HashMap();
 
     private static Object route;
+    /** The unit's LaneGuidance function, and how often it told the cluster its lanes changed. */
+    private static Function laneFn;
+    private static int laneReports;
     private static Method tick;
     private static int seq = 1;
 
@@ -167,6 +170,7 @@ public final class ClusterCheck {
         start("DistanceToDestination");
         start("TimeToDestination");
         start("TurnToInfo");
+        laneFn = start("LaneGuidance");
 
         Constructor c = CarPlayRoute.class.getDeclaredConstructors()[0];
         c.setAccessible(true);
@@ -176,7 +180,7 @@ public final class ClusterCheck {
     }
 
     /** One of the unit's cluster functions; every status it sends goes into sent under its name. */
-    static void start(final String name) throws Exception {
+    static Function start(final String name) throws Exception {
         Function f = (Function) Class.forName("de.vw.mib.bap.mqbab2.navsd.functions." + name).newInstance();
         final Map listener = new HashMap();
         listener.put("statusProperty", new InvocationHandler() {
@@ -196,8 +200,21 @@ public final class ClusterCheck {
                 return fake(m.getReturnType(), listener);
             }
         });
+        final Map arrays = new HashMap();
+        arrays.put("changedArray", new InvocationHandler() {
+            public Object invoke(Object self, Method m, Object[] args) {
+                laneReports++;
+                return null;
+            }
+        });
+        context.put("getArrayListener", new InvocationHandler() {
+            public Object invoke(Object self, Method m, Object[] args) {
+                return fake(m.getReturnType(), arrays);
+            }
+        });
         f.setDelegate((BAPStageContext) fake(BAPStageContext.class, context));
         f.init(null);
+        return f;
     }
 
     // ---------------------------------------------------------------- one reading, and the cluster after it
@@ -295,6 +312,62 @@ public final class ClusterCheck {
         eq("none", next(), "no distance after the route");
     }
 
+    /** The lane list LaneGuidance would send now: "on"/"off", then direction:guidance(+side streets) per lane. */
+    static String laneList() throws Exception {
+        Class c = Class.forName("de.vw.mib.bap.mqbab2.generated.navsd.serializer.LaneGuidance_ChangedArray");
+        Object a = c.newInstance();
+        Method m = laneFn.getClass().getDeclaredMethod("computeFullLaneGuidanceList", new Class[] { c });
+        m.setAccessible(true);
+        m.invoke(laneFn, new Object[] { a });
+        StringBuffer b = new StringBuffer(c.getField("laneGuidanceOnOff").getInt(a) == 1 ? "on" : "off");
+        de.vw.mib.bap.datatypes.BAPArrayData d = (de.vw.mib.bap.datatypes.BAPArrayData) c.getMethod("getArrayData", new Class[0]).invoke(a, new Object[0]);
+        for (int i = 0; i < d.size(); i++) {
+            Object e = d.get(i);
+            Class ec = e.getClass();
+            b.append(' ').append(ec.getField("laneDirection").getInt(e)).append(':').append(ec.getField("guidanceInfo").getInt(e));
+            String sides = String.valueOf(ec.getField("laneSidestreets").get(e));
+            for (int k = 0; k < sides.length(); k++) {
+                b.append(k == 0 ? "+" : ",").append((int) sides.charAt(k));
+            }
+        }
+        return b.toString();
+    }
+
+    /** The "lane guidance" setting of the car's navigation. */
+    static void laneSetting(boolean on) {
+        pool.put(Integer.valueOf(731), Boolean.valueOf(on));
+    }
+
+    /** The cluster acknowledges LaneGuidance's last report; until then it sends no other. */
+    static void ack() throws Exception {
+        laneFn.getClass().getMethod("requestAcknowledge", new Class[0]).invoke(laneFn, new Object[0]);
+    }
+
+    /** CarPlay lanes through the unit's own LaneGuidance. */
+    static void lanes() throws Exception {
+        String on = "state:n:1\nactive:n:1\nman_index:n:1\nman_type:n:2\nside:n:1\nangle:n:90\ndist_next:n:500\n";
+        String off = "state:n:0\nactive:n:0\nman_index:n:-1\nman_type:n:-1\nside:n:-1\nangle:n:1000\ndist_next:n:-1\n";
+        pool.put(Integer.valueOf(731), Boolean.TRUE); // lane guidance on in the car's settings
+        eq("off", laneList(), "no route: the car's own lanes, none");
+        int told = laneReports;
+        reading(on + "lanes::0,0,1000,-90;1,0,1000,0;2,2,90,0\n");
+        eq("on 64:0 0:0 192:2+0", laneList(), "Apple Maps' three lanes, the right one best, also good for ahead");
+        check(laneReports > told, "the cluster was told the lanes changed");
+        pool.put(Integer.valueOf(731), Boolean.FALSE);
+        eq("off 64:0 0:0 192:2+0", laneList(), "lane guidance off in the car's settings: not shown");
+        pool.put(Integer.valueOf(731), Boolean.TRUE);
+        ack();
+        told = laneReports;
+        reading(on + "lanes::\n");
+        eq("off", laneList(), "the iPhone shows no lanes now");
+        check(laneReports > told, "the cluster was told they are gone");
+        reading(on + "lanes::0,1,1000,0;1,1,1000,0;2,0,1000,90;3,0,1000,90;4,0,1000,90;5,0,1000,90;6,1,1000,0;7,0,1000,90\n");
+        eq("on 0:1 0:1 192:0 192:0 192:0 192:0", laneList(), "eight lanes: the unit shows six, as for its own route");
+        reading(off);
+        eq("off", laneList(), "route over: the car's own again");
+        pool.remove(Integer.valueOf(731));
+    }
+
     /** The car's own navigation starts while a CarPlay route is shown. */
     static void carTakesOver() throws Exception {
         ASLNavBAPAPI car = ASLNavBAPFactory.getNavBAPApi();
@@ -352,6 +425,7 @@ public final class ClusterCheck {
     public static void main(String[] args) throws Exception {
         setUp();
         drive();
+        lanes();
         carTakesOver();
         roundabouts();
         everyType();

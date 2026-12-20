@@ -377,6 +377,42 @@ struct maneuver {
 #define NO_ANGLE 1000
 static struct maneuver g_man[16];
 
+/* Lane guidance. The iPhone sends lane sets ahead, each under an index (0x5204 parameter 1); the
+ * route update says which one to show (0x5201 parameter 16) and whether to (18). A set is kept as
+ * the text the cluster add-on reads, lanes separated by ';':
+ *   position,status,highlight angle (1000: not sent),exit angles separated by '/'
+ * WirelessRoute builds the same text over Wi-Fi. */
+#define LANE_SETS 6
+#define LANE_TEXT 320
+#define LANE_MAX 16
+#define LANE_ANGLES 8
+static struct {
+    int valid;
+    u32 index;
+    u32 age;
+    char text[LANE_TEXT];
+} g_lane[LANE_SETS];
+static u32 g_lane_serial;
+static int g_lane_sel = -1, g_lane_show;
+
+static void forget_lanes(void)
+{
+    memset(g_lane, 0, sizeof(g_lane));
+    g_lane_sel = -1;
+    g_lane_show = 0;
+}
+
+static const char *lanes_shown(void)
+{
+    int i;
+    if (!g_lane_show || g_lane_sel < 0)
+        return "";
+    for (i = 0; i < LANE_SETS; i++)
+        if (g_lane[i].valid && g_lane[i].index == (u32)g_lane_sel)
+            return g_lane[i].text;
+    return "";
+}
+
 static struct {
     int state;       /* RouteGuidanceState, -1 unknown */
     u32 dist_next;   /* metres to next maneuver */
@@ -410,7 +446,7 @@ static struct maneuver *find_man(u32 index)
 
 static void publish(void)
 {
-    char buf[640];
+    char buf[1024];
     struct maneuver *m = g_rg.cur_index >= 0 ? find_man((u32)g_rg.cur_index) : 0;
     int fd, n;
     g_rg.seq++;
@@ -418,14 +454,14 @@ static void publish(void)
     n = snprintf(buf, sizeof(buf),
                  "seq:n:%u\npid:n:%d\nstate:n:%d\nactive:n:%d\nman_index:n:%d\nman_type:n:%d\nside:n:%d\n"
                  "angle:n:%d\ndist_next:n:%lld\ndist_dest:n:%lld\ntime_dest:n:%lld\neta:n:%llu\n"
-                 "road::%s\nnext_road::%s\nsource::%s\n",
+                 "road::%s\nnext_road::%s\nsource::%s\nlanes::%s\n",
                  g_rg.seq, g_owner_pid, g_rg.state,
                  (g_rg.state == 1 || g_rg.state >= 3) ? 1 : 0,
                  g_rg.cur_index, m ? (int)m->type : -1, m ? m->side : -1, m ? m->angle : NO_ANGLE,
                  g_rg.have_next ? (long long)g_rg.dist_next : -1LL,
                  g_rg.have_dest ? (long long)g_rg.dist_dest : -1LL,
                  g_rg.have_time ? (long long)g_rg.time_dest : -1LL, g_rg.eta,
-                 g_rg.road, m ? m->road : "", g_rg.source);
+                 g_rg.road, m ? m->road : "", g_rg.source, lanes_shown());
     if (n <= 0)
         return;
     if (n >= (int)sizeof(buf))
@@ -459,6 +495,8 @@ static void on_rg_update(const u8 *p, u32 len)
         case 0x07: if (n >= 4) { g_rg.dist_dest = be32(v); g_rg.have_dest = 1; } break;
         case 0x0a: if (n >= 4) { g_rg.dist_next = be32(v); g_rg.have_next = new_dist = 1; } break;
         case 0x0d: g_rg.cur_index = n >= 2 ? (int)be16(v) : -1; break;
+        case 0x10: g_lane_sel = n >= 2 ? (int)be16(v) : -1; break;
+        case 0x12: if (n >= 1) g_lane_show = v[0] != 0; break;
         case 0x13: getstr(g_rg.source, sizeof(g_rg.source), v, n); break;
         default:
             if (xe < (int)sizeof(extra) - 16)
@@ -476,8 +514,10 @@ static void on_rg_update(const u8 *p, u32 len)
         forget_route();
         /* its maneuvers too, in case the next route reuses their indexes; only when the
          * route ends here, since the next route's maneuvers may arrive before its first 0x5201 */
-        if (was != 0 && was != 2)
+        if (was != 0 && was != 2) {
             memset(g_man, 0, sizeof(g_man));
+            forget_lanes();
+        }
     }
     (g_rg_updates <= SD_RG_LINES ? cplog_sd : cplog)("rx 5201 RG state=%d next=%um dest=%um t=%llus man=%d road='%s' app='%s' other:%s",
          g_rg.state, g_rg.dist_next, g_rg.dist_dest, g_rg.time_dest, g_rg.cur_index,
@@ -532,6 +572,88 @@ static void on_maneuver(const u8 *p, u32 len)
         g_man[m.index & 15] = m;
         publish();
     }
+}
+
+/* One lane (a group inside 0x5204 parameter 2) appended to t; 0 if it has no position or t is full. */
+static int lane_text(char *t, u32 *at, const u8 *p, u32 len)
+{
+    u32 off = 0, nang = 0;
+    int pos = -1, status = 0, hl = NO_ANGLE, ang[LANE_ANGLES], w, i;
+    while (off + 4 <= len) {
+        u32 plen = be16(p + off), pid = be16(p + off + 2), n;
+        const u8 *v = p + off + 4;
+        if (plen < 4 || off + plen > len)
+            break;
+        n = plen - 4;
+        if (pid == 0 && n >= 2)
+            pos = (int)be16(v);
+        else if (pid == 1 && n >= 1)
+            status = v[0];
+        else if (pid == 2 && n >= 2 && nang < LANE_ANGLES)
+            ang[nang++] = (short)be16(v);
+        else if (pid == 3 && n >= 2)
+            hl = (short)be16(v);
+        off += plen;
+    }
+    if (pos < 0)
+        return 0;
+    w = snprintf(t + *at, LANE_TEXT - *at, "%s%d,%d,%d,", *at ? ";" : "", pos, status, hl);
+    if (w < 0 || *at + w >= LANE_TEXT)
+        return 0;
+    *at += w;
+    for (i = 0; i < (int)nang; i++) {
+        w = snprintf(t + *at, LANE_TEXT - *at, i ? "/%d" : "%d", ang[i]);
+        if (w < 0 || *at + w >= LANE_TEXT)
+            return 0;
+        *at += w;
+    }
+    return 1;
+}
+
+static void on_lanes(const u8 *p, u32 len)
+{
+    u32 off = 0, at = 0, lanes = 0;
+    int index = -1, ok = 1, slot = -1, i;
+    char t[LANE_TEXT];
+    t[0] = 0;
+    while (off + 4 <= len) {
+        u32 plen = be16(p + off), pid = be16(p + off + 2), n;
+        const u8 *v = p + off + 4;
+        if (plen < 4 || off + plen > len)
+            break;
+        n = plen - 4;
+        if (pid == 1 && n >= 2)
+            index = (int)be16(v);
+        else if (pid == 2 && ok && (++lanes > LANE_MAX || !lane_text(t, &at, v, n)))
+            ok = 0;
+        off += plen;
+    }
+    if (!ok)
+        t[0] = 0; /* a set that does not fit is not shown at all */
+    (g_lane_updates <= SD_RG_LINES ? cplog_sd : cplog)("rx 5204 lanes index=%d count=%u%s", index, lanes, ok ? "" : " (not used)");
+    if (index < 0)
+        return;
+    for (i = 0; i < LANE_SETS && slot < 0; i++)
+        if (g_lane[i].valid && g_lane[i].index == (u32)index)
+            slot = i;
+    for (i = 0; i < LANE_SETS && slot < 0; i++)
+        if (!g_lane[i].valid)
+            slot = i;
+    if (slot < 0) {
+        u32 oldest = 0xffffffffu;
+        for (i = 0; i < LANE_SETS; i++)
+            if (g_lane[i].index != (u32)g_lane_sel && g_lane[i].age < oldest) {
+                oldest = g_lane[i].age;
+                slot = i;
+            }
+    }
+    if (slot < 0)
+        return;
+    g_lane[slot].valid = 1;
+    g_lane[slot].index = (u32)index;
+    g_lane[slot].age = ++g_lane_serial;
+    memcpy(g_lane[slot].text, t, sizeof(t));
+    publish();
 }
 
 /* ------------------------------------------------------------------ incoming messages */
@@ -592,6 +714,7 @@ static void cpnav_on_msg(u32 id, const u8 *p, u32 len)
         g_lane_updates++;
         if (g_lane_updates <= 40)
             hexdump(g_lane_updates <= 10, "rx 5204 lane guidance", p, len);
+        on_lanes(p, len);
         break;
     default:
         if ((id >> 8) == 0x52)

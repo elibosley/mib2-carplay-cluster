@@ -11,8 +11,9 @@ import jdk.internal.org.objectweb.asm.Opcodes;
 
 /**
  * Build step: takes the unit's DistanceToDestination and TimeToDestination out of lsd.jar and
- * adds one call to each, so that cpnav.Arrival sees every status before it is sent. Done here
- * rather than with changed sources, so that no VW code is kept in this repository.
+ * adds one call to each, so that cpnav.Arrival sees every status before it is sent; and sends
+ * the four NavigationService calls of LaneGuidance.computeFullLaneGuidanceList to cpnav.Lanes.
+ * Done here rather than with changed sources, so that no VW code is kept in this repository.
  *
  *   java ArrivalHook <lsd.jar> <classes dir>
  */
@@ -23,6 +24,57 @@ public final class ArrivalHook {
     public static void main(String[] args) throws Exception {
         hook(args[0], args[1], "DistanceToDestination", "distance");
         hook(args[0], args[1], "TimeToDestination", "time");
+        lanes(args[0], args[1]);
+    }
+
+    private static final String NAV = "de/vw/mib/bap/mqbab2/common/api/navigation/NavigationService";
+
+    /**
+     * In LaneGuidance.computeFullLaneGuidanceList: getLaneGuidance() (twice), getRouteGuidanceState()
+     * and isSetupLaneGuidanceActive() on the NavigationService become Lanes.lanes, routeState and
+     * visible with that service as their argument.
+     */
+    private static void lanes(String jar, String dir) throws Exception {
+        final String[] from = {"getLaneGuidance", "getRouteGuidanceState", "isSetupLaneGuidanceActive"};
+        final String[] desc = {"()Ljava/util/Iterator;", "()I", "()Z"};
+        final String[] to = {"lanes", "routeState", "visible"};
+        final int[] want = {2, 1, 1};
+        final int[] found = new int[3];
+        final String name = "LaneGuidance";
+        ClassReader in = new ClassReader(entry(jar, FUNCTIONS + name + ".class"));
+        ClassWriter out = new ClassWriter(in, ClassWriter.COMPUTE_MAXS);
+        in.accept(new ClassVisitor(Opcodes.ASM5, out) {
+            public MethodVisitor visitMethod(int access, String n, String d, String sig, String[] ex) {
+                MethodVisitor v = super.visitMethod(access, n, d, sig, ex);
+                if (!n.equals("computeFullLaneGuidanceList")) {
+                    return v;
+                }
+                return new MethodVisitor(Opcodes.ASM5, v) {
+                    public void visitMethodInsn(int op, String owner, String m, String md, boolean itf) {
+                        for (int i = 0; i < from.length; i++) {
+                            if (op == Opcodes.INVOKEINTERFACE && owner.equals(NAV) && m.equals(from[i]) && md.equals(desc[i])) {
+                                found[i]++;
+                                super.visitMethodInsn(Opcodes.INVOKESTATIC, "cpnav/Lanes", to[i],
+                                        "(L" + NAV + ";" + md.substring(1), false);
+                                return;
+                            }
+                        }
+                        super.visitMethodInsn(op, owner, m, md, itf);
+                    }
+                };
+            }
+        }, 0);
+        for (int i = 0; i < from.length; i++) {
+            if (found[i] != want[i]) {
+                throw new Exception(name + ": " + from[i] + " called " + found[i] + " times, expected " + want[i]);
+            }
+        }
+        File f = new File(dir, FUNCTIONS + name + ".class");
+        f.getParentFile().mkdirs();
+        FileOutputStream w = new FileOutputStream(f);
+        w.write(out.toByteArray());
+        w.close();
+        System.out.println(name + ": lanes, route state and setting through cpnav.Lanes");
     }
 
     /** In compute<name>Status(), just before it returns the status: Arrival.<call>(status). */

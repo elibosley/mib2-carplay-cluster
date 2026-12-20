@@ -220,18 +220,24 @@ public final class CarPlayRoute implements RouteTracker.Sink {
         this.handler.carPlayDestinationChanged();
     }
 
+    public void lanes(String lanes) {
+        Lanes.show(lanes);
+    }
+
     public void stopped(String reason) {
         try {
             // while the flag is still on, so the empty arrow and distance go out (fork #70)
             this.handler.clearBeforeNativeFocus();
         } finally {
             guiding = false;
+            Lanes.clear();
             this.handler.phoneRouteStopped();
         }
     }
 
     public void handedOver() {
         guiding = false;
+        Lanes.clear(); // the car's own lanes again
         this.handler.carRouteTookOver();
     }
 

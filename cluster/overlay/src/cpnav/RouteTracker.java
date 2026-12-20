@@ -45,6 +45,9 @@ public final class RouteTracker {
         /** Metres and seconds to the destination, each -1 if not known, on every change. */
         void destination(int meters, int seconds);
 
+        /** The lanes to show changed (LaneSet text, "" none); also "" after started(). */
+        void lanes(String lanes);
+
         /** The route ended; no more calls until started(). */
         void stopped(String reason);
 
@@ -68,6 +71,7 @@ public final class RouteTracker {
     private boolean distanceDue;
     private int sentDestMeters = -1;
     private int sentDestSeconds = -1;
+    private String sentLanes;
     /** Why a route is not shown, without the numbers that change every reading. */
     private String waitCode = "";
     private int turnsLogged;
@@ -168,6 +172,7 @@ public final class RouteTracker {
         this.distanceDue = false;
         this.sentDestMeters = -1;
         this.sentDestSeconds = -1;
+        this.sentLanes = null;
     }
 
     private void follow(RgState s, long nowMs) {
@@ -242,6 +247,11 @@ public final class RouteTracker {
             this.sink.destination(destMeters, destSeconds);
             this.sentDestMeters = destMeters;
             this.sentDestSeconds = destSeconds;
+        }
+
+        if (!s.lanes.equals(this.sentLanes)) {
+            this.sink.lanes(s.lanes);
+            this.sentLanes = s.lanes;
         }
     }
 

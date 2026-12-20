@@ -45,7 +45,8 @@ T=/tmp/hosttest
 rm -rf $T
 mkdir -p $T
 javac -nowarn -d $T /c/overlay/src/cpnav/RgState.java /c/overlay/src/cpnav/RgParser.java \
-    /c/overlay/src/cpnav/TurnMap.java /c/overlay/src/cpnav/RouteTracker.java /c/overlay/test/cpnav/AllTests.java
+    /c/overlay/src/cpnav/TurnMap.java /c/overlay/src/cpnav/RouteTracker.java /c/overlay/src/cpnav/LaneSet.java \
+    /c/overlay/test/cpnav/AllTests.java
 java -cp $T cpnav.AllTests
 
 echo "== the full jar in front of the unit's classes: route object in, cluster statuses out"

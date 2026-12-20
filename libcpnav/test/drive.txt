@@ -76,6 +76,16 @@ turn index=1 type=2 to=Swords Road side=1
 route next=500
 expect 1 | 13/192 | 5000 unit 0 | 50 unit 1, 0:10 type 0
 
+# lanes: Apple Maps' three lanes (docs/iap2-route-guidance-spec.md), the right one best; shown only
+# once the route says to show set 0, and gone when it says to stop
+lanes raw 00060001000000150002000600000000000500010000060002ffa6001500020006000000010005000100000600020000001b0002000600000002000500010200060002000000060003005a
+expect lanes off
+route raw 0006001000000005001201
+expect lanes on 64:0 0:0 192:2+0
+expect 1 | 13/192 | 5000 unit 0 | 50 unit 1, 0:10 type 0
+route raw 0005001200
+expect lanes off
+
 # two messages from another project, byte for byte (luka-dev's iap2-csm, tests/vectors.txt): turn 2, "B27",
 # follow the road, -90 degrees; then an update that names turn 258, which has no details, with
 # 1500 m to go

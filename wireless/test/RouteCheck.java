@@ -33,7 +33,7 @@ public final class RouteCheck {
 
         // each message by itself: the same object as over the cable
         WirelessRoute w = fresh(dir);
-        int compared = 0, step = 1;
+        int compared = 0, step = 1, withLanes = 0;
         for (int end : ends) {
             for (; step <= end; step++) {
                 // wlcpd leaves a damaged message out of latest.bin: then only its next heartbeat comes
@@ -44,7 +44,7 @@ public final class RouteCheck {
                 w.poll(100);
                 w.poll(100);
                 byte[] want = get(new File(in, step + ".rg"));
-                if (want.length > 0) { eq(rg(get(object)), rg(want), "message " + step); compared++; }
+                if (want.length > 0) { eq(rg(get(object)), rg(want), "message " + step); compared++; if (!rg(want).contains("\nlanes::\n")) withLanes++; }
                 RgState s = RgParser.parse(get(object), (int) object.length());
                 if (want.length > 0) eq(Integer.valueOf(s.pid), Integer.valueOf(0), "pid");
             }
@@ -105,7 +105,8 @@ public final class RouteCheck {
         eq(Boolean.valueOf(object.exists() || lines.exists()), Boolean.FALSE, "lines without a session");
 
         if (compared < 1500) eq(Integer.valueOf(compared), "at least 1500", "messages compared");
-        System.out.println((failed == 0 ? "ROUTE_CHECK_OK " : "ROUTE_CHECK_FAILED ") + checks + " checks, " + compared + " messages as over the cable");
+        if (withLanes < 50) eq(Integer.valueOf(withLanes), "at least 50", "objects with lanes shown");
+        System.out.println((failed == 0 ? "ROUTE_CHECK_OK " : "ROUTE_CHECK_FAILED ") + checks + " checks, " + compared + " messages as over the cable, " + withLanes + " with lanes");
         System.exit(failed == 0 ? 0 : 1);
     }
 }

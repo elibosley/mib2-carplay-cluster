@@ -26,6 +26,8 @@ public final class AllTests {
         trackerRetriesFailedCalls();
         trackerDestination();
         trackerAngles();
+        laneSets();
+        trackerLanes();
         System.out.println(checks + " checks, " + failures + " failed");
         System.exit(failures == 0 ? 0 : 1);
     }
@@ -276,6 +278,20 @@ public final class AllTests {
             this.calls.add("dest " + meters + "m " + seconds + "s");
         }
 
+        /** Lane calls go here, not into calls, so the other tests need not list them. */
+        final List lanes = new ArrayList();
+
+        public void lanes(String l) {
+            this.maybeFail("lanes");
+            this.lanes.add("'" + l + "'");
+        }
+
+        String takeLanes() {
+            String s = this.lanes.toString();
+            this.lanes.clear();
+            return s;
+        }
+
         public void handedOver() {
             this.calls.add("car");
         }
@@ -300,6 +316,72 @@ public final class AllTests {
             this.calls.clear();
             return b.toString();
         }
+    }
+
+    // ---------------------------------------------------------------- lanes
+
+    static void laneSets() throws Exception {
+        eq(new Integer(0), new Integer(LaneSet.direction(0)), "ahead");
+        eq(new Integer(192), new Integer(LaneSet.direction(90)), "right");
+        eq(new Integer(64), new Integer(LaneSet.direction(-90)), "left");
+        eq(new Integer(128), new Integer(LaneSet.direction(180)), "back, from the right");
+        eq(new Integer(128), new Integer(LaneSet.direction(-180)), "back, from the left");
+        eq(new Integer(224), new Integer(LaneSet.direction(45)), "half right");
+        eq(new Integer(32), new Integer(LaneSet.direction(-50)), "half left, rounded to a step");
+        eq(new Integer(255), new Integer(LaneSet.direction(1000)), "not sent");
+        eq(new Integer(255), new Integer(LaneSet.direction(-181)), "out of range");
+        // the Apple Maps capture in docs/iap2-route-guidance-spec.md: three lanes, the third preferred, turning right
+        eq("0:64 1:0 2:192!!+0", LaneSet.parse("0,0,1000,-90;1,0,1000,0;2,2,90,0").toString(), "Apple Maps capture");
+        eq("0:64! 1:0! 2:192", LaneSet.parse("2,0,1000,90;0,1,1000,-90;1,1,1000,0").toString(), "sorted by position");
+        eq("0:255+64,0 1:0!", LaneSet.parse("0,1,1000,-90/0;1,1,1000,0").toString(),
+                "two arrows and none highlighted: no lane arrow, never recommended");
+        eq("0:0!+64", LaneSet.parse("0,1,0,-90/0/-90/1000").toString(), "repeated and unknown angles left out");
+        eq("4:0", LaneSet.parse("4,7,1000,0").toString(), "unknown status: not recommended");
+        eq("", LaneSet.parse("0,1,1000,0;0,1,1000,90").toString(), "repeated position: none");
+        eq("", LaneSet.parse("0,1,1000,;1,1,1000,1000").toString(), "nothing known: none");
+        eq("", LaneSet.parse("0,1,1000").toString(), "a field missing: none");
+        eq("", LaneSet.parse("x,1,1000,0").toString(), "not a number: none");
+        eq("", LaneSet.parse("65535,1,1000,0").toString(), "no position: none");
+        eq("", LaneSet.parse("").toString(), "no text");
+        StringBuffer many = new StringBuffer();
+        for (int i = 0; i < 17; i++) {
+            many.append(i == 0 ? "" : ";").append(i).append(",1,1000,0");
+        }
+        eq("", LaneSet.parse(many.toString()).toString(), "17 lanes: none");
+        eq(new Integer(16), new Integer(LaneSet.parse(many.toString().substring(0, many.toString().lastIndexOf(';'))).size()), "16 lanes");
+        eq("2,2,90,0", parse("seq:n:1\nlanes::2,2,90,0\n").lanes, "lanes read from the object");
+        eq("", parse("seq:n:1\n").lanes, "no lanes in the object");
+    }
+
+    static void trackerLanes() {
+        Rec r = new Rec();
+        RouteTracker t = primed(r);
+        RgState s = st(1, 1, 3, 2, 1, 500, "", "");
+        t.update(s, true, false, 1000);
+        eq("['']", r.takeLanes(), "none at the start of a route");
+        s = st(2, 1, 3, 2, 1, 400, "", "");
+        s.lanes = "0,1,1000,0";
+        t.update(s, true, false, 1500);
+        eq("['0,1,1000,0']", r.takeLanes(), "lanes");
+        s = st(3, 1, 3, 2, 1, 300, "", "");
+        s.lanes = "0,1,1000,0";
+        t.update(s, true, false, 2000);
+        eq("[]", r.takeLanes(), "the same lanes again: no call");
+        s = st(4, 1, 3, 2, 1, 200, "", "");
+        r.failNext = "lanes";
+        try {
+            t.update(s, true, false, 2500);
+        } catch (RuntimeException e) {
+            // CarPlayRoute counts it and ticks again
+        }
+        t.update(s, true, false, 3000);
+        eq("['']", r.takeLanes(), "lanes gone; a failed call is made again");
+        t.update(st(5, 0, -1, -1, 1, -1, "", ""), true, false, 3500);
+        r.take();
+        s = st(6, 1, 1, 2, 1, 900, "", "");
+        s.lanes = "0,1,1000,0";
+        t.update(s, true, false, 4000);
+        eq("['0,1,1000,0']", r.takeLanes(), "a new route sends its lanes even if they are the same");
     }
 
     static RgState st(long seq, int state, int man, int type, int side, long dist, String road, String next) {

@@ -31,6 +31,8 @@ public final class RgState {
     public String road = "";
     public String nextRoad = "";
     public String source = "";
+    /** The lanes to show now (LaneSet text), "" none. */
+    public String lanes = "";
 
     /** True if the iPhone says a route is being guided (states 1, 3, 4, 5, 6). */
     public boolean routeActive() {

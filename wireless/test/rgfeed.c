@@ -57,6 +57,8 @@ static void send(u32 id)
         on_rg_update(m, mn);
     else if (id == 0x5202)
         on_maneuver(m, mn);
+    else if (id == 0x5204)
+        on_lanes(m, mn);
     keep("/ramdisk/pps/cpnav/rg", "rg");
     keep(LINES, "lines");
     keep(BOX, "bin");
@@ -82,6 +84,28 @@ static void turn(int i)
     if (!rnd(30)) num(9, 7, 1);
     send(0x5202);
 }
+/* a lane set: up to 20 lanes (16 fit), each with up to 10 angles (8 are kept) */
+static void lanes(void)
+{
+    u8 g[200];
+    u32 gn, i, k, na, nl = rnd(8) ? rnd(6) : rnd(21);
+    begin();
+    if (rnd(15)) num(1, rnd(8), 2);
+    for (i = 0; i < nl && mn < 1900; i++) { /* wlcpd takes messages up to 2048 bytes */
+        gn = 0;
+#define G(id, n) (g[gn] = (u8)(((n) + 4) >> 8), g[gn + 1] = (u8)((n) + 4), g[gn + 2] = 0, g[gn + 3] = (u8)(id), gn += 4)
+        if (rnd(25)) { G(0, 2); g[gn++] = 0; g[gn++] = (u8)(rnd(3) ? i : rnd(6)); }
+        if (rnd(4)) { G(1, 1); g[gn++] = (u8)rnd(4); }
+        na = rnd(4) ? rnd(3) : rnd(11);
+        for (k = 0; k < na; k++) { int a = rnd(10) ? (int)rnd(361) - 180 : 1000; G(2, 2); g[gn++] = (u8)((u16)a >> 8); g[gn++] = (u8)a; }
+        if (rnd(3)) { int a = (int)rnd(361) - 180; G(3, 2); g[gn++] = (u8)((u16)a >> 8); g[gn++] = (u8)a; }
+        if (!rnd(20)) { G(9, 0); }
+#undef G
+        add(2, g, gn);
+    }
+    if (!rnd(10)) str(3, "Keep left");
+    send(0x5204);
+}
 static void route(int state, int from)
 {
     u8 list[12];
@@ -97,6 +121,8 @@ static void route(int state, int from)
         for (i = 0; i < n; i++) { list[2 * i] = (u8)((from + i) >> 8); list[2 * i + 1] = (u8)(from + i); }
         add(13, list, 2 * n);
     }
+    if (rnd(2)) num(16, rnd(8), 2);
+    if (rnd(3)) num(18, rnd(3) != 0, 1);
     if (rnd(2)) any_name(19);
     if (!rnd(12)) { m[mn] = 0; m[mn + 1] = 99; m[mn + 2] = 0; m[mn + 3] = 1; m[mn + 4] = 0; mn += 5; } /* runs past the end */
     send(0x5201);
@@ -120,12 +146,13 @@ int main(void)
         for (i = 0; i < 16; i++) g_man[i] = none;
         g_rg.state = -1; g_rg.dist_next = g_rg.dist_dest = 0; g_rg.time_dest = g_rg.eta = 0; g_rg.road[0] = g_rg.source[0] = 0;
         forget_route();
+        forget_lanes();
         wlcp_rg_begin(&rg, now);
         for (i = 0; i < 40; i++) turn(i); /* more at once than latest.bin holds */
         k = 0;
         for (i = 0; i < 120; i++) {
             if (!rnd(6)) turn(k + rnd(8));
-            else if (!rnd(40)) { begin(); num(1, 5, 2); send(0x5204); }
+            else if (!rnd(5)) lanes();
             else { k += !rnd(4); route(states[rnd(sizeof states / sizeof *states)], k); }
         }
         printf("session %d ends after %d\n", s, step);

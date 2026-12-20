@@ -10,6 +10,9 @@ turn arrows for CarPlay navigation. This add-on adds:
   the iPhone's route, in the cluster's navigation view. A roundabout shows the real direction out
   when the iPhone sends the exit angle.
 - **Arrival:** remaining distance and travel time.
+- **Lanes:** the iPhone's lane guidance (Apple Maps, Google Maps) through the unit's own lane
+  guidance function, when "lane guidance" is on in the car's navigation settings. Built and tested
+  off the car; whether this cluster draws lanes is not known yet.
 - **Wireless CarPlay** (`wireless/`): a port of
   [chrzanowy/mhi2-wireless-carplay](https://github.com/chrzanowy/mhi2-wireless-carplay) from MU1161
   to MU1427, with the same arrows over Wi-Fi.
@@ -155,8 +158,10 @@ roundabouts are drawn clockwise. Not checked yet:
 
 - Whether the road name (sent to the cluster's "turn to" line, checked off the car in
   `ClusterCheck`) shows under the arrow on this cluster.
-- Whether this cluster draws lane guidance (BAP LaneGuidance, fed from navigation list 742). If the
-  car's own navigation shows lanes between the dials, CarPlay lanes (0x5204) could go there too.
+- Whether this cluster draws lanes. CarPlay lanes (0x5204) now go to the unit's LaneGuidance
+  function, the same one the car's own navigation uses (`cpnav.Lanes`, checked off the car in
+  `ClusterCheck` and in the real-driver drive). If the car's own navigation shows no lanes between
+  the dials either, this cluster has no lane display.
 - Whether QNX 6.5 runs the library's `.fini_array` at mm-ipod exit (the "route over" message). If
   it doesn't, the route still ends 5 s after the last message once `/proc/<pid>` has gone.
 
@@ -191,6 +196,10 @@ GPL-3.0-or-later (`LICENSE`). Third-party parts keep their own licenses, listed 
   guidance messages were compared with ours. No code was copied.
 - DiPlay (github.com/shihabal3amri/DiPlay, GPL-3.0): the iAP2 route guidance details in `docs/`
   were read from it. No code was copied.
+- tomasz-twardzicki's `LaneData` (MHI2-Carplay-Maps, GPL-3.0-or-later, in use in cars; protocol
+  facts from perkthefox/mst2-cluster-nav): `cpnav.LaneSet` is its conversion of iAP2 lanes to the
+  unit's lane values, rewritten for our route object. Seen in the companion project's
+  `rg/lanes/LaneData.java`.
 - [tomasz-twardzicki/MHI2-Carplay-Maps](https://github.com/tomasz-twardzicki/MHI2-Carplay-Maps) and
   [luka-dev/mib2q-carplay-rgi](https://github.com/luka-dev/mib2q-carplay-rgi), GPL-3.0: the
   component declaration, the exit angle and its limits, and repeating the start request were learnt

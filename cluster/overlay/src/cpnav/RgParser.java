@@ -31,6 +31,7 @@ public final class RgParser {
     private static final int NEXT_ROAD = 1024;
     private static final int SOURCE = 2048;
     private static final int ANGLE = 4096;
+    private static final int LANES = 8192;
 
     private RgParser() {
     }
@@ -79,12 +80,14 @@ public final class RgParser {
         if (bit == 0 || (seen & bit) != 0) {
             return seen;
         }
-        if (bit == ROAD || bit == NEXT_ROAD || bit == SOURCE) {
+        if (bit == ROAD || bit == NEXT_ROAD || bit == SOURCE || bit == LANES) {
             String v = utf8(b, from, to);
             if (bit == ROAD) {
                 s.road = v;
             } else if (bit == NEXT_ROAD) {
                 s.nextRoad = v;
+            } else if (bit == LANES) {
+                s.lanes = v;
             } else {
                 s.source = v;
             }
@@ -123,6 +126,7 @@ public final class RgParser {
         if (name.equals("road")) return ROAD;
         if (name.equals("next_road")) return NEXT_ROAD;
         if (name.equals("source")) return SOURCE;
+        if (name.equals("lanes")) return LANES;
         return 0;
     }
 

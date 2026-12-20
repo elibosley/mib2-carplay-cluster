@@ -13,8 +13,9 @@ import java.io.RandomAccessFile;
  *
  * Over the cable libcpnav (inside mm-ipod) publishes the current turn at /ramdisk/pps/cpnav/rg and
  * CarPlayRoute draws it. Over Wi-Fi the iPhone talks to wlcpd instead, which passes the same two
- * messages on (0x5201 route, 0x5202 turn). This class turns them into the same object, so
- * everything behind it stays as it is. The decoding is libcpnav's on_rg_update and on_maneuver.
+ * messages on (0x5201 route, 0x5202 turn, 0x5204 lanes). This class turns them into the same
+ * object, so everything behind it stays as it is. The decoding is libcpnav's on_rg_update,
+ * on_maneuver and on_lanes.
  *
  * wlcpd writes two files:
  *   rg-sample.txt  one line for every message, with its bytes in hex. It is taken away (renamed,
@@ -34,6 +35,11 @@ public final class WirelessRoute implements Runnable {
     private static final int MAX_ERRORS = 20;
     private static final int MAX_LINES_BYTES = 1024 * 1024;
     private static final int NO_ANGLE = 1000;
+    // libcpnav's LANE_SETS, LANE_TEXT, LANE_MAX, LANE_ANGLES
+    private static final int LANE_SETS = 6;
+    private static final int LANE_TEXT = 320;
+    private static final int LANE_MAX = 16;
+    private static final int LANE_ANGLES = 8;
 
     private static boolean started;
 
@@ -65,6 +71,13 @@ public final class WirelessRoute implements Runnable {
     private byte[] road = new byte[0];
     private byte[] source = new byte[0];
     private final Turn[] turns = new Turn[16];
+    // libcpnav's g_lane, g_lane_serial, g_lane_sel, g_lane_show
+    private final int[] laneIndex = new int[LANE_SETS];
+    private final long[] laneAge = new long[LANE_SETS];
+    private final String[] laneText = new String[LANE_SETS];
+    private long laneSerial;
+    private int laneSel = -1;
+    private boolean laneShow;
 
     private static final class Turn {
         int index;
@@ -164,7 +177,31 @@ public final class WirelessRoute implements Runnable {
         this.road = this.source = new byte[0];
         this.forgetRoute();
         this.forgetTurns();
+        this.forgetLanes();
         this.lastTime = -1;
+    }
+
+    private void forgetLanes() {
+        for (int i = 0; i < LANE_SETS; i++) {
+            this.laneText[i] = null;
+            this.laneIndex[i] = 0;
+            this.laneAge[i] = 0;
+        }
+        this.laneSerial = 0;
+        this.laneSel = -1;
+        this.laneShow = false;
+    }
+
+    private String lanesShown() {
+        if (!this.laneShow || this.laneSel < 0) {
+            return "";
+        }
+        for (int i = 0; i < LANE_SETS; i++) {
+            if (this.laneText[i] != null && this.laneIndex[i] == this.laneSel) {
+                return this.laneText[i];
+            }
+        }
+        return "";
     }
 
     private void forgetRoute() {
@@ -224,7 +261,7 @@ public final class WirelessRoute implements Runnable {
                     this.forget(); // a new session
                 }
                 this.lastTime = time;
-                if ((id == 1 || id == 2) && len > 0 && to - hex == 2 * len && hex - from > 6
+                if ((id == 1 || id == 2 || id == 4) && len > 0 && to - hex == 2 * len && hex - from > 6
                         && b[hex - 1] == ' ' && b[hex - 2] == 'x') {
                     byte[] p = new byte[(int) len];
                     for (int i = 0; i < p.length; i++) {
@@ -233,10 +270,10 @@ public final class WirelessRoute implements Runnable {
                     if (id == 1) {
                         this.route(p);
                         changed = true;
-                    } else if (this.turn(p)) {
+                    } else if (id == 2 ? this.turn(p) : this.lanes(p)) {
                         changed = true;
                     }
-                } else if (id == 1 || id == 2) {
+                } else if (id == 1 || id == 2 || id == 4) {
                     this.note("wireless route: a message came damaged");
                 }
             }
@@ -264,6 +301,8 @@ public final class WirelessRoute implements Runnable {
                 case 0x07: if (n >= 4) { this.distDest = u32(p, v); this.haveDest = true; } break;
                 case 0x0a: if (n >= 4) { this.distNext = u32(p, v); this.haveNext = newDist = true; } break;
                 case 0x0d: this.curIndex = n >= 2 ? u16(p, v) : -1; break;
+                case 0x10: this.laneSel = n >= 2 ? u16(p, v) : -1; break;
+                case 0x12: if (n >= 1) this.laneShow = p[v] != 0; break;
                 case 0x13: this.source = text(p, v, n, 64); break;
                 default: break;
             }
@@ -280,6 +319,7 @@ public final class WirelessRoute implements Runnable {
             this.forgetRoute();
             if (was != 0 && was != 2) {
                 this.forgetTurns();
+                this.forgetLanes();
             }
         }
         if (this.state != was) {
@@ -323,6 +363,99 @@ public final class WirelessRoute implements Runnable {
         return true;
     }
 
+    /** One lane (a group inside 0x5204 parameter 2) appended to t; false if it has no position or t is full. */
+    private static boolean laneText(StringBuffer t, byte[] p, int from, int len) {
+        int pos = -1;
+        int status = 0;
+        int hl = NO_ANGLE;
+        int[] ang = new int[LANE_ANGLES];
+        int nang = 0;
+        for (int at = from; at + 4 <= from + len;) {
+            int size = u16(p, at);
+            int id = u16(p, at + 2);
+            int v = at + 4;
+            if (size < 4 || at + size > from + len) {
+                break;
+            }
+            int n = size - 4;
+            if (id == 0 && n >= 2) {
+                pos = u16(p, v);
+            } else if (id == 1 && n >= 1) {
+                status = p[v] & 0xff;
+            } else if (id == 2 && n >= 2 && nang < LANE_ANGLES) {
+                ang[nang++] = (short) u16(p, v);
+            } else if (id == 3 && n >= 2) {
+                hl = (short) u16(p, v);
+            }
+            at += size;
+        }
+        if (pos < 0) {
+            return false;
+        }
+        StringBuffer l = new StringBuffer();
+        l.append(t.length() > 0 ? ";" : "").append(pos).append(',').append(status).append(',').append(hl).append(',');
+        for (int i = 0; i < nang; i++) {
+            l.append(i > 0 ? "/" : "").append(ang[i]);
+        }
+        if (t.length() + l.length() >= LANE_TEXT) {
+            return false;
+        }
+        t.append(l.toString());
+        return true;
+    }
+
+    private boolean lanes(byte[] p) {
+        int index = -1;
+        int count = 0;
+        boolean ok = true;
+        StringBuffer t = new StringBuffer();
+        for (int at = 0; at + 4 <= p.length;) {
+            int size = u16(p, at);
+            int id = u16(p, at + 2);
+            int v = at + 4;
+            if (size < 4 || at + size > p.length) {
+                break;
+            }
+            int n = size - 4;
+            if (id == 1 && n >= 2) {
+                index = u16(p, v);
+            } else if (id == 2 && ok && (++count > LANE_MAX || !laneText(t, p, v, n))) {
+                ok = false;
+            }
+            at += size;
+        }
+        if (index < 0) {
+            return false;
+        }
+        int slot = -1;
+        for (int i = 0; i < LANE_SETS && slot < 0; i++) {
+            if (this.laneText[i] != null && this.laneIndex[i] == index) {
+                slot = i;
+            }
+        }
+        for (int i = 0; i < LANE_SETS && slot < 0; i++) {
+            if (this.laneText[i] == null) {
+                slot = i;
+            }
+        }
+        if (slot < 0) {
+            long oldest = Long.MAX_VALUE;
+            for (int i = 0; i < LANE_SETS; i++) {
+                if (this.laneIndex[i] != this.laneSel && this.laneAge[i] < oldest) {
+                    oldest = this.laneAge[i];
+                    slot = i;
+                }
+            }
+        }
+        if (slot < 0) {
+            return false;
+        }
+        this.laneIndex[slot] = index;
+        this.laneAge[slot] = ++this.laneSerial;
+        this.laneText[slot] = ok ? t.toString() : "";
+        return true;
+    }
+
     private static boolean active(int state) {
         return state == 1 || state >= 3;
     }
@@ -348,7 +481,7 @@ public final class WirelessRoute implements Runnable {
         }
         put(o, "\nsource::");
         o.write(this.source, 0, this.source.length);
-        put(o, "\n");
+        put(o, "\nlanes::" + this.lanesShown() + "\n");
         File dir = this.object.getParentFile();
         if (!dir.exists()) {
             dir.mkdir();

@@ -15,13 +15,14 @@ import java.nio.file.Files;
 public final class DriveCheck {
     public static void main(String[] args) throws Exception {
         ClusterCheck.setUp();
+        ClusterCheck.laneSetting(true);
         BufferedReader in = new BufferedReader(new InputStreamReader(new FileInputStream(args[0]), "UTF-8"));
         int message = 0;
         int lineNumber = 0;
         int expected = 0;
         for (String line = in.readLine(); line != null; line = in.readLine()) {
             lineNumber++;
-            if (line.startsWith("turn ") || line.startsWith("route ")) {
+            if (line.startsWith("turn ") || line.startsWith("route ") || line.startsWith("lanes ")) {
                 ClusterCheck.object(Files.readAllBytes(new File(args[1], String.valueOf(++message)).toPath()));
                 ClusterCheck.tick();
             } else if (line.equals("unplug")) {
@@ -31,6 +32,10 @@ public final class DriveCheck {
                 for (int i = 0; i < 2 * Integer.parseInt(line.substring(5)); i++) {
                     ClusterCheck.tick();
                 }
+            } else if (line.startsWith("expect lanes ")) {
+                expected++;
+                ClusterCheck.ack();
+                ClusterCheck.eq(line.substring(13), ClusterCheck.laneList(), "drive.txt line " + lineNumber);
             } else if (line.startsWith("expect ")) {
                 expected++;
                 ClusterCheck.eq(line.substring(7), !ClusterCheck.sentAny() ? "nothing sent" : ClusterCheck.guidance()
