@@ -1,7 +1,7 @@
 # Wireless CarPlay for MU1427
 
 A port of [chrzanowy/mhi2-wireless-carplay](https://github.com/chrzanowy/mhi2-wireless-carplay)
-(GPL-3.0-or-later, commit `dc326f7`) from firmware MU1161 to this unit's MU1427 (`MHI2_ER_VWG11_K3342_1`,
+(GPL-3.0-or-later, commit `bdb7f5c`, release v2.2.2) from firmware MU1161 to this unit's MU1427 (`MHI2_ER_VWG11_K3342_1`,
 800x480, analogue dials), together with the arrows add-on of this repository.
 
 **State on 2026-12-20: works in the car (MU1427), over all levels up to `bridge`.** The original is in daily use

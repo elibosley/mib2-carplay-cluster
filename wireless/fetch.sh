@@ -7,7 +7,7 @@ get() { # name url commit
     git -C "$D/$1" -c advice.detachedHead=false checkout -q "$3"
     [ -z "$(git -C "$D/$1" status --porcelain)" ] || { echo "$D/$1 has local changes" >&2; exit 1; }
 }
-get wireless "${WIRELESS_URL:-https://github.com/chrzanowy/mhi2-wireless-carplay}" dc326f7
+get wireless "${WIRELESS_URL:-https://github.com/chrzanowy/mhi2-wireless-carplay}" bdb7f5c
 get aid "${AID_URL:-https://github.com/chrzanowy/mhi2-aid-carplay}" 9d3c233
 for j in asm:adf46d5e34940bdf148ecdd26a9ee8eea94496a72034ff7141066b3eea5c4e9d asm-tree:62f4b3bc436045c1acb5c3ba2d8ec556ec3369093d7f5d06c747eb04b56d52b1 \
     asm-analysis:7bc6bcbc21379948a0c8c467fb0f864206e5b818f6bc0b546872f5c9f941556f; do
