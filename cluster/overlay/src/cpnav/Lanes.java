@@ -16,9 +16,8 @@ import java.util.NoSuchElementException;
  * computeFullLaneGuidanceList(): it reads the car's own lanes twice (getLaneGuidance), and sends
  * them only while the car's own navigation guides (getRouteGuidanceState() == 1), switched on
  * by the "lane guidance" setting (isSetupLaneGuidanceActive). The build sends those calls here
- * (cluster/hook/ArrivalHook.java). While a CarPlay route is shown they answer with its lanes,
- * "guiding" and "on" whenever there are lanes, so CarPlay lanes need no setting; otherwise with
- * the unit's own values. The setting itself is not changed and still rules the car's own lanes.
+ * (cluster/hook/ArrivalHook.java). While a CarPlay route is shown they answer with its lanes and
+ * "guiding"; otherwise with the unit's own values. The setting stays the car's.
  *
  * Called on the unit's threads: nothing may be thrown from here.
  */
@@ -81,7 +80,8 @@ public final class Lanes {
     }
 
     public static boolean visible(NavigationService stock) {
-        return CarPlayRoute.guiding() ? current.size() > 0 : stock.isSetupLaneGuidanceActive();
+        boolean setting = stock.isSetupLaneGuidanceActive();
+        return CarPlayRoute.guiding() ? setting && current.size() > 0 : setting;
     }
 
     /** One pass over a set, as the unit's own lane iterator: the iterator is its element too. */

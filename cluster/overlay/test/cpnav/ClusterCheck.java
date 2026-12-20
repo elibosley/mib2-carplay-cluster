@@ -354,7 +354,7 @@ public final class ClusterCheck {
         eq("on 64:0 0:0 192:2+0", laneList(), "Apple Maps' three lanes, the right one best, also good for ahead");
         check(laneReports > told, "the cluster was told the lanes changed");
         pool.put(Integer.valueOf(731), Boolean.FALSE);
-        eq("on 64:0 0:0 192:2+0", laneList(), "lane guidance off in the car's settings: CarPlay lanes still shown");
+        eq("off 64:0 0:0 192:2+0", laneList(), "lane guidance off in the car's settings: not shown");
         pool.put(Integer.valueOf(731), Boolean.TRUE);
         ack();
         told = laneReports;

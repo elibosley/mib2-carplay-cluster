@@ -11,9 +11,8 @@ turn arrows for CarPlay navigation. This add-on adds:
   when the iPhone sends the exit angle.
 - **Arrival:** remaining distance and travel time.
 - **Lanes:** the iPhone's lane guidance (Apple Maps, Google Maps) through the unit's own lane
-  guidance function, whenever the iPhone sends lanes (the car's "lane guidance" setting still rules
-  its own navigation only). Built and tested off the car; whether this cluster draws lanes is not
-  known yet.
+  guidance function, when "lane guidance" is on in the car's navigation settings. Built and tested
+  off the car; whether this cluster draws lanes is not known yet.
 - **Wireless CarPlay** (`wireless/`): a port of
   [chrzanowy/mhi2-wireless-carplay](https://github.com/chrzanowy/mhi2-wireless-carplay) from MU1161
   to MU1427, with the same arrows over Wi-Fi.
