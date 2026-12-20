@@ -3,24 +3,29 @@
 CarPlay on the instrument cluster of a VW Golf Mk7 GTI (Ireland) with a Discover Pro MIB2 High
 head unit: Harman MHI2, HW 052, part 3G0035050D, firmware MU1427 (MHI2_ER_VWG11_K3342_1).
 
-Stock, the cluster shows only "Apple CarPlay" for CarPlay audio and no turn arrows for Apple
-Maps. This add-on adds:
+Stock, the unit already shows the CarPlay track (title, artist) in the cluster over USB, but no
+turn arrows for CarPlay navigation. This add-on adds:
 
-- **Track text:** title, artist and album of the CarPlay track in the cluster's media line.
 - **Turn arrows:** the next turn, its distance (with the bar close to it) and the road name from
   the iPhone's route, in the cluster's navigation view. A roundabout shows the real direction out
   when the iPhone sends the exit angle.
 - **Arrival:** remaining distance and travel time.
+- **Wireless CarPlay** (`wireless/`): a port of
+  [chrzanowy/mhi2-wireless-carplay](https://github.com/chrzanowy/mhi2-wireless-carplay) from MU1161
+  to MU1427, with the same arrows over Wi-Fi.
 
 The car's own navigation comes first: when it starts a route, the CarPlay route gives way.
 
-**Status (2026-12-18):** installed in the car. The cluster jar loads and CarPlay still works.
-This unit turned out to show the song text without the add-on, so what the add-on is for is the
-arrows. They have not been seen yet: the unit refused the way earlier libraries hooked the iPhone
-driver. The current library (cpnav 6) needs no code patch. Off the car a whole drive passes
-(`make drive`): a pretend iPhone, the unit's own driver with the `libcpnav.so` that goes on the unit,
-and the jar in front of the unit's own cluster classes on IBM's J9. Neither has been in the car. Only
-the car can show whether a real iPhone accepts the identification, and what the cluster draws.
+Turn data comes from apps that hand their route to iOS: Apple Maps and Google Maps. Waze doesn't
+(its route guidance flag is 0 and it sends no turns), so it shows no arrows.
+
+**Status (2026-12-20):** works in the car, over the cable and wirelessly: arrows, distance to the
+turn, remaining distance and time, right-hand drive. Off the car a whole drive passes
+(`make drive`): a pretend iPhone, the unit's own driver with the `libcpnav.so` that goes on the
+unit, and the jar in front of the unit's own cluster classes on IBM's J9.
+
+The fork this builds on also sends the CarPlay track text to the cluster. On this unit the
+factory already does that, so it adds nothing here.
 
 ## How it works
 
@@ -142,15 +147,17 @@ tools/unit-ssh.sh push     # library and cluster jar, both checked before either
 tools/unit-ssh.sh logs     # after a drive: every log, into build/logs/<time>/
 ```
 
-## Open questions for the first car test
+## Still open
 
-- The fork's navigation classes were car-tested on P4521 firmware, not K3342. The K3342 classes
-  match them member for member, but the arrows have not been seen on this cluster yet.
-- Whether the iPhone sends the driving side (0x5202 field 8). Without it, roundabouts are drawn
-  anticlockwise until one maneuver carries it.
-- Where this cluster shows the remaining distance and travel time. On a Passat with analogue dials
-  they do not show together with the arrow
-  ([report](https://github.com/tomasz-twardzicki/MHI2-Carplay-Maps/issues/23)).
+Seen in the car on 2026-12-20: arrows, distance to the turn and remaining distance, over the cable
+and wirelessly. Not checked yet:
+
+- Whether the road name (sent to the cluster's "turn to" line, checked off the car in
+  `ClusterCheck`) shows under the arrow on this cluster.
+- Whether roundabouts are drawn clockwise: that depends on the iPhone sending the driving side
+  (0x5202 field 8); until one maneuver carries it they are drawn anticlockwise.
+- Whether this cluster draws lane guidance (BAP LaneGuidance, fed from navigation list 742). If the
+  car's own navigation shows lanes between the dials, CarPlay lanes (0x5204) could go there too.
 - Whether QNX 6.5 runs the library's `.fini_array` at mm-ipod exit (the "route over" message). If
   it doesn't, the route still ends 5 s after the last message once `/proc/<pid>` has gone.
 
