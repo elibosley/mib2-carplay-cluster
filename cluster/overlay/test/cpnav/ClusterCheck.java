@@ -1,0 +1,352 @@
+package cpnav;
+
+import de.vw.mib.asl.api.navbap.ASLNavBAPAPI;
+import de.vw.mib.asl.api.navbap.ASLNavBAPFactory;
+import de.vw.mib.asl.internal.androidauto.target.ManeuverDescriptorSender;
+import de.vw.mib.asl.internal.androidauto.target.NavTurn;
+import de.vw.mib.asl.internal.androidauto.target.NavigationHandler;
+import de.vw.mib.asl.internal.list.ASLListFactory;
+import de.vw.mib.asl.internal.navbap.api.impl.ASLNavBAPAPIImpl;
+import de.vw.mib.asl.internal.registry.ASLDeviceRegistry;
+import de.vw.mib.asl.internal.registry.impl.ASLDeviceRegistryImpl;
+import de.vw.mib.bap.mqbab2.common.api.APIFactory;
+import de.vw.mib.bap.mqbab2.common.api.APIFactoryInterface;
+import de.vw.mib.bap.mqbab2.common.api.navigation.NavigationASLDataAdapter;
+import de.vw.mib.bap.mqbab2.common.api.stages.BAPStageContext;
+import de.vw.mib.bap.mqbab2.common.api.stages.Function;
+import de.vw.mib.bap.mqbab2.generated.navsd.serializer.DistanceToDestination_Status;
+import de.vw.mib.bap.mqbab2.generated.navsd.serializer.DistanceToNextManeuver_Status;
+import de.vw.mib.bap.mqbab2.generated.navsd.serializer.TimeToDestination_Status;
+import de.vw.mib.datapool.ASLDatapool;
+import de.vw.mib.format.internal.FixFormatImpl;
+import de.vw.mib.log4mib.ClassifiedLogger;
+import generated.de.vw.mib.asl.internal.StartUpUtil;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.lang.reflect.Proxy;
+import java.util.HashMap;
+import java.util.Map;
+import org.dsi.ifc.navigation.BapManeuverDescriptor;
+
+/**
+ * The cluster jar in front of the unit's own lsd.jar, as in the car: the route object libcpnav
+ * writes goes in, and what comes out is read from the unit's cluster functions, at the point
+ * where they send a status to the cluster. The unit's distance formatter, lists and navigation
+ * data adapter are the real ones; its logger and settings are stand-ins.
+ */
+public final class ClusterCheck {
+    private static int checks;
+    private static int failures;
+
+    /** The unit's settings and route state by datapool id. */
+    private static final Map pool = new HashMap();
+    private static int distanceUnit;
+    private static final Map sent = new HashMap();
+
+    private static Object route;
+    private static Method tick;
+    private static int seq = 1;
+
+    static void check(boolean ok, String what) {
+        checks++;
+        if (!ok) {
+            failures++;
+            System.out.println("FAIL: " + what);
+        }
+    }
+
+    static void eq(String want, String got, String what) {
+        check(want.equals(got), what + ": want <" + want + "> got <" + got + ">");
+    }
+
+    // ---------------------------------------------------------------- stand-ins
+
+    /**
+     * An object for any of the unit's interfaces. A method in answers gives that answer; the
+     * others give 0, false, null, or another such object.
+     */
+    static Object fake(Class type, final Map answers) {
+        return Proxy.newProxyInstance(ClusterCheck.class.getClassLoader(), new Class[] { type }, new InvocationHandler() {
+            public Object invoke(Object self, Method m, Object[] args) throws Throwable {
+                Object a = answers == null ? null : answers.get(m.getName());
+                if (a instanceof InvocationHandler) {
+                    return ((InvocationHandler) a).invoke(self, m, args);
+                }
+                if (a != null) {
+                    return a;
+                }
+                if (m.getName().equals("hashCode")) {
+                    return Integer.valueOf(System.identityHashCode(self));
+                }
+                if (m.getName().equals("equals")) {
+                    return Boolean.valueOf(self == args[0]);
+                }
+                Class r = m.getReturnType();
+                return r == boolean.class ? Boolean.FALSE : r == int.class ? (Object) Integer.valueOf(0)
+                        : r == long.class ? (Object) Long.valueOf(0) : r.isInterface() ? fake(r, null) : null;
+            }
+        });
+    }
+
+    static void setStatic(Class c, String field, Object value) throws Exception {
+        Field f = c.getDeclaredField(field);
+        f.setAccessible(true);
+        f.set(null, value);
+    }
+
+    /** Fills the empty interface fields of one of the unit's service tables. */
+    static void fillServices(String table) throws Exception {
+        Field[] f = Class.forName(table).getDeclaredFields();
+        for (int i = 0; i < f.length; i++) {
+            if (Modifier.isStatic(f[i].getModifiers()) && f[i].getType().isInterface()) {
+                f[i].setAccessible(true);
+                if (f[i].get(null) == null) {
+                    f[i].set(null, fake(f[i].getType(), null));
+                }
+            }
+        }
+    }
+
+    static void setUp() throws Exception {
+        fillServices("de.vw.mib.format.internal.ServiceManager");
+        fillServices("de.vw.mib.asl.framework.internal.framework.ServiceManager");
+        fillServices("de.vw.mib.asl.api.navigation.ASLNavigationFactory");
+        // the unit's own registry with all its lists, the way its start-up fills it
+        Constructor lists = Class.forName("de.vw.mib.asl.internal.list.impl.ASLListFactoryImpl").getDeclaredConstructors()[0];
+        lists.setAccessible(true);
+        ASLDeviceRegistry registry = new ASLDeviceRegistryImpl((ASLListFactory) lists.newInstance(
+                new Object[] { fake(lists.getParameterTypes()[0], null) }));
+        setStatic(StartUpUtil.class, "cloader", ClassLoader.getSystemClassLoader());
+        setStatic(StartUpUtil.class, "clogger", fake(ClassifiedLogger.class, null));
+        setStatic(StartUpUtil.class, "deviceRegistry", registry);
+        Method m = StartUpUtil.class.getDeclaredMethod("registerDevices", new Class[] { ASLDeviceRegistry.class });
+        m.setAccessible(true);
+        m.invoke(null, new Object[] { registry });
+
+        InvocationHandler fromPool = new InvocationHandler() {
+            public Object invoke(Object self, Method m, Object[] args) {
+                Object v = pool.get(args[0]);
+                return v == null ? args[1] : v;
+            }
+        };
+        Map p = new HashMap();
+        p.put("getInteger", fromPool);
+        p.put("getBoolean", fromPool);
+        ASLDatapool datapool = (ASLDatapool) fake(ASLDatapool.class, p);
+
+        Map sys = new HashMap();
+        sys.put("getCurrentDistanceUnit", new InvocationHandler() {
+            public Object invoke(Object self, Method m, Object[] args) {
+                return Integer.valueOf(distanceUnit);
+            }
+        });
+        Map api = new HashMap();
+        Method[] getters = APIFactoryInterface.class.getMethods();
+        for (int i = 0; i < getters.length; i++) {
+            Class r = getters[i].getReturnType();
+            if (r.isInterface()) {
+                api.put(getters[i].getName(), fake(r, getters[i].getName().equals("getSystemService") ? sys : null));
+            }
+        }
+        api.put("getFixFormatter", new FixFormatImpl());
+        APIFactoryInterface factory = (APIFactoryInterface) fake(APIFactoryInterface.class, api);
+        setStatic(APIFactory.class, "INSTANCE", factory);
+        api.put("getNavigationService", new NavigationASLDataAdapter(factory, datapool));
+
+        setStatic(ASLNavBAPFactory.class, "apiInstance", new ASLNavBAPAPIImpl());
+
+        start("RGStatus");
+        start("ManeuverDescriptor");
+        start("DistanceToNextManeuver");
+        start("DistanceToDestination");
+        start("TimeToDestination");
+
+        Constructor c = CarPlayRoute.class.getDeclaredConstructors()[0];
+        c.setAccessible(true);
+        route = c.newInstance(new Object[] { null, new NavigationHandler(), Boolean.TRUE });
+        tick = CarPlayRoute.class.getDeclaredMethod("onTick", new Class[0]);
+        tick.setAccessible(true);
+    }
+
+    /** One of the unit's cluster functions; every status it sends goes into sent under its name. */
+    static void start(final String name) throws Exception {
+        Function f = (Function) Class.forName("de.vw.mib.bap.mqbab2.navsd.functions." + name).newInstance();
+        final Map listener = new HashMap();
+        listener.put("statusProperty", new InvocationHandler() {
+            public Object invoke(Object self, Method m, Object[] args) {
+                sent.put(name, args[0]);
+                return Boolean.TRUE;
+            }
+        });
+        Map context = new HashMap();
+        context.put("dequeueBAPEntity", new InvocationHandler() {
+            public Object invoke(Object self, Method m, Object[] args) throws Exception {
+                return ((Class) args[1]).newInstance();
+            }
+        });
+        context.put("getPropertyListener", new InvocationHandler() {
+            public Object invoke(Object self, Method m, Object[] args) {
+                return fake(m.getReturnType(), listener);
+            }
+        });
+        f.setDelegate((BAPStageContext) fake(BAPStageContext.class, context));
+        f.init(null);
+    }
+
+    // ---------------------------------------------------------------- one reading, and the cluster after it
+
+    /** What libcpnav publishes; pid 1 is always there. */
+    static void reading(String fields) throws Exception {
+        object(("@rg\nseq:n:" + ++seq + "\npid:n:1\n" + fields).getBytes("UTF-8"));
+        tick();
+    }
+
+    static void object(byte[] content) throws Exception {
+        new File("/ramdisk/pps/cpnav").mkdirs();
+        FileOutputStream out = new FileOutputStream("/ramdisk/pps/cpnav/rg");
+        out.write(content);
+        out.close();
+    }
+
+    /** Half a second in the car. */
+    static void tick() throws Exception {
+        tick.invoke(route, new Object[0]);
+    }
+
+    static void finish(String name) {
+        System.out.println(name + ": " + checks + " checks, " + failures + " failed");
+        System.exit(failures == 0 ? 0 : 1);
+    }
+
+    /** The cluster functions sent something since the start. */
+    static boolean sentAny() {
+        return !sent.isEmpty();
+    }
+
+    static String arrow() throws Exception {
+        Object s = sent.get("ManeuverDescriptor");
+        Object m = s.getClass().getField("maneuver_1").get(s);
+        return m.getClass().getField("mainElement").getInt(m) + "/" + m.getClass().getField("direction").getInt(m);
+    }
+
+    static String next() {
+        DistanceToNextManeuver_Status s = (DistanceToNextManeuver_Status) sent.get("DistanceToNextManeuver");
+        return !s.validityInformation.distanceToNextManeuverValid ? "none"
+                : s.distanceToNextManeuver.distance + " unit " + s.distanceToNextManeuver.unit
+                        + (s.bargraphInfo.bargraphOnOff == 0 ? "" : " bar " + s.bargraphInfo.bargraph);
+    }
+
+    static String left() {
+        DistanceToDestination_Status d = (DistanceToDestination_Status) sent.get("DistanceToDestination");
+        TimeToDestination_Status t = (TimeToDestination_Status) sent.get("TimeToDestination");
+        return (d.validityInformation.distanceToDestinationValid
+                ? d.distanceToDestination.distance + " unit " + d.distanceToDestination.unit : "none") + ", "
+                + (t.validityInformation.timeInfo_HourIsValid && t.validityInformation.timeInfo_MinuteIsValid
+                ? t.timeInfo.hour + ":" + (t.timeInfo.minute < 10 ? "0" : "") + t.timeInfo.minute
+                        + " type " + t.timeInfo.timeInfoType : "none");
+    }
+
+    static String guidance() throws Exception {
+        Object s = sent.get("RGStatus");
+        return String.valueOf(s.getClass().getField("rg_Status").getInt(s));
+    }
+
+    static void drive() throws Exception {
+        String on = "state:n:1\nactive:n:1\n";
+        String off = "state:n:0\nactive:n:0\nman_index:n:-1\nman_type:n:-1\nside:n:-1\nangle:n:1000\ndist_next:n:-1\n";
+        reading(off);
+        reading(on + "man_index:n:1\nman_type:n:2\nside:n:1\nangle:n:90\ndist_next:n:30000\ndist_dest:n:47000\ntime_dest:n:2520\nnext_road::N11\n");
+        eq("1", guidance(), "route guidance on");
+        eq("13/192", arrow(), "right turn, already 30 km before it");
+        eq("300 unit 1", next(), "30.0 km to the turn: the unit's own limit is 20");
+        eq("470 unit 1, 0:42 type 0", left(), "47.0 km and 42 min to go");
+        reading(on + "man_index:n:2\nman_type:n:29\nside:n:1\nangle:n:0\ndist_next:n:150\ndist_dest:n:9400\ntime_dest:n:601\n");
+        eq("22/0", arrow(), "roundabout, straight on");
+        eq("2000 unit 0 bar 75", next(), "150 m to the turn, rounded the way the unit does, with the bar");
+        eq("94 unit 1, 0:11 type 0", left(), "9.4 km; 601 s are 11 minutes");
+        distanceUnit = 1;
+        reading(on + "man_index:n:2\nman_type:n:29\nside:n:1\nangle:n:0\ndist_next:n:30000\ndist_dest:n:47000\ntime_dest:n:601\n");
+        eq("190 unit 4", next(), "30 km are 19 miles: the unit's own limit is 12.5");
+        eq("290 unit 4, 0:11 type 0", left(), "47 km are 29 miles");
+        distanceUnit = 0;
+        reading(on + "man_index:n:3\nman_type:n:30\nside:n:1\nangle:n:90\ndist_next:n:-1\ndist_dest:n:9300\ntime_dest:n:-1\n");
+        eq("22/192", arrow(), "roundabout to the right, distance not sent yet");
+        eq("none", next(), "no distance to it yet");
+        eq("93 unit 1, none", left(), "no time sent");
+        reading(on + "man_index:n:4\nman_type:n:5\nside:n:1\nangle:n:1000\ndist_next:n:2500\ndist_dest:n:9300\ntime_dest:n:500\n");
+        eq("11/0", arrow(), "follow the road");
+        reading(off);
+        eq("0", guidance(), "route over");
+        eq("none, none", left(), "nothing left of the route");
+        eq("none", next(), "no distance after the route");
+    }
+
+    /** The car's own navigation starts while a CarPlay route is shown. */
+    static void carTakesOver() throws Exception {
+        ASLNavBAPAPI car = ASLNavBAPFactory.getNavBAPApi();
+        String carplay = "state:n:1\nactive:n:1\nman_index:n:1\nman_type:n:2\nside:n:1\nangle:n:90\ndist_next:n:500\n"
+                + "dist_dest:n:47000\ntime_dest:n:2520\n";
+        reading(carplay);
+        eq("13/192", arrow(), "CarPlay's right turn");
+        // what the car's navigation sends at the start of its route: a left turn in 4 km
+        pool.put(Integer.valueOf(732), Integer.valueOf(1));
+        new ManeuverDescriptorSender().send(new BapManeuverDescriptor(13, 64, 0, new byte[0]));
+        car.updateBapDistanceToNextManeuver(4000, 1, false, 0);
+        car.updateBapDistanceToDestination(12000, 255, false);
+        reading(carplay);
+        check(!CarPlayRoute.guiding(), "the car's route comes first");
+        eq("1", guidance(), "still guiding: the car's route");
+        eq("13/64", arrow(), "the car's arrow is kept");
+        eq("40 unit 1", next(), "the car's distance is kept");
+        check(left().startsWith("120 unit 1, "), "the car's remaining distance, as the unit has it: " + left());
+        reading(carplay);
+        eq("13/64", arrow(), "nothing of CarPlay's while the car guides");
+        pool.put(Integer.valueOf(732), Integer.valueOf(0));
+        reading(carplay);
+        eq("13/192", arrow(), "the car's route is over: CarPlay's again");
+        eq("470 unit 1, 0:42 type 0", left(), "with its arrival");
+    }
+
+    /** Every exit angle, both driving sides: the arrow points within half a step of it. */
+    static void roundabouts() {
+        for (int side = 0; side < 2; side++) {
+            for (int a = -180; a <= 180; a++) {
+                TurnMap.Turn t = TurnMap.map(30, side == 1, a);
+                BapManeuverDescriptor d = new NavTurn(t.side, t.event, t.angle, t.number).toManeuverDescriptor();
+                // the cluster counts 256 steps anticlockwise from straight on, in sixteens
+                double off = Math.abs(d.getDirection() - ((-a * 256.0 / 360 + 256) % 256));
+                off = Math.min(off, 256 - off);
+                check(off <= 8.4 && d.getDirection() % 16 == 0 && d.getMainElement() == (side == 1 ? 22 : 21),
+                        "roundabout, " + (side == 1 ? "left" : "right") + "-hand traffic, " + a + " degrees: "
+                                + d.getMainElement() + "/" + d.getDirection());
+            }
+        }
+    }
+
+    /** No maneuver type the iPhone has ends in an empty arrow by accident. */
+    static void everyType() {
+        for (int type = 0; type <= 53; type++) {
+            for (int angle = 1000; angle >= 90; angle -= 910) {
+                TurnMap.Turn t = TurnMap.map(type, true, angle);
+                int main = new NavTurn(t.side, t.event, t.angle, t.number).toManeuverDescriptor().getMainElement();
+                boolean follow = t.event == TurnMap.FOLLOW_ROAD; // NavigationHandler draws that one
+                check(follow || (main == 0) == (type == 16 && angle == 1000), "type " + type + ", angle " + angle + ": " + main);
+            }
+        }
+    }
+
+    public static void main(String[] args) throws Exception {
+        setUp();
+        drive();
+        carTakesOver();
+        roundabouts();
+        everyType();
+        finish("cluster");
+    }
+}

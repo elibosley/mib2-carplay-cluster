@@ -12,8 +12,10 @@
 #   tools/unit-ssh.sh wifi [command]          SSH to 10.173.189.1: the car's own hotspot, the only
 #                                             Wi-Fi link M.I.B.'s Install SSHD opens
 #   tools/unit-ssh.sh <address> [command]     SSH to any other address
-#   tools/unit-ssh.sh push-lib [address]      put libcpnav/build/libcpnav.so on the unit (checked
-#                                             with the RCC's sha1sum); loads at the next connection
+#   tools/unit-ssh.sh push [address]          put the library and the full cluster jar on the unit
+#                                             (make package builds them), each checked with the
+#                                             RCC's sha1sum before either is replaced. Restart the
+#                                             unit afterwards. Only for a unit that has the add-on
 #   tools/unit-ssh.sh logs [address]          copy the cpnav logs, and the system logs and process
 #                                             start times of both processors (the start-up
 #                                             timeline), over SSH (default address: the hotspot)
@@ -46,39 +48,50 @@ case "${1:-}" in
         command -v telnet > /dev/null || { echo "unit-ssh: no telnet; run: brew install telnet" >&2; exit 1; }
         exec telnet 172.16.250.248 ;;
     wifi) HOST=10.173.189.1 ;;
-    logs|push-lib) HOST=${2:-10.173.189.1} ;;
-    ''|-h|--help) sed -n '2,25p' "$0"; exit 0 ;;
+    logs|push) HOST=${2:-10.173.189.1} ;;
+    ''|-h|--help) sed -n '2,29p' "$0"; exit 0 ;;
     *) HOST=$1 ;;
 esac
 [ -f "$KEY" ] || { echo "unit-ssh: no $KEY; run: tools/unit-ssh.sh setup /Volumes/<card>" >&2; exit 1; }
-unit() {
-    # -n: the list below is on stdin, and ssh would pass it to the unit;
-    # LogLevel=ERROR: no login banner at the top of every file
-    ssh -n -o LogLevel=ERROR -i "$KEY" -o IdentitiesOnly=yes \
+# LogLevel=ERROR: no login banner at the top of every file
+to_unit() {
+    ssh -o LogLevel=ERROR -i "$KEY" -o IdentitiesOnly=yes \
         -o HostKeyAlgorithms=+ssh-rsa -o PubkeyAcceptedAlgorithms=+ssh-rsa -o WarnWeakCrypto=no \
         -o UserKnownHostsFile="$HOME/.ssh/known_hosts_mib2" -o ConnectTimeout=10 \
         root@"$HOST" "$@"
 }
-if [ "$1" = push-lib ]; then
-    LIB=$(cd "$(dirname "$0")/.." && pwd)/libcpnav/build/libcpnav.so
+# the list of logs below is on stdin, and ssh would pass it to the unit
+unit() { to_unit "$@" < /dev/null; }
+if [ "$1" = push ]; then
+    R=$(cd "$(dirname "$0")/.." && pwd)
     D=/mnt/app/cpnav
-    [ -f "$LIB" ] || { echo "unit-ssh: no $LIB; run: make lib" >&2; exit 1; }
-    want=$(shasum "$LIB" | cut -d' ' -f1)
-    echo "unit-ssh: copying libcpnav.so ($want)"
-    # no -n here: the library goes over stdin
-    ssh -o LogLevel=ERROR -i "$KEY" -o IdentitiesOnly=yes \
-        -o HostKeyAlgorithms=+ssh-rsa -o PubkeyAcceptedAlgorithms=+ssh-rsa -o WarnWeakCrypto=no \
-        -o UserKnownHostsFile="$HOME/.ssh/known_hosts_mib2" -o ConnectTimeout=10 \
-        root@"$HOST" "mount -uw /mnt/app && cat > $D/libcpnav.so.new" < "$LIB"
-    got=$(unit "on -f rcc /usr/bin/sha1sum /net/mmx$D/libcpnav.so.new" | cut -d' ' -f1)
-    if [ "$got" != "$want" ]; then
-        echo "unit-ssh: the copy on the unit does not match ($got); removed, nothing changed" >&2
-        unit "rm -f $D/libcpnav.so.new; mount -ur /mnt/app"
+    LIB=$R/libcpnav/build/libcpnav.so
+    JAR=$R/build/cluster/cpnav-cluster-full.jar
+    for f in "$LIB" "$JAR"; do
+        [ -f "$f" ] || { echo "unit-ssh: no $f; run: make package" >&2; exit 1; }
+    done
+    unit "[ -f $D/libcpnav.so ] && [ -f $D/cpnav-cluster.jar ]" || {
+        echo "unit-ssh: the add-on is not on the unit (or no connection); install it from the card first" >&2; exit 1; }
+    drop() {
+        echo "unit-ssh: $1; nothing changed" >&2
+        unit "rm -f $D/libcpnav.so.new $D/cpnav-cluster.jar.new; mount -ur /mnt/app"
         exit 1
-    fi
-    # the running mm-ipod keeps the old file; a new marker would block the new build
-    unit "chmod 755 $D/libcpnav.so.new && mv -f $D/libcpnav.so.new $D/libcpnav.so && mount -ur /mnt/app && rm -f /dev/shmem/cpnav.hook-unproven && ls -l $D/libcpnav.so"
-    echo "unit-ssh: installed and checked. It loads at the next iPhone connection: unplug the iPhone and plug it back in."
+    }
+    unit "mount -uw /mnt/app"
+    copy() {
+        want=$(shasum "$1" | cut -d' ' -f1)
+        echo "unit-ssh: copying $2 ($want)"
+        to_unit "cat > $D/$2.new" < "$1" || drop "copying $2 failed"
+        got=$(unit "on -f rcc /usr/bin/sha1sum /net/mmx$D/$2.new" | cut -d' ' -f1)
+        [ "$got" = "$want" ] || drop "the copy of $2 does not match ($got)"
+    }
+    copy "$LIB" libcpnav.so
+    copy "$JAR" cpnav-cluster.jar
+    # both are good; the running programs keep the old files. The library's mark of failed
+    # connections and the jar's count of failed starts belong to the old build
+    unit "chmod 755 $D/libcpnav.so.new && mv -f $D/libcpnav.so.new $D/libcpnav.so && mv -f $D/cpnav-cluster.jar.new $D/cpnav-cluster.jar; r=\$?; mount -ur /mnt/app; rm -f /dev/shmem/cpnav.hook-unproven; echo 0 > /mnt/ota/cpnav/hmi_starts; ls -l $D; exit \$r" ||
+        { echo "unit-ssh: replacing the files failed; see the list above" >&2; exit 1; }
+    echo "unit-ssh: both installed and checked. Restart the unit: hold the power button about 10 seconds."
     exit 0
 fi
 if [ "$1" = logs ]; then

@@ -4,6 +4,7 @@
  * packet_addparam_blob / packet_addparam_nodata in ipod-drvr-iap2.so). Build as 32-bit ARM so the
  * packet struct offsets match; run under qemu-arm.
  */
+#define START_QUICK_US 400000u
 #include "cpnav.c"
 
 static int fails;
@@ -97,12 +98,14 @@ static void check_ident(int expect_added)
     u32 n, total = 0, off = 0;
     static const u8 want6[] = {0xaa, 0x01, 0xaa, 0x03, 0xae, 0x00, 0xae, 0x02, 0x41, 0x57, 0x52, 0x00, 0x52, 0x03};
     static const u8 want7[] = {0xaa, 0x00, 0xaa, 0x02, 0xaa, 0x04, 0xaa, 0x05, 0xae, 0x01, 0x41, 0x58, 0x52, 0x01, 0x52, 0x02, 0x52, 0x04};
-    /* spec: complete parameter 30 is 58 bytes */
-    static const u8 want30[] = {0x00, 0x3a, 0x00, 0x1e,
-        0x00, 0x06, 0x00, 0x00, 0x00, 0x2a,
-        0x00, 0x12, 0x00, 0x01, 0x52, 0x6f, 0x75, 0x74, 0x65, 0x47, 0x75, 0x69, 0x64, 0x61, 0x6e, 0x63, 0x65, 0x00,
-        0x00, 0x06, 0x00, 0x02, 0x00, 0x40, 0x00, 0x06, 0x00, 0x04, 0x00, 0x40, 0x00, 0x06, 0x00, 0x06, 0x00, 0x08,
-        0x00, 0x06, 0x00, 0x07, 0x00, 0x40, 0x00, 0x06, 0x00, 0x08, 0x00, 0x08};
+    /* complete parameter 30: 86 bytes */
+    static const u8 want30[] = {0x00, 0x56, 0x00, 0x1e,
+        0x00, 0x06, 0x00, 0x00, 0x00, 0x10,
+        0x00, 0x22, 0x00, 0x01, 0x52, 0x6f, 0x75, 0x74, 0x65, 0x47, 0x75, 0x69, 0x64, 0x61, 0x6e, 0x63, 0x65,
+        0x44, 0x69, 0x73, 0x70, 0x6c, 0x61, 0x79, 0x43, 0x6f, 0x6d, 0x70, 0x6f, 0x6e, 0x65, 0x6e, 0x74, 0x00,
+        0x00, 0x06, 0x00, 0x02, 0x01, 0x00, 0x00, 0x06, 0x00, 0x03, 0x01, 0x00, 0x00, 0x06, 0x00, 0x04, 0x01, 0x00,
+        0x00, 0x06, 0x00, 0x05, 0x01, 0x00, 0x00, 0x06, 0x00, 0x06, 0x00, 0x06,
+        0x00, 0x06, 0x00, 0x07, 0x01, 0x00, 0x00, 0x06, 0x00, 0x08, 0x00, 0x06};
     /* params walk cleanly to the end and plen/total agree */
     while (off + 4 <= g_pkt.plen) { u32 pl = be16(p + off); if (pl < 4) break; off += pl; }
     EXPECT(off == g_pkt.plen, "param walk ends at %u, plen %u", off, g_pkt.plen);
@@ -115,12 +118,12 @@ static void check_ident(int expect_added)
     if (expect_added) EXPECT(v && n == sizeof(want7) && !memcmp(v, want7, n), "param 7 wrong (n=%u)", n);
     else EXPECT(v && n == sizeof(stock7) && !memcmp(v, stock7, n), "param 7 should be stock (n=%u)", n);
     v = findp(p, g_pkt.plen, 30, &n);
-    if (expect_added) EXPECT(v && n == 54 && !memcmp(v - 4, want30, 58), "param 30 wrong (n=%u)", n);
+    if (expect_added) EXPECT(v && n == sizeof(want30) - 4 && !memcmp(v - 4, want30, sizeof(want30)), "param 30 wrong (n=%u)", n);
     else EXPECT(!v, "param 30 present in stock identification");
     EXPECT(g_ident_added == expect_added, "g_ident_added=%d", g_ident_added);
 }
 
-static char g_pps[512];
+static char g_pps[700];
 static const char *read_pps(void)
 {
     FILE *f = fopen("/ramdisk/pps/cpnav/rg", "r");
@@ -311,7 +314,7 @@ static void link_tests(void)
 int main(void)
 {
     (void)module_loaded; /* realdrv.c tests it, with the real modules */
-    char pps[512];
+    char pps[700];
     FILE *f;
     size_t r;
 
@@ -323,8 +326,8 @@ int main(void)
     last_adds = 0; build_ident(); check_ident(1);
     last_adds = 1; build_ident(); check_ident(1);
 
-    /* 2. start request goes out once per link, after both accept and auth, with DiPlay's exact
-     * body, and never from the reading thread */
+    /* 2. the start request goes out after both accept and auth, never from the reading thread, and
+     * again until the iPhone answers */
     put_syn(); pump();
     EXPECT(g_rx.ctl == SESS_CTL, "control session %u", g_rx.ctl);
     say(0x1d02, 0, 0);
@@ -332,13 +335,22 @@ int main(void)
     say(0xaa05, 0, 0);
     EXPECT(g_sent_start && !sent_id, "start must not go out from the reading thread");
     {
-        static const u8 want[] = {0x00, 0x06, 0x00, 0x00, 0x00, 0x2a, 0x00, 0x04, 0x00, 0x01, 0x00, 0x04, 0x00, 0x02};
+        static const u8 want[] = {0x00, 0x06, 0x00, 0x00, 0x00, 0x10, 0x00, 0x04, 0x00, 0x01,
+                                  0x00, 0x04, 0x00, 0x02, 0x00, 0x04, 0x00, 0x03};
         EXPECT(wait_sent() == 0x5200, "start not sent (id %x)", sent_id);
         EXPECT(sent_len == sizeof(want) && !memcmp(sent_params, want, sizeof(want)), "start body wrong (len %u)", sent_len);
     }
     say(0xaa05, 0, 0);
+    EXPECT(sends == 1, "a second authentication message sent another start");
+    usleep(START_QUICK_US + START_QUICK_US / 2);
+    EXPECT(sends == 2, "no answer: %d starts, expected 2", sends);
+    say(0x5201, (const u8 *)"\0\5\0\1\0", 5); /* no route: an answer too */
+    usleep(2 * START_QUICK_US);
+    EXPECT(sends == 2, "answered: %d starts, expected still 2", sends);
+    sends = 1;
     /* a new link asks again; one that drops inside the delay sends nothing */
     put_syn(); pump();
+    EXPECT(!g_answered, "the old link's answer counts for the new one");
     say(0x1d02, 0, 0); say(0xaa05, 0, 0);
     put_syn(); pump();
     say(0x1d02, 0, 0);
@@ -347,6 +359,7 @@ int main(void)
     sent_id = 0;
     say(0xaa05, 0, 0);
     EXPECT(wait_sent() == 0x5200 && sends == 2, "no start on the new link");
+    g_answered = 1; /* the tests below are not timed */
 
     /* 3. route guidance frames from the spec */
     feed("40 40 00 21 52 02  00 06 00 01 00 07  00 05 00 03 02  00 10 00 04 4d 61 69 6e 20 53 74 72 65 65 74 00");
@@ -364,23 +377,46 @@ int main(void)
             snprintf(want, sizeof(want), "pid:n:%d\n", (int)getpid());
             EXPECT(strstr(pps, want) != 0, "pid line missing:\n%s", pps);
         }
-        EXPECT(strstr(pps, "side:n:-1\n") != 0, "driving side not sent should publish -1:\n%s", pps);
+        EXPECT(strstr(pps, "side:n:-1\n") && strstr(pps, "angle:n:1000\n") && strstr(pps, "dist_dest:n:-1\n") &&
+               strstr(pps, "time_dest:n:-1\n"), "what the iPhone did not send is not marked so:\n%s", pps);
         printf("--- PPS object after the two frames:\n%s", pps);
     }
     feed("40 40 00 1b 52 01  00 05 00 01 01  00 10 00 13 47 6f 6f 67 6c 65 20 4d 61 70 73 00");
     EXPECT(!strcmp(g_rg.source, "Google Maps"), "source '%s'", g_rg.source);
 
-    /* 3b. a left-hand-traffic roundabout maneuver becomes current */
-    feed("40 40 00 16 52 02  00 06 00 01 00 08  00 05 00 03 21  00 05 00 08 01");
+    /* 3b. a left-hand-traffic roundabout becomes current, 90 degrees left; its distance is not
+     * the last turn's 350 m */
+    feed("40 40 00 1c 52 02  00 06 00 01 00 08  00 05 00 03 21  00 05 00 08 01  00 06 00 0b ff a6");
     feed("40 40 00 0c 52 01  00 06 00 0d 00 08");
     read_pps();
     EXPECT(strstr(g_pps, "man_index:n:8\n") && strstr(g_pps, "man_type:n:33\n") && strstr(g_pps, "side:n:1\n") &&
-           strstr(g_pps, "dist_next:n:350\n"), "roundabout:\n%s", g_pps);
+           strstr(g_pps, "angle:n:-90\n") && strstr(g_pps, "dist_next:n:-1\n"), "roundabout:\n%s", g_pps);
+    feed("40 40 00 22 52 01  00 08 00 0a 00 00 03 84  00 08 00 07 00 00 b7 98  00 0c 00 06 00 00 00 00 00 00 09 d8");
+    read_pps();
+    EXPECT(strstr(g_pps, "dist_next:n:900\n") && strstr(g_pps, "dist_dest:n:47000\n") && strstr(g_pps, "time_dest:n:2520\n"),
+           "distance and arrival:\n%s", g_pps);
+    /* an empty list for a moment, then the same turn: its distance stays */
+    feed("40 40 00 0a 52 01  00 04 00 0d");
+    feed("40 40 00 0c 52 01  00 06 00 0d 00 08");
+    read_pps();
+    EXPECT(strstr(g_pps, "man_index:n:8\n") && strstr(g_pps, "dist_next:n:900\n"), "same turn again:\n%s", g_pps);
+    /* a new turn that comes with its distance */
+    feed("40 40 00 14 52 01  00 06 00 0d 00 07  00 08 00 0a 00 00 00 c8");
+    read_pps();
+    EXPECT(strstr(g_pps, "man_index:n:7\n") && strstr(g_pps, "dist_next:n:200\n"), "next turn:\n%s", g_pps);
+    /* the iPhone's marks for "no angle" (1000, -1000) */
+    feed("40 40 00 17 52 02  00 06 00 01 00 09  00 05 00 03 21  00 06 00 0b 03 e8");
+    EXPECT(find_man(9) && find_man(9)->angle == NO_ANGLE, "angle 1000");
+    feed("40 40 00 17 52 02  00 06 00 01 00 09  00 05 00 03 21  00 06 00 0b fc 18");
+    EXPECT(find_man(9) && find_man(9)->angle == NO_ANGLE, "angle -1000");
+    feed("40 40 00 17 52 02  00 06 00 01 00 09  00 05 00 03 21  00 06 00 0b 00 00");
+    EXPECT(find_man(9) && find_man(9)->angle == 0, "straight on is an angle");
     /* 3c. arrived: the route's turn and distance are cleared */
     feed("40 40 00 0b 52 01  00 05 00 01 02");
     read_pps();
     EXPECT(strstr(g_pps, "state:n:2\n") && strstr(g_pps, "active:n:0\n") && strstr(g_pps, "man_index:n:-1\n") &&
-           strstr(g_pps, "man_type:n:-1\n") && strstr(g_pps, "dist_next:n:-1\n"), "after arrival:\n%s", g_pps);
+           strstr(g_pps, "man_type:n:-1\n") && strstr(g_pps, "dist_next:n:-1\n") && strstr(g_pps, "angle:n:1000\n") &&
+           strstr(g_pps, "dist_dest:n:-1\n") && strstr(g_pps, "time_dest:n:-1\n"), "after arrival:\n%s", g_pps);
     /* 3d. a new route: no distance until the iPhone sends one */
     feed("40 40 00 0b 52 01  00 05 00 01 01");
     read_pps();

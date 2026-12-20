@@ -21,6 +21,38 @@ perl -0777 -pi -e '
   s{(    public void handleNextTurnEvent\(String road, int turnSide, int event, int turnAngle, int turnNumber\) \{\n)(        this\.road = road == null.*?\n        \}\n)(\n        // A new route after the dial was handed back)}{    /** cpnav: a CarPlay turn; like handleNextTurnEvent without Android Auto\x27s focus bookkeeping. */
     public void carPlayTurn(String road, int turnSide, int event, int turnAngle, int turnNumber) {
         applyTurn(road, turnSide, event, turnAngle, turnNumber);
+        if (event == cpnav.TurnMap.FOLLOW_ROAD) {
+            nextTurn = null; // sendManeuver then draws "follow the road"
+        }
+    }
+
+    /** cpnav: metres to the CarPlay turn, -1 while the iPhone has not sent them. */
+    public void carPlayDistance(int distanceMeters) {
+        if (distanceMeters >= 0) {
+            handleUpdateNextTurnDistanceEvent(distanceMeters, -1);
+            return;
+        }
+        sendManeuver(distanceMeters, -1);
+        ASLNavBAPFactory.getNavBAPApi().updateBapDistanceToNextManeuver(-1, 0, false, 0);
+    }
+
+    /** cpnav: remaining distance or travel time changed (cpnav.Arrival has them). */
+    public void carPlayDestinationChanged() {
+        NavigationASLDataAdapter adapter = (NavigationASLDataAdapter) APIFactory.getAPIFactory().getNavigationService();
+        adapter.datapoolValueChanged(749); // distance to destination
+        adapter.datapoolValueChanged(750); // time to destination
+    }
+
+    /**
+     * cpnav: the car\x27s own navigation took over; the flag is off already. The arrow and
+     * distance lists are shared and may hold the car\x27s first turn, so they stay as they are.
+     */
+    public void carRouteTookOver() {
+        nextTurn = null;
+        road = "";
+        sentRoad = null;
+        maneuverDescriptorSender.reset();
+        wakeCockpitFunctions();
     }
 
     /**
@@ -54,12 +86,25 @@ $2    }
 
 $1        applyTurn(road, turnSide, event, turnAngle, turnNumber);
 $3}s;
+  # the turn\x27s own arrow at every distance, not only in the last 200 m
+  s{(    private void sendManeuver\(int distanceMeters, int timeSeconds\) \{\n)}{$1        if (nextTurn != null && cpnav.CarPlayRoute.guiding()) {\n            sendNextManeuverDescriptor();\n            return;\n        }\n\n};
 ' "$NH"
 grep -q "public void carPlayTurn(" "$NH" && grep -q "private void applyTurn(" "$NH" && \
-  grep -q "public void phoneRouteStarted()" "$NH" && grep -q "public void phoneRouteStopped()" "$NH" || \
+  grep -q "public void phoneRouteStarted()" "$NH" && grep -q "public void phoneRouteStopped()" "$NH" && \
+  grep -q "public void carRouteTookOver()" "$NH" && grep -q "nextTurn != null && cpnav.CarPlayRoute.guiding()" "$NH" || \
   { echo "overlay: NavigationHandler not patched" >&2; exit 1; }
 [ "$(grep -c 'applyTurn(road, turnSide, event, turnAngle, turnNumber);' "$NH")" = 2 ] || \
   { echo "overlay: NavigationHandler applyTurn calls" >&2; exit 1; }
+
+# DistanceToNextManeuver (full jar only): the unit hides distances over 20 km (12.5 miles).
+DN=$S/de/vw/mib/bap/mqbab2/navsd/functions/DistanceToNextManeuver.java
+if [ -f "$DN" ]; then
+    perl -0777 -pi -e '
+      s{bl2 && (distanceToNextManeuver_Status\.distanceToNextManeuver\.distance <= (?:125|200))}{bl2 && (cpnav.CarPlayRoute.guiding() || $1)}g;
+' "$DN"
+    [ "$(grep -o 'cpnav.CarPlayRoute.guiding() || distanceToNextManeuver_Status' "$DN" | wc -l)" -eq 2 ] || \
+      { echo "overlay: DistanceToNextManeuver not patched" >&2; exit 1; }
+fi
 
 # PhoneGuiding: a CarPlay route counts as the phone guiding.
 perl -0777 -pi -e '

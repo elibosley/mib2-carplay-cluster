@@ -20,9 +20,13 @@ public final class RgState {
     public int manType = -1;
     /** Driving side of the current maneuver: 0 right-hand traffic, 1 left-hand, -1 not sent. */
     public int side = -1;
+    /** Exit angle of the current maneuver (TurnMap.map), outside -180..180 if not sent. */
+    public int angle = 1000;
     /** Metres to the next maneuver, -1 if not known. */
     public long distNext = -1;
+    /** Metres to the destination, -1 if not known. */
     public long distDest = -1;
+    /** Seconds to the destination, -1 if not known. */
     public long timeDest = -1;
     public String road = "";
     public String nextRoad = "";
@@ -48,6 +52,7 @@ public final class RgState {
         b.append("seq=").append(this.seq).append(" pid=").append(this.pid)
                 .append(" state=").append(this.state).append(" man=").append(this.manIndex)
                 .append(" type=").append(this.manType).append(" side=").append(this.side)
+                .append(" angle=").append(this.angle)
                 .append(" next=").append(this.distNext).append("m dest=").append(this.distDest)
                 .append("m t=").append(this.timeDest).append("s app='").append(this.source)
                 .append("' road=").append(this.road.length()).append("ch next_road=")

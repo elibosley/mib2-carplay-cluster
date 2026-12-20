@@ -1,34 +1,44 @@
 /*
- * End-to-end test of cpnav.c inside the unit's real iAP2 driver.
+ * End-to-end test of build/libcpnav.so, the file that goes on the unit, inside the unit's real
+ * iAP2 driver.
  *
- * Loads the stock ipod-drvr-iap2.so and ipod-transport-usbdevice.so (QNX, ARM) into this Linux
- * process under qemu-arm, with small stand-ins for the QNX and mm-ipod functions they import,
- * and connects them to a pretend iPhone. Module code is mapped read-only, as on the unit.
+ * Loads it with the stock ipod-drvr-iap2.so and ipod-transport-usbdevice.so (QNX, ARM) into this
+ * Linux process under qemu-arm, with small stand-ins for the QNX and mm-ipod functions they
+ * import, and connects them to a pretend iPhone. Module code is mapped read-only, as on the unit.
  * The driver runs its own link set-up, identification builders, message dispatch and sends.
  *
  *   realdrv stock   the driver alone: the baseline
- *   realdrv route   with the hook: identification, start request, one turn
- *   realdrv reject  with the hook: the iPhone refuses the identification
+ *   realdrv route   with the library: identification, start request, one turn
+ *   realdrv late    the same, but the iPhone does not answer the first two start requests
+ *   realdrv reject  with the library: the iPhone refuses the identification
+ *   realdrv drive   with the library: the drive in /c/test/drive.txt; what the cluster add-on would
+ *                   read after message <n> goes to /tmp/drive/<n>, and after the unplugging to 0
+ *   realdrv hour    with the library: an hour of updates, one per second of driving
  * Writes each identification the driver sent to /tmp/ident-<mode>-<n>.
  */
 #include "qnx.h"
 #include <elf.h>
 #include <strings.h>
 #include <sys/mman.h>
-static void *mod_sym(void *h, const char *name);
-#define dlsym mod_sym
-#include "cpnav.c"
-#undef dlsym
 #include <errno.h>
 #include <signal.h>
 #include <ucontext.h>
+
+#define LIB "/c/build/libcpnav.so"
+/* ipod_module[8] is a module's interface table; the transport's has these two */
+#define MOD_IFACE 8
+#define IF_SEND 10
+#define IF_RECV 11
+#define CTRL_MSG_TABLE_5200 (3 * 0x52) /* the driver's table of known messages: {name, messages, count} by id >> 8 */
+
+static u32 be16(const u8 *p) { return ((u32)p[0] << 8) | p[1]; }
 
 static int fails;
 #define EXPECT(c, ...) do { if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
 
 /* ------------------------------------------------------------------ module loader */
 
-struct module { u8 *base; Elf32_Sym *sym; const char *str; u32 nsym; };
+struct module { u8 *base; Elf32_Sym *sym; const char *str; u32 nsym; u32 *init, *fini; };
 
 static void *mod_sym(void *h, const char *name)
 {
@@ -41,8 +51,9 @@ static void *mod_sym(void *h, const char *name)
 }
 
 static void *stub(const char *name);
+static void *lib_stub(const char *name);
 
-static struct module *load(const char *path, u32 at)
+static struct module *load(const char *path, u32 at, void *(*import)(const char *))
 {
     static u8 file[1 << 20];
     struct module *m = calloc(1, sizeof(*m));
@@ -70,6 +81,8 @@ static struct module *load(const char *path, u32 at)
         case DT_RELSZ: relsz[0] = d->d_un.d_val; break;
         case DT_JMPREL: rel[1] = (Elf32_Rel *)p; break;
         case DT_PLTRELSZ: relsz[1] = d->d_un.d_val; break;
+        case DT_INIT_ARRAY: m->init = (u32 *)p; break;
+        case DT_FINI_ARRAY: m->fini = (u32 *)p; break;
         }
     }
     for (k = 0; k < 2; k++)
@@ -78,7 +91,7 @@ static struct module *load(const char *path, u32 at)
             Elf32_Sym *s = &m->sym[ELF32_R_SYM(rel[k][i].r_info)];
             if (t == R_ARM_RELATIVE) { *w += (u32)m->base; continue; }
             if (t != R_ARM_JUMP_SLOT && t != R_ARM_GLOB_DAT) { printf("relocation %u\n", t); exit(2); }
-            *w = s->st_shndx ? (u32)m->base + s->st_value : (u32)stub(m->str + s->st_name);
+            *w = s->st_shndx ? (u32)m->base + s->st_value : (u32)import(m->str + s->st_name);
         }
     for (i = 0; i < eh->e_phnum; i++)
         if (ph[i].p_type == PT_LOAD && (ph[i].p_flags & PF_X))
@@ -236,17 +249,49 @@ static void *stub(const char *name)
     return (void *)q_zero; /* the rest is not reached, or its result is not used */
 }
 
+/* ------------------------------------------------------------------ libcpnav.so's own imports */
+
+static struct module *drv, *tsp;
+static int car_reads(void *dev, u8 *b, int len, int timeout);
+
+/* QNX's flag values */
+static int l_open(const char *p, int fl, int perm)
+{
+    int pps = !strncmp(p, "/ramdisk/pps/", 13); /* PPS keeps no end of an older, longer object */
+    return open(p, (fl & 3) | (fl & 0x100 ? O_CREAT : 0) | (fl & 8 ? O_APPEND : 0) | (fl & 0x200 || pps ? O_TRUNC : 0), perm);
+}
+static int l_getpid(void) { return 1; } /* DriveCheck looks for this process: one that is always there */
+static char *l_getenv(const char *n) { return !strcmp(n, "CPNAV_DIR") ? (char *)"/tmp/sd" : 0; }
+static void *l_dlopen(const char *name, int how) { return strstr(name, "iap2") ? drv : strstr(name, "usbdevice") ? tsp : 0; }
+static void *l_dlsym(void *h, const char *name)
+{
+    if (h == (void *)-3) return !strcmp(name, "dlopen") ? (void *)l_dlopen : 0;
+    /* no USB here: the pretend iPhone stands in for the transport's own receive function */
+    if (h == tsp && !strcmp(name, "usbdevice_data_recv")) return (void *)car_reads;
+    return mod_sym(h, name);
+}
+static void *lib_stub(const char *name)
+{
+    S("open", l_open) S("getpid", l_getpid) S("getenv", l_getenv) S("dlsym", l_dlsym) S("clock_gettime", q_clock_gettime)
+    L(close) L(write) L(lseek64) L(mkdir) L(unlink) L(time) L(usleep) L(pthread_create)
+    L(memcpy) L(memset) L(snprintf) L(vsnprintf) L(strcmp) L(strstr)
+    printf("libcpnav.so imports %s, which this test does not have\n", name);
+    exit(2);
+}
+
 /* ------------------------------------------------------------------ the pretend iPhone */
 
 static const char *mode;
 static pthread_mutex_t air = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t arrived = PTHREAD_COND_INITIALIZER;
-static u8 wire[1 << 16];  /* iPhone -> car */
+static u8 wire[1 << 20];  /* iPhone -> car */
 static u32 wn, wr;
 static int arrivals;      /* USB transfers the pool has not been told about yet: one link frame each */
 static u8 my_seq = 99;
 static u8 ctl_sess;
 static int idents, started, turn_sent, accepted, linked;
+static int answer_at = 1; /* the start request that gets an answer */
+static int scripted;      /* main sends the route, not the answer to the start request */
 static u16 from_car[64];
 static int nfrom;
 static u8 asm_buf[8192];
@@ -268,7 +313,7 @@ static u8 car_seq;
 /* messages go out one at a time, each after the driver acknowledged the one before. Pool threads
    can take two frames in the wrong order; the driver then drops one, or acknowledges an older one,
    and the phone has to send it again */
-static struct { u8 b[256]; u32 n; } outbox[128];
+static struct { u8 b[256]; u32 n; } outbox[8192];
 static int out_n, out_sent, out_acked, resends;
 static u32 sent_at;
 static u32 *drv_link(void);
@@ -298,7 +343,7 @@ static void *phone_resends(void *arg)
 static void phone_says(u32 id, const u8 *p, u32 n)
 {
     u8 h[6] = {0x40, 0x40, (u8)((n + 6) >> 8), (u8)(n + 6), (u8)(id >> 8), (u8)id};
-    if (out_n == 128 || n > 250) { printf("outbox full\n"); exit(2); }
+    if (out_n == 8192 || n > 250) { printf("outbox full\n"); exit(2); }
     memcpy(outbox[out_n].b, h, 6);
     memcpy(outbox[out_n].b + 6, p, n);
     outbox[out_n++].n = n + 6;
@@ -322,10 +367,10 @@ static void phone_hears(u32 id, const u8 *p, u32 n)
         }
     }
     if (id == 0x5200) {
-        static const u8 turn[] = {0, 6, 0, 1, 0, 7, 0, 5, 0, 3, 2, 0, 16, 0, 4, 'M', 'a', 'i', 'n', ' ', 'S', 't', 'r', 'e', 'e', 't', 0};
+        static const u8 turn[] = {0, 6, 0, 1, 0, 7, 0, 5, 0, 3, 2, 0, 6, 0, 11, 0, 90, 0, 16, 0, 4, 'M', 'a', 'i', 'n', ' ', 'S', 't', 'r', 'e', 'e', 't', 0};
         u8 route[] = {0, 5, 0, 1, 1, 0, 8, 0, 10, 0, 0, 1, 0x5e, 0, 6, 0, 13, 0, 7};
         int i;
-        started++;
+        if (++started < answer_at || scripted) return;
         phone_says(0x5202, turn, sizeof(turn));
         /* far more messages the driver does not know than it has receive buffers; ends at 350 m */
         for (i = 40; i >= 0; i--) {
@@ -403,6 +448,134 @@ static void *pool(void *arg)
     return 0;
 }
 
+/* from main: queue a message and let the link carry it */
+static void tell(u32 id, const u8 *p, u32 n)
+{
+    pthread_mutex_lock(&air);
+    phone_says(id, p, n);
+    pthread_mutex_unlock(&air);
+}
+static int all_read(int secs)
+{
+    int i;
+    for (i = 0; i < secs * 1000 && !(out_acked == out_n && wn == wr); i++) usleep(1000);
+    return out_acked == out_n && wn == wr;
+}
+
+static u32 param(u8 *b, u32 at, u32 id, const void *v, u32 n)
+{
+    b[at] = 0; b[at + 1] = (u8)(n + 4); b[at + 2] = 0; b[at + 3] = (u8)id;
+    memcpy(b + at + 4, v, n);
+    return at + 4 + n;
+}
+static u32 number(u8 *b, u32 at, u32 id, long long v, u32 size)
+{
+    u8 x[8];
+    u32 i;
+    for (i = 0; i < size; i++) x[i] = (u8)(v >> (8 * (size - 1 - i)));
+    return param(b, at, id, x, size);
+}
+
+/* name=value after name=value; a value runs to the next " name=", so road names keep their spaces */
+static u32 fields(char *t, int turn, u8 *b)
+{
+    static const struct { const char *name; int turn, id, size; } known[] = {
+        {"state", 0, 1, 1}, {"road", 0, 3, 0}, {"time", 0, 6, 8}, {"dest", 0, 7, 4}, {"next", 0, 10, 4},
+        {"list", 0, 13, -2}, {"app", 0, 19, 0},
+        {"index", 1, 1, 2}, {"type", 1, 3, 1}, {"to", 1, 4, 0}, {"side", 1, 8, 1}, {"angle", 1, 11, 2}};
+    u32 at = param(b, 0, 0, "\0\x10", 2);
+    while (*t) {
+        char *v = strchr(t, '='), *e, *n;
+        u32 k;
+        if (!v) { printf("drive: cannot read '%s'\n", t); exit(2); }
+        *v++ = 0;
+        e = strchr(v, '=');
+        n = v + strlen(v);
+        if (e) { *e = 0; n = strrchr(v, ' '); *e = '='; *n++ = 0; }
+        for (k = 0; k < sizeof(known) / sizeof(known[0]); k++)
+            if (known[k].turn == turn && !strcmp(known[k].name, t)) break;
+        if (k == sizeof(known) / sizeof(known[0])) { printf("drive: no field '%s'\n", t); exit(2); }
+        if (known[k].size > 0) at = number(b, at, (u32)known[k].id, atoll(v), (u32)known[k].size);
+        else if (!known[k].size) at = param(b, at, (u32)known[k].id, v, (u32)strlen(v) + 1);
+        else {
+            u8 l[32];
+            u32 m = 0;
+            for (; *v; v += strcspn(v, ","), v += *v == ',') { int i = atoi(v); l[m++] = (u8)(i >> 8); l[m++] = (u8)i; }
+            at = param(b, at, (u32)known[k].id, l, m);
+        }
+        t = n;
+    }
+    return at;
+}
+
+static void keep_object(int n)
+{
+    char fn[64], b[800] = "@rg\n"; /* PPS puts the object's name first */
+    size_t k;
+    FILE *f = fopen("/ramdisk/pps/cpnav/rg", "r");
+    if (!f) { EXPECT(0, "nothing published after message %d", n); return; }
+    k = 4 + fread(b + 4, 1, sizeof(b) - 4, f);
+    fclose(f);
+    snprintf(fn, sizeof(fn), "/tmp/drive/%d", n);
+    f = fopen(fn, "w");
+    fwrite(b, 1, k, f);
+    fclose(f);
+}
+
+static int drive(const char *path)
+{
+    char line[400];
+    u8 b[300];
+    int n = 0;
+    FILE *f = fopen(path, "r");
+    if (!f) { printf("cannot read %s\n", path); exit(2); }
+    mkdir("/tmp/drive", 0777);
+    while (fgets(line, sizeof(line), f) && strncmp(line, "unplug", 6)) { /* main does that */
+        int turn = !strncmp(line, "turn ", 5);
+        if (!turn && strncmp(line, "route ", 6)) continue; /* for DriveCheck */
+        line[strcspn(line, "\r\n")] = 0;
+        if (!strncmp(line + 5 + !turn, "raw ", 4)) {
+            /* a message as bytes */
+            const char *h = line + 9 + !turn;
+            u32 at = 0, x;
+            for (; sscanf(h, "%2x", &x) == 1; h += 2) b[at++] = (u8)x;
+            tell(turn ? 0x5202 : 0x5201, b, at);
+        } else {
+            tell(turn ? 0x5202 : 0x5201, b, fields(line + 5 + !turn, turn, b));
+        }
+        EXPECT(all_read(20), "message %d not read", n + 1);
+        keep_object(++n);
+    }
+    fclose(f);
+    return n;
+}
+
+static int open_files(void) { int i, n = 0; for (i = 0; i < 1024; i++) n += fcntl(i, F_GETFD) >= 0; return n; }
+static long size_of(const char *p) { struct stat st; return stat(p, &st) ? 0 : (long)st.st_size; }
+
+/* one 0x5201 a second as in a car, a new turn every minute, and messages the driver itself handles between */
+static void hour(void)
+{
+    u8 b[300];
+    char t[200];
+    int s, files = open_files();
+    long log = size_of("/dev/shmem/cpnav.log");
+    for (s = 0; s < 3600; s++) {
+        int turn = s / 60 + 1;
+        if (s % 60 == 0) {
+            snprintf(t, sizeof(t), "index=%d type=%d side=1 angle=%d to=Road %d", turn, s % 120 ? 29 : 2, s % 120 ? 0 : 90, turn);
+            tell(0x5202, b, fields(t, 1, b));
+        }
+        snprintf(t, sizeof(t), "state=1 next=%d dest=%d time=%d list=%d", 60 * 20 - s % 60 * 20, (3600 - s) * 20, 3600 - s, turn);
+        tell(0x5201, b, fields(t, 0, b));
+        if (s % 30 == 0) tell(0xae01, (const u8 *)"\0\6\0\0\0\1", 6);
+        if (s % 100 == 99 && !all_read(30)) break;
+    }
+    EXPECT(all_read(30) && s == 3600, "the link stopped after %d seconds of driving", s);
+    EXPECT(open_files() == files, "open files: %d before, %d after", files, open_files());
+    printf("hour: log grew by %ld KB\n", (size_of("/dev/shmem/cpnav.log") - log) / 1024);
+}
+
 static int heard(u32 id) { int i, n = 0; for (i = 0; i < nfrom; i++) n += from_car[i] == id; return n; }
 
 static void crash(int sig, siginfo_t *si, void *uc)
@@ -416,11 +589,11 @@ static void crash(int sig, siginfo_t *si, void *uc)
 int main(int argc, char **argv)
 {
     static u32 dev[512];
-    struct module *drv, *tsp;
-    u32 *tmod, *iface, *drvif, rx;
+    struct module *lib = 0;
+    u32 *tmod, *iface, *drvif;
     pthread_t t;
-    int i, r, hooked;
-    char pps[600] = "";
+    int i, r, routes;
+    char pps[700] = "";
     FILE *f;
     struct sigaction sa;
     setvbuf(stdout, 0, _IONBF, 0);
@@ -430,29 +603,34 @@ int main(int argc, char **argv)
     sigaction(SIGSEGV, &sa, 0); sigaction(SIGBUS, &sa, 0); sigaction(SIGILL, &sa, 0);
     mode = argv[1];
     verbose = getenv("V") ? atoi(getenv("V")) : 0;
-    hooked = strcmp(mode, "stock") != 0;
+    if (!strcmp(mode, "late")) answer_at = 3;
+    scripted = !strcmp(mode, "drive") || !strcmp(mode, "hour");
+    routes = !strcmp(mode, "route") || answer_at > 1;
     mkdir("/ramdisk", 0777); mkdir("/ramdisk/pps", 0777);
-    unlink("/ramdisk/pps/cpnav/rg"); unlink(MARKER);
+    unlink("/ramdisk/pps/cpnav/rg"); unlink("/dev/shmem/cpnav.hook-unproven"); unlink("/dev/shmem/cpnav.log");
     cfg_read("/fw/iap2.cfg");
     /* mm-ipod loads the driver first, then the transport */
-    drv = load("/fw/bin/ipod-drvr-iap2.so", 0x58000000);
-    tsp = load("/fw/bin/ipod-transport-usbdevice.so", 0x58200000);
+    drv = load("/fw/bin/ipod-drvr-iap2.so", 0x58000000, stub);
+    tsp = load("/fw/bin/ipod-transport-usbdevice.so", 0x58200000, stub);
     tmod = mod_sym(tsp, "ipod_module");
     iface = (u32 *)tmod[MOD_IFACE];
-    rx = iface[IF_RECV];
-    if (hooked) {
+    iface[IF_RECV] = (u32)&car_reads;
+    if (strcmp(mode, "stock")) {
         u32 *msgs = mod_sym(drv, "iap2_ctrl_msg_table");
-        msgs[3 * 0x52 + 2] = 1; /* a driver that already knows 0x52xx is not the one we checked */
-        module_loaded(drv, "ipod-drvr-iap2.so");
-        EXPECT(!g_idents, "accepted a driver with another message table");
-        msgs[3 * 0x52 + 2] = 0;
-        module_loaded(drv, "ipod-drvr-iap2.so");
-        EXPECT(iface[IF_RECV] == rx, "hooked before the transport was loaded");
-        module_loaded(tsp, "ipod-transport-usbdevice.so");
-        EXPECT(g_hooked && iface[IF_RECV] == (u32)&my_recv && (u32)orig_recv == rx, "transport not hooked");
-        orig_recv = car_reads; /* no USB here: the stock function's place is taken by the pretend iPhone */
-    } else {
-        iface[IF_RECV] = (u32)&car_reads;
+        void *(*lib_dlopen)(const char *, int);
+        mkdir("/tmp/sd", 0777);
+        lib = load(LIB, 0x58400000, lib_stub);
+        ((void (*)(void))lib->init[0])();
+        lib_dlopen = (void *(*)(const char *, int))mod_sym(lib, "dlopen");
+        EXPECT(!lib_dlopen("/lib/dll/something-else.so", 0), "dlopen through the library: another file");
+        msgs[CTRL_MSG_TABLE_5200 + 2] = 1; /* a driver that already knows 0x52xx is not the one we checked */
+        lib_dlopen("/lib/dll/ipod-drvr-iap2.so", 0);
+        lib_dlopen("/lib/dll/ipod-transport-usbdevice.so", 0);
+        EXPECT(iface[IF_RECV] == (u32)&car_reads, "accepted a driver with another message table");
+        msgs[CTRL_MSG_TABLE_5200 + 2] = 0;
+        EXPECT(lib_dlopen("/lib/dll/ipod-drvr-iap2.so", 0) == drv, "dlopen through the library: driver");
+        EXPECT(lib_dlopen("/lib/dll/ipod-transport-usbdevice.so", 0) == tsp, "dlopen through the library: transport");
+        EXPECT(iface[IF_RECV] >> 16 == 0x5840, "the library is not in the transport's table");
     }
     iface[IF_SEND] = (u32)&car_sends;
     /* the device as mm-ipod hands it over: transport at +64, log level at +72 */
@@ -467,11 +645,13 @@ int main(int argc, char **argv)
     pthread_create(&t, 0, phone_resends, 0);
     r = ((int (*)(void *, char *))drvif[6])(drv_ctx, strdup("config=/etc/mm/iap2.cfg,ppsdir=/ramdisk/pps/iap2"));
     EXPECT(r == 0, "driver init returned %d", r);
-    for (i = 0; i < 100 && !(accepted && (!strcmp(mode, "route") ? turn_sent && g_man_updates : 1)); i++)
+    for (i = 0; i < 200 && !(accepted && (routes ? turn_sent : scripted ? started : 1)); i++)
         usleep(50000);
     for (i = 0; i < 100 && !(heard(0x5000) && heard(0xae00) && out_acked == out_n && wn == wr); i++)
         usleep(50000);
-    usleep(START_DELAY_US + 500000); /* anything that should not come has had its chance */
+    if (!strcmp(mode, "drive")) printf("drive: %d messages\n", drive("/c/test/drive.txt"));
+    if (!strcmp(mode, "hour")) hour();
+    usleep(1000000); /* anything that should not come has had its chance */
     printf("%s: driver sent", mode);
     for (i = 0; i < nfrom; i++) printf(" %04x", from_car[i]);
     printf("\n");
@@ -483,17 +663,30 @@ int main(int argc, char **argv)
     EXPECT(TIMES(heard(0x5000), 1) && TIMES(heard(0xae00), 1), "the driver's own features did not start");
     f = fopen("/ramdisk/pps/cpnav/rg", "r");
     if (f) { pps[fread(pps, 1, sizeof(pps) - 1, f)] = 0; fclose(f); }
-    if (!strcmp(mode, "route")) {
-        EXPECT(TIMES(idents, 1) && started == 1, "%d identifications, %d start requests", idents, started);
-        if (strstr(pps, "man_type:n:2\n") && strstr(pps, "dist_next:n:350\n") && strstr(pps, "next_road::Main Street\n") && strstr(pps, "active:n:1\n"))
-            printf("route: published turn: type 2, 350 m, Main Street\n");
+    if (routes) {
+        EXPECT(TIMES(idents, 1) && started == answer_at, "%d identifications, %d start requests", idents, started);
+        if (strstr(pps, "man_type:n:2\n") && strstr(pps, "angle:n:90\n") && strstr(pps, "dist_next:n:350\n") && strstr(pps, "next_road::Main Street\n") && strstr(pps, "active:n:1\n"))
+            printf("%s: published turn: type 2, 90 degrees, 350 m, Main Street\n", mode);
         else
             EXPECT(0, "PPS:\n%s", pps);
+    } else if (scripted) {
+        EXPECT(started == 1 && strstr(pps, "dist_next:n:"), "%d start requests; PPS '%s'", started, pps);
     } else {
         EXPECT(started == 0 && !pps[0], "%d start requests; PPS '%s'", started, pps);
     }
     if (!strcmp(mode, "reject"))
         EXPECT(TIMES(idents, 2), "%d identifications, expected a second one after the rejection", idents);
+    if (lib) {
+        /* unplugged: mm-ipod exits, and the library's exit function ends the route */
+        ((void (*)(void))lib->fini[0])();
+        if (pps[0]) {
+            f = fopen("/ramdisk/pps/cpnav/rg", "r");
+            pps[fread(pps, 1, sizeof(pps) - 1, f)] = 0; fclose(f);
+            EXPECT(strstr(pps, "state:n:0\n") && strstr(pps, "man_index:n:-1\n"), "after the exit:\n%s", pps);
+            if (!strcmp(mode, "drive")) keep_object(0);
+        }
+        EXPECT(size_of("/dev/shmem/cpnav.log") > 0, "no log");
+    }
     printf("%s: %s (%d failures)\n", mode, fails ? "FAILED" : "passed", fails);
     _exit(fails != 0);
 }

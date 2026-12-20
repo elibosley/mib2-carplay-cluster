@@ -198,6 +198,10 @@ The sequence is the same for wired and wireless. **[read]**
 Other points:
 
 - DiPlay sends 0x5200 once per control session and never re-sends it.
+- mib2q-carplay-rgi repeats it until the first route guidance message: a request sent while the
+  iPhone restores a route can be accepted without a first update. `libcpnav` does the same. It also
+  asks for parameter 3 (exit information), as both that project and MHI2-Carplay-Maps do, and uses
+  component ID 16 as MHI2-Carplay-Maps does.
 - **StopRouteGuidanceUpdates is 0x5203.** It is listed in parameter 6 and registered with no body (`Iap2Endpoint.kt:442-447`), but DiPlay never sends it. GitHub code search finds `STOP_ROUTE_GUIDANCE_UPDATES` and `0x5203` only in the catalog and the identification list.
 - **[inferred]** By symmetry, 0x5203 probably carries the same parameter 0 u16 component ID. DiPlay does not show this.
 
@@ -311,9 +315,13 @@ The bytes are computed.
 
 ### 4.5 0x5201/0x5202 parameters DiPlay does not decode
 
-**[inferred, unverified]** These IDs come from general knowledge of Apple's iAP2 spec, not from
-DiPlay. The IDs DiPlay does decode match this numbering exactly (1, 3, 5, 6, 7, 10, 13, 19 for
-0x5201; 1, 3, 4, 8 for 0x5202). Confirm with a capture before you rely on them.
+These IDs are not from DiPlay. luka-dev/mib2q-carplay-rgi has the same IDs and meanings from the
+iPhone's own code (iOS 26.6, its `docs/cluster-and-rgi/IAP2_ROUTE_GUIDANCE_TLVS.md`). We have no
+capture of our own yet. `libcpnav` uses only 0x0B of 0x5202.
+
+**Exit angle (0x5202 parameter 0x0B):** degrees from straight on, 0 straight, positive right,
+negative left, up to 180 either way. 1000 and -1000 mean none. MHI2-Carplay-Maps and
+mib2q-carplay-rgi both draw roundabout exits from it in cars.
 
 **0x5201:**
 
@@ -347,6 +355,8 @@ The units enum, as I remember it: 0 km, 1 miles, 2 m, 3 yards, 4 ft.
 | 9 | JunctionType (0 intersection, 1 roundabout) |
 | 10 | JunctionElementAngle (i16 list) |
 | 11 | JunctionElementExitAngle (i16) |
+| 12 | LinkedLaneGuidanceInfo |
+| 13 | ExitInfo |
 
 ---
 

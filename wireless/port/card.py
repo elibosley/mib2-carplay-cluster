@@ -1,0 +1,59 @@
+"""card.py <source tree> <btstack of MU1427> <folder with the retargeted libraries>: the installer, its pins and the
+settings for this unit. Run once on a clean tree, after bthook.py and hmi.py."""
+import sys, os, re, shutil, hashlib
+root, bt, lib = sys.argv[1:4]
+def ed(f, *rs):
+    p = os.path.join(root, f); t = open(p, encoding='utf-8').read()
+    for a, b in rs:
+        if t.count(a) != 1: raise SystemExit('card.py: %d times instead of once in %s: %s' % (t.count(a), f, a))
+        t = t.replace(a, b)
+    open(p, 'w', encoding='utf-8').write(t)
+h = lambda n, p: hashlib.new(n, open(p, 'rb').read()).hexdigest()
+OLD256, OLD1 = '77d99b88b924f1776ec78b14ef447cc01b03b894dd4b39f0f15c38dafbbfa708', '871072f44ad793a2110bb50cd41e001723b46d0e'
+if h('sha256', bt) != '011908cd4fdee3ace308ec5583efdccac7d2355dca35c2c95cdd35caac736a07': raise SystemExit('card.py: not the btstack of MU1427')
+
+# the retargeted libraries in place of the project's, with their checksums
+sums = open(root + '/prebuilt/SHA256SUMS').read()
+for n in ('libwlcp_bthook.so', 'libwlcp_bthook_probe.so', 'libwlcp_bthook_reg.so', 'libwlcp_bthook_bridge.so'):
+    old = h('sha256', root + '/prebuilt/' + n)
+    if sums.count(old) != 1: raise SystemExit('card.py: %s is not in SHA256SUMS' % n)
+    shutil.copyfile(lib + '/' + n, root + '/prebuilt/' + n)
+    sums = sums.replace(old, h('sha256', lib + '/' + n))
+open(root + '/prebuilt/SHA256SUMS', 'w').write(sums)
+bridge = root + '/prebuilt/libwlcp_bthook_bridge.so'
+ed('card/wlcp_card.py', ('"%s"' % OLD256, '"%s"' % h('sha256', bt)), ('"%s"' % OLD1, '"%s"' % h('sha1', bt)),
+   ('STOCK_BT_SIZE = 1846500', 'STOCK_BT_SIZE = %d' % os.path.getsize(bt)),
+   ('"672139f566078500182e9d000be2d4a0b769f2cdc025c9f21b04316a956a1249", 62826', '"%s", %d' % (h('sha256', bridge), os.path.getsize(bridge))))
+for f in ('card/wlcp_card.py', 'card/wlcp.sh.in', 'card/build_card.py', 'card/gen_wlcp.py', 'card/build_service_card.py', 'card/service/wlcp-service.sh', 'test/test_wlcp.sh'):
+    p = root + '/' + f; t = open(p, encoding='utf-8').read()
+    t = t.replace('MU1161', 'MU1427').replace('1846500', str(os.path.getsize(bt))).replace(OLD256, h('sha256', bt)).replace('77d99b88', h('sha256', bt)[:8])
+    open(p, 'w', encoding='utf-8').write(t)
+
+# the screen of this unit (8 inch, 800x480), no map between the dials, and every route message kept for WirelessRoute: the
+# "flag file" that switches that on is one that always exists
+ed('card/templates/airplayd.conf', ('main_width = 1264', 'main_width = 800'), ('main_height = 640', 'main_height = 480'),
+   ('main_width_mm = 210', 'main_width_mm = 174'), ('main_height_mm = 106', 'main_height_mm = 104'),
+   ('main_fps = 30\n', 'main_fps = 30\nalt_enable = no\ncluster_enable = no\n'))
+ed('card/templates/wlcpd.conf', ('ident_route_guidance = yes\n', 'ident_route_guidance = yes\nrg_sample_flag = /mnt/app/wlcp/bt/wlcpd.conf\n'))
+
+# bring-up in steps: while /mnt/persist/wlcp/BT_LEVEL names one, the wrapper loads that library and starts no daemon
+ed('unit/btstack.wrapper.sh',
+   ('if test ! -d $R; then mkdir -p $R 2>/dev/null; fi\n',
+    '''# BT_LEVEL (port to MU1427): log, probe, arm or register = that earlier level of the library, from /mnt/app/wlcp/level, and no
+# guard; bridge or no file = everything; anything else = the factory btstack
+LV=bridge
+if test -e $P/BT_LEVEL; then
+    LV=
+    read LV < $P/BT_LEVEL
+    case "$LV" in
+        log) LIB=${BT%/*}/level/libwlcp_bthook.so ;;
+        probe) LIB=${BT%/*}/level/libwlcp_bthook_probe.so ;;
+        arm|register) LIB=${BT%/*}/level/libwlcp_bthook_reg.so ;;
+        bridge) ;;
+        *) exec "$REAL" "$@" ;;
+    esac
+fi
+if test ! -d $R; then mkdir -p $R 2>/dev/null; fi
+'''),
+   ('    if test ! -r $GD; then\n', '    if test $LV != bridge; then\n        logline "wlcp-bt: level $LV: btstack starts with ${LIB##*/}, no guard and no daemons"\n    elif test ! -r $GD; then\n'),
+   ('        export WLCP_BTHOOK=bridge\n', '        export WLCP_BTHOOK=$LV\n'))

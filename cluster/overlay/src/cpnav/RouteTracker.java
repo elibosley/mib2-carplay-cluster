@@ -17,7 +17,8 @@ package cpnav;
  *    GONE_GRACE_MS (libcpnav also publishes state 0 when mm-ipod exits normally);
  *  - the first reading after the HMI starts proves nothing about freshness: a route
  *    is only taken up once the object changes;
- *  - a route is not taken over while the car's own navigation is guiding;
+ *  - the car's own navigation comes first: while it guides or works out a route, the
+ *    CarPlay route is not shown, and one already shown gives way at once;
  *  - a new turn whose details (type) have not arrived yet shows no arrow rather
  *    than the previous turn's.
  *
@@ -38,11 +39,17 @@ public final class RouteTracker {
         /** The next turn changed. road may be "". */
         void turn(String road, TurnMap.Turn turn);
 
-        /** Metres to the next turn: on every change, and again after each turn(). */
+        /** Metres to the next turn, -1 if not known: on every change, and again after each turn(). */
         void distance(int meters);
+
+        /** Metres and seconds to the destination, each -1 if not known, on every change. */
+        void destination(int meters, int seconds);
 
         /** The route ended; no more calls until started(). */
         void stopped(String reason);
+
+        /** The car's own navigation took over the cluster; no more calls until started(). */
+        void handedOver();
 
         void log(String line);
     }
@@ -57,8 +64,10 @@ public final class RouteTracker {
     private int turnIndex = -1;
     private int turnType = -1;
     private long emptySinceMs = -1;
-    private long sentDistance = -1;
+    private int sentDistance = -1;
     private boolean distanceDue;
+    private int sentDestMeters = -1;
+    private int sentDestSeconds = -1;
     /** Why a route is not shown, without the numbers that change every reading. */
     private String waitCode = "";
     private int turnsLogged;
@@ -86,6 +95,14 @@ public final class RouteTracker {
             this.lastChangeMs = this.lastSeq == Long.MIN_VALUE ? nowMs - STALE_MS : nowMs;
             this.lastSeq = s.seq;
         }
+        if (this.guiding && nativeGuiding) {
+            this.guiding = false;
+            this.clearTurn();
+            this.waitCode = "native";
+            this.sink.log("CarPlay route hidden: the car's own navigation is guiding");
+            this.sink.handedOver();
+            return;
+        }
         long quietMs = nowMs - this.lastChangeMs;
         String stop = null;
         String code = null;
@@ -108,7 +125,7 @@ public final class RouteTracker {
         } else if (quietMs >= STALE_MS) {
             code = "stale";
             stop = "no update from the iPhone for " + (quietMs / 1000) + " s";
-        } else if (!this.guiding && nativeGuiding) {
+        } else if (nativeGuiding) {
             code = "native";
             stop = "the car's own navigation is guiding";
         } else if (!this.guiding && s.distNext < 0 && s.manIndex < 0) {
@@ -149,6 +166,8 @@ public final class RouteTracker {
         this.emptySinceMs = -1;
         this.sentDistance = -1;
         this.distanceDue = false;
+        this.sentDestMeters = -1;
+        this.sentDestSeconds = -1;
     }
 
     private void follow(RgState s, long nowMs) {
@@ -161,7 +180,7 @@ public final class RouteTracker {
 
         if (s.manIndex >= 0 && s.manType >= 0) {
             this.emptySinceMs = -1;
-            TurnMap.Turn t = TurnMap.map(s.manType, lht);
+            TurnMap.Turn t = TurnMap.map(s.manType, lht, s.angle);
             String road = s.displayRoad();
             if (this.turn == null || !t.equals(this.turn) || !road.equals(this.turnRoad)
                     || s.manIndex != this.turnIndex) {
@@ -173,7 +192,7 @@ public final class RouteTracker {
                 this.turnType = s.manType;
                 this.distanceDue = true;
                 if (newTurn) {
-                    this.logTurn("turn " + s.manIndex + ": iAP2 type " + s.manType + " -> " + t
+                    this.logTurn("turn " + s.manIndex + ": iAP2 type " + s.manType + " angle " + s.angle + " -> " + t
                             + (s.side < 0 ? " (driving side not sent, using " + (lht ? "left" : "right") + ")" : ""));
                 }
             }
@@ -183,7 +202,7 @@ public final class RouteTracker {
             this.emptySinceMs = -1;
             if (s.manIndex != this.turnIndex) {
                 if (this.turn != null && this.turn.event != TurnMap.EV_UNKNOWN) {
-                    TurnMap.Turn none = TurnMap.map(0, lht);
+                    TurnMap.Turn none = TurnMap.none();
                     this.sink.turn("", none);
                     this.turn = none;
                     this.turnRoad = "";
@@ -198,7 +217,7 @@ public final class RouteTracker {
             if (this.emptySinceMs < 0) {
                 this.emptySinceMs = nowMs;
             } else if (nowMs - this.emptySinceMs >= EMPTY_HIDE_MS) {
-                TurnMap.Turn none = TurnMap.map(0, lht);
+                TurnMap.Turn none = TurnMap.none();
                 this.sink.turn("", none);
                 this.turn = none;
                 this.turnRoad = "";
@@ -209,12 +228,25 @@ public final class RouteTracker {
             }
         }
 
-        if (s.distNext >= 0 && (this.distanceDue || s.distNext != this.sentDistance)) {
+        int meters = known(s.distNext);
+        if (this.distanceDue || meters != this.sentDistance) {
             // without a turn yet the cluster shows "follow the road" with the distance
-            this.sink.distance(s.distNext > Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) s.distNext);
-            this.sentDistance = s.distNext;
+            this.sink.distance(meters);
+            this.sentDistance = meters;
             this.distanceDue = false;
         }
+
+        int destMeters = known(s.distDest);
+        int destSeconds = known(s.timeDest);
+        if (destMeters != this.sentDestMeters || destSeconds != this.sentDestSeconds) {
+            this.sink.destination(destMeters, destSeconds);
+            this.sentDestMeters = destMeters;
+            this.sentDestSeconds = destSeconds;
+        }
+    }
+
+    private static int known(long n) {
+        return n < 0 || n > Integer.MAX_VALUE ? -1 : (int) n;
     }
 
     private void logTurn(String line) {

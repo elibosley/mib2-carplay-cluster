@@ -9,6 +9,10 @@ set -e
 F=/fork
 L=/lsd/lsd.jar
 O=/tmp/out
+H=/tmp/hook
+mkdir -p $H
+# ignore.symbol.file: the JDK's own copy of the ASM bytecode library
+javac -nowarn -XDignore.symbol.file -d $H /c/hook/ArrivalHook.java
 for v in full music; do
     S=$O/$v-src
     C=$O/$v-classes
@@ -29,6 +33,8 @@ for v in full music; do
         cat $O/$v.log
         exit 1
     fi
+    # remaining distance and travel time: one call added to two of the unit's classes
+    [ $v = music ] || java -cp $H ArrivalHook $L $C
     rm -f /out/cpnav-cluster-$v.jar
     (cd $C && jar cf /out/cpnav-cluster-$v.jar $(find . -name '*.class' | sort))
     echo "$v: $(find $C -name '*.class' | wc -l) classes -> cpnav-cluster-$v.jar"
@@ -41,6 +47,18 @@ mkdir -p $T
 javac -nowarn -d $T /c/overlay/src/cpnav/RgState.java /c/overlay/src/cpnav/RgParser.java \
     /c/overlay/src/cpnav/TurnMap.java /c/overlay/src/cpnav/RouteTracker.java /c/overlay/test/cpnav/AllTests.java
 java -cp $T cpnav.AllTests
+
+echo "== the full jar in front of the unit's classes: route object in, cluster statuses out"
+K=/out/test
+rm -rf $K
+mkdir -p $K
+javac -nowarn -d $K -cp /out/cpnav-cluster-full.jar:$L /c/overlay/test/cpnav/ClusterCheck.java \
+    /c/overlay/test/cpnav/DriveCheck.java
+if ! java -cp /out/cpnav-cluster-full.jar:$L:$K cpnav.ClusterCheck > $O/cluster.txt 2>&1; then
+    cat $O/cluster.txt
+    exit 1
+fi
+tail -1 $O/cluster.txt
 
 echo "== TurnMap against the Constants NavTurn reads (the jar's), and the unit's"
 javac -nowarn -d $T -cp $T /c/overlay/test/cpnav/ConstantsCheck.java

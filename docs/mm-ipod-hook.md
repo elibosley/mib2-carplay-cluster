@@ -3,7 +3,7 @@
 How `libcpnav` reads the iPhone's route data inside `mm-ipod`, and why it sits where it does.
 Read from the unit's own files: `ipod-drvr-iap2.so` (sha1 `50b85c87…`) and
 `ipod-transport-usbdevice.so` (`191bfd4e…`). Offsets are for these two builds only.
-`make real-test` runs the result inside both files, off the car.
+`make real-test` runs the built `libcpnav.so` inside both files, off the car.
 
 ## The place: the transport's receive pointer
 
@@ -40,11 +40,18 @@ its buffer comes back.
 
 So every message the accessory asks the iPhone for must be in that table.
 
+Two other projects met the same fault. tomasz-twardzicki/MHI2-Carplay-Maps (MU1427) lost the link
+after six route updates and replaced the driver file. edzenis/mib2high-carplay-altscreen-rgi (Audi)
+fills in the 0x52 table group in memory, as `libcpnav` does, and reports it working in a car.
+Do not install either of them together with `libcpnav`.
+
 ## Threads and locks
 
 - The driver holds its link lock while it calls receive, and `link_send_pkt` takes the same lock and
   waits for an ACK. Sending from inside the receive function would lock up, so 0x5200 goes out from
-  its own thread, 0.5 s after authentication and identification have both succeeded.
+  its own thread, 0.5 s after authentication and identification have both succeeded. That thread
+  repeats it until the iPhone answers: five times 2 s apart, then every 30 s for five minutes. It
+  stops when the link is set up again or `mm-ipod` exits.
 - `mm-ipod` answers each USB transfer with one driver call, from any free thread. The driver handles
   one link frame per call.
 - Two threads can take neighbouring frames in the wrong order. The stock driver then drops one or

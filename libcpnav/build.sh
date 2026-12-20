@@ -6,13 +6,17 @@ mkdir -p build
 CC=arm-linux-gnueabi-gcc
 FLAGS="-marm -march=armv7-a -mtune=cortex-a9 -mfloat-abi=soft -fPIC -O2 -Wall -Wextra -Wno-unused-parameter \
  -ffreestanding -fno-builtin -fno-stack-protector -fno-exceptions -fno-unwind-tables -fno-asynchronous-unwind-tables \
- -fvisibility=hidden -fno-common"
+ -fvisibility=hidden -fno-common -mno-unaligned-access"
+# -mno-unaligned-access: the unit traps unaligned loads (SIGBUS, car 2026-12-20: be16() on an odd offset had
+# become one ldrh). qemu does not trap them, so the build checks the attribute below instead.
 # stub libc with the unit's soname
 $CC $FLAGS -fvisibility=default -shared -nostdlib -Wl,-soname,libc.so.3 -o build/libc.so.3 src/stub_libc.c
 $CC $FLAGS -c -o build/cpnav.o src/cpnav.c
 $CC -shared -nostdlib -marm -mfloat-abi=soft -Wl,-soname,libcpnav.so -Wl,--hash-style=sysv -Wl,-z,norelro \
     -Wl,-z,noexecstack -Wl,--no-undefined -Wl,-z,max-page-size=4096 \
     -o build/libcpnav.so build/cpnav.o build/libc.so.3 -lgcc
+! arm-linux-gnueabi-readelf -A build/cpnav.o | grep -q "Tag_CPU_unaligned_access: v6" || \
+    { echo "cpnav.o may make unaligned accesses: the unit traps them" >&2; exit 1; }
 # match the e_flags of the unit's own libraries (0x05000002)
 python3 - <<'PY'
 import struct

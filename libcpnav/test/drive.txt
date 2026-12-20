@@ -1,0 +1,90 @@
+# One drive, from the iPhone's messages to the cluster.
+#
+# realdrv.c sends each "turn" (0x5202) and "route" (0x5201) line as the iPhone would, through the
+# unit's own iAP2 driver and libcpnav.so, and keeps the route object after each one. DriveCheck
+# then reads those objects with the cluster jar, one every half second, as in the car:
+#   expect  route guidance on | arrow | distance to the turn | distance, time to the destination
+#           (the values in the unit's own cluster messages, written as in ClusterCheck: unit 0 is
+#           0.1 m, unit 1 is 0.1 km, and the unit rounds to whole km from 10 km up), or
+#           "nothing sent" to the cluster since the start
+#   wait    seconds without a message
+#   unplug  the iPhone is unplugged and mm-ipod exits
+# Fields left out of a message are ones the iPhone did not send. "raw" is a message's parameters
+# as bytes.
+
+# CarPlay is up, no route yet
+route state=0
+expect nothing sent
+
+# the route is being worked out: nothing to draw yet
+route state=3 app=Apple Maps
+expect nothing sent
+
+# it starts: the details of three turns, then the first position
+turn index=0 type=11 to=Main Street side=1
+turn index=1 type=1 to=N11 side=1 angle=-90
+turn index=2 type=29 to=R118 side=1 angle=0
+expect nothing sent
+route state=1 road=Main Street time=2520 dest=47000 next=60 list=0,1,2
+wait 1
+route next=2400 list=1,2 dest=46940 time=2514
+expect 1 | 13/64 | 24 unit 1 | 470 unit 1, 0:42 type 0
+route next=150 dest=44690 time=2400
+expect 1 | 13/64 | 2000 unit 0 bar 75 | 450 unit 1, 0:40 type 0
+
+# past the turn: the list moves on before a distance comes. The old distance must not stay.
+route list=2
+expect 1 | 22/0 | none | 450 unit 1, 0:40 type 0
+route next=12000 road=N11
+expect 1 | 22/0 | 120 unit 1 | 450 unit 1, 0:40 type 0
+
+# the iPhone sends an empty list for a moment: the arrow stays, and goes after 3 seconds
+route list=
+expect 1 | 22/0 | 120 unit 1 | 450 unit 1, 0:40 type 0
+route list=2 next=11400
+expect 1 | 22/0 | 110 unit 1 | 450 unit 1, 0:40 type 0
+route state=5 list=
+wait 4
+expect 1 | 0/0 | 110 unit 1 | 450 unit 1, 0:40 type 0
+
+# a new route after a wrong turn. The turn's details come after the list that names it: no arrow
+# until then. Second exit, but to the right: only the angle says so.
+route state=1 list=3 next=900 dest=45200 time=2460
+expect 1 | 0/0 | 9000 unit 0 | 450 unit 1, 0:41 type 0
+turn index=3 type=29 to=Wyattville Road side=1 angle=90
+expect 1 | 22/192 | 9000 unit 0 | 450 unit 1, 0:41 type 0
+
+# the motorway: a slip road on the left, then a fork to the right
+turn index=4 type=22 to=M50 side=1
+turn index=5 type=14 to=M50 Northbound side=1
+route list=4,5 next=30000 dest=30900 time=1500
+expect 1 | 16/64 | 300 unit 1 | 310 unit 1, 0:25 type 0
+route list=5 next=800 dest=900 time=59
+expect 1 | 13/224 | 8000 unit 0 | 9 unit 1, 0:01 type 0
+
+# the destination on the left, then arrived
+turn index=6 type=24 to=Terminal 1 side=1
+route list=6 next=100 dest=100 time=15
+expect 1 | 4/64 | 1000 unit 0 bar 50 | 1 unit 1, 0:01 type 0
+route state=2
+expect 0 | 0/0 | none | none, none
+
+# the next route uses the same turn numbers again: nothing of the first one may show
+route state=1 list=1 dest=5000 time=600
+expect 1 | 0/0 | none | 50 unit 1, 0:10 type 0
+turn index=1 type=2 to=Swords Road side=1
+route next=500
+expect 1 | 13/192 | 5000 unit 0 | 50 unit 1, 0:10 type 0
+
+# two messages from another project, byte for byte (luka-dev's iap2-csm, tests/vectors.txt): turn 2, "B27",
+# follow the road, -90 degrees; then an update that names turn 258, which has no details, with
+# 1500 m to go
+turn raw 000600010002000500030500080004423237000006000bffa6
+expect 1 | 13/192 | 5000 unit 0 | 50 unit 1, 0:10 type 0
+route raw 000600000014000500010100110003486175707473747261c39f6500000c0005000000b4e095638000080007000005dc0006000d0102
+expect 1 | 0/0 | none | 15 unit 1, 0:10 type 0
+route list=2
+expect 1 | 11/0 | none | 15 unit 1, 0:10 type 0
+
+unplug
+expect 0 | 0/0 | none | none, none

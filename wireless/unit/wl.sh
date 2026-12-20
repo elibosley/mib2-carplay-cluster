@@ -1,0 +1,214 @@
+#!/bin/ksh
+# Wireless CarPlay on the unit (MU1427). Runs on the head unit, from the package folder that
+# wireless/unit.sh copies there (/mnt/ota/wlcp-card), so every step also works without the Mac:
+#   ksh /mnt/ota/wlcp-card/wl.sh install      put everything in place, at level "log"
+#   ksh /mnt/ota/wlcp-card/wl.sh level NAME   log, probe, arm, register or bridge, from the next restart
+#   ksh /mnt/ota/wlcp-card/wl.sh off          factory Bluetooth, and no menu part, from the next restart
+#   ksh /mnt/ota/wlcp-card/wl.sh on           back to the level that was set
+#   ksh /mnt/ota/wlcp-card/wl.sh remove       everything back as it was (logs and pairing stay)
+#   ksh /mnt/ota/wlcp-card/wl.sh status       read-only
+#
+# The levels are steps of getting it going on this firmware. Up to "register" only the Bluetooth
+# program is started with an add-on library that does a little more each time:
+#   log       looks and writes a log          probe   also follows the unit's own iPhone service
+#   arm       gets ready to add a service     register  adds the wireless CarPlay service
+#   bridge    everything: the library, the three background programs, the menu part
+# "arm" ends the Bluetooth program at its start if the unit does not work as "probe" checks, so arm,
+# register and bridge are only set once the level before has passed: its library says so in its log, and
+# the Bluetooth program then ran for 90 seconds and was not started again. That is in memory: go to the
+# next level before the unit is restarted. What passed is kept in BT_PROVEN, for these libraries only.
+# The menu part is the cluster jar with the wireless classes added, in the place of the cluster jar,
+# so lsd.sh and gate.sh stay as they are. The Bluetooth program itself is put in place and taken away
+# by the project's own installer, wlcp/wlcp.sh, which keeps and checks the factory file.
+#
+# No awk here, and every path and command names the processor it means.
+PKG=${0%/*}
+[ "$PKG" = "$0" ] && PKG=.
+N=/net/mmx
+APP=$N/mnt/app
+P=$N/mnt/persist/wlcp
+LEVELS=$APP/wlcp/level
+LOGS=$N/mnt/ota/wlcp/logs
+CP=$APP/cpnav
+JAR=$CP/cpnav-cluster.jar
+STARTS=$N/mnt/ota/cpnav/hmi_starts
+RAM=$N/ramdisk/wlcp
+
+say() { echo "$*"; }
+stop() { say "STOP: $*"; on -f mmx mount -ur /mnt/app > /dev/null 2>&1; exit 1; }
+sha() {
+    set -- $(on -f rcc /usr/bin/sha1sum "$1" 2>/dev/null)
+    echo "$1"
+}
+flush() { on -f mmx /bin/sync > /dev/null 2>&1; }
+# copy $1 to $2 through $2.new: $2 is only replaced by a checked copy
+put() {
+    want=$(sha "$1")
+    rm -f "$2.new"
+    if [ -z "$want" ] || ! cp "$1" "$2.new" || [ "$(sha "$2.new")" != "$want" ]; then
+        rm -f "$2.new"
+        return 1
+    fi
+    mv -f "$2.new" "$2" && [ "$(sha "$2")" = "$want" ]
+}
+writable() { on -f mmx mount -uw /mnt/app > /dev/null 2>&1 || stop "/mnt/app cannot be made writable"; }
+readonly_again() { flush; on -f mmx mount -ur /mnt/app > /dev/null 2>&1; }
+
+# every file of the package against SHA1SUMS, before anything on the unit changes
+check_package() {
+    count=0
+    [ -f $PKG/SHA1SUMS ] || stop "SHA1SUMS is missing in the package"
+    while read want f; do
+        [ -n "$f" ] || continue
+        count=$((count + 1))
+        [ "$(sha $PKG/$f)" = "$want" ] || stop "$f in the package is damaged or missing; nothing was changed"
+    done < $PKG/SHA1SUMS
+    [ $count -ge 19 ] || stop "SHA1SUMS is incomplete; nothing was changed"
+}
+
+level_of() {
+    L=
+    [ -f $P/BT_LEVEL ] && read L < $P/BT_LEVEL
+    echo "$L"
+}
+
+# which libraries are installed
+libs() {
+    echo "$(sha $LEVELS/libwlcp_bthook.so).$(sha $LEVELS/libwlcp_bthook_probe.so).$(sha $LEVELS/libwlcp_bthook_reg.so).$(sha $APP/wlcp/bt/libwlcp_bthook_bridge.so)"
+}
+
+# the Bluetooth program of this start of the unit: started once with the library, and alive for 90 seconds
+steady() {
+    c=
+    [ -f $RAM/bt-count ] && read c < $RAM/bt-count
+    [ "$c" = 1 ] && [ ! -e $RAM/bt-pending ] && [ ! -e $RAM/bt-off ]
+}
+
+# the highest level that passed with the installed libraries, now or earlier: 0, 2 probe, 3 arm, 4 register
+proven() {
+    best=0
+    with=
+    [ -f $P/BT_PROVEN ] && read best with < $P/BT_PROVEN
+    case "$best" in [234]) ;; *) best=0 ;; esac
+    [ "$with" = "$(libs)" ] || best=0
+    now=0
+    if steady && [ ! -e $RAM/libs-replaced ]; then
+        [ -e $RAM/bt-probe-ok ] && now=2
+        grep "level 2a done" $RAM/bthook.log > /dev/null 2>&1 && now=3
+        grep "level 2b done" $RAM/bthook.log > /dev/null 2>&1 && now=4
+    fi
+    [ $now -gt $best ] && best=$now
+    echo $best
+}
+
+# the cluster jar with (wireless) or without (cable) the wireless classes; the arrows over the cable are in both
+# WL_JAR remembers the jar put in here, so that it is still known as ours when the package has been replaced.
+# Status 2: the unit has another cluster jar (another version of the arrows add-on than in the package).
+jar() {
+    src=$PKG/cpnav-cluster-$1.jar
+    now=$(sha $JAR)
+    [ "$now" = "$(sha $src)" ] && return 0
+    ours=
+    [ -f $P/WL_JAR ] && read ours < $P/WL_JAR
+    if [ "$now" != "$(sha $PKG/cpnav-cluster-cable.jar)" ] && [ "$now" != "$(sha $PKG/cpnav-cluster-wireless.jar)" ] &&
+        { [ -z "$ours" ] || [ "$now" != "$ours" ]; }; then
+        [ $1 = cable ] && return 0    # some other version: not ours to change
+        [ -f $JAR ] && return 2
+        return 1
+    fi
+    [ -f $JAR ] && [ -f $CP/gate.sh ] || return 1
+    if [ $1 = wireless ]; then
+        sha $src > $P/WL_JAR
+        [ -s $P/WL_JAR ] || return 1
+    fi
+    put $src $JAR || return 1
+    echo 0 > $STARTS
+}
+
+set_level() {
+    case "$1" in log|probe|arm|register|bridge) ;; *) stop "the levels are log, probe, arm, register and bridge" ;; esac
+    [ -d $P ] && [ -f $LEVELS/libwlcp_bthook.so ] || stop "not installed; run: wl.sh install"
+    best=$(proven)
+    case "$1" in arm) need=2; before=probe ;; register) need=3; before=arm ;; bridge) need=4; before=register ;; *) need=0 ;; esac
+    [ $best -gt 0 ] && echo "$best $(libs)" > $P/BT_PROVEN
+    [ $best -ge $need ] || stop "level $before has not passed on this unit yet: set it, restart, wait two minutes, then set $1 before the next restart (a Bluetooth program that ended by itself has not passed). The level is unchanged"
+    writable
+    if [ $1 = bridge ]; then
+        jar wireless
+        case $? in
+            0) ;;
+            2) stop "the cluster jar on the unit is not the one in this package (another version of the arrows add-on): on the Mac run tools/unit-ssh.sh push, make -C wireless package and wireless/unit.sh copy first. The level is unchanged" ;;
+            *) stop "the menu part did not go in: is the arrows add-on on the unit? The level is unchanged" ;;
+        esac
+    else
+        jar cable || stop "the cluster jar could not be put back. The level is unchanged"
+    fi
+    echo $1 > $P/BT_LEVEL
+    readonly_again
+    [ "$(level_of)" = $1 ] || stop "the level could not be written"
+    say "Level $1 from the next restart (hold the power button about 10 seconds)."
+}
+
+case "$1" in
+install)
+    check_package
+    writable
+    mkdir -p $LEVELS $P $LOGS
+    before=$(libs)
+    for l in libwlcp_bthook libwlcp_bthook_probe libwlcp_bthook_reg; do
+        put $PKG/level/$l.so $LEVELS/$l.so || stop "$l.so did not copy"
+    done
+    # other libraries than before start again at "log", and what the old ones wrote since the last restart says nothing
+    if [ "$before" != "$(sha $PKG/level/libwlcp_bthook.so).$(sha $PKG/level/libwlcp_bthook_probe.so).$(sha $PKG/level/libwlcp_bthook_reg.so).$(sha $PKG/wlcp/payload/bt/libwlcp_bthook_bridge.so)" ]; then
+        rm -f $P/BT_PROVEN
+        [ -d $RAM ] && : > $RAM/libs-replaced
+        jar cable || stop "the cluster jar could not be put back; the Bluetooth program is unchanged"
+        echo log > $P/BT_LEVEL
+    fi
+    # the level first: the installer's last step switches the add-on on
+    [ -n "$(level_of)" ] || echo log > $P/BT_LEVEL
+    [ -n "$(level_of)" ] || stop "the level could not be written; the Bluetooth program is unchanged"
+    /bin/ksh $PKG/wlcp/wlcp.sh wl-install
+    rc=$?
+    readonly_again
+    [ $rc = 0 ] || { say "STOP: the Bluetooth part was not installed, see above."; exit 1; }
+    rm -f $P/HMI_DISABLED    # like BT_DISABLED, which the installer has removed
+    say "Installed at level $(level_of). Restart the unit: hold the power button about 10 seconds." ;;
+level) set_level "$2" ;;
+off)
+    mkdir -p $P
+    echo off > $P/BT_DISABLED
+    echo off > $P/HMI_DISABLED
+    [ -e $P/BT_DISABLED ] && [ -e $P/HMI_DISABLED ] || stop "the switches could not be written"
+    flush
+    say "Off from the next restart: the factory Bluetooth program, and no menu part." ;;
+on)
+    rm -f $P/BT_DISABLED $P/HMI_DISABLED
+    [ ! -e $P/BT_DISABLED ] && [ ! -e $P/HMI_DISABLED ] || stop "the switches could not be removed"
+    flush
+    say "On from the next restart, at level $(level_of)." ;;
+remove)
+    writable
+    jar cable || say "NOTE: the cluster jar still has the wireless classes; they do nothing without the rest."
+    rm -rf $LEVELS
+    /bin/ksh $PKG/wlcp/wlcp.sh wl-uninstall
+    rc=$?
+    [ $rc = 0 ] && rm -f $P/BT_LEVEL $P/BT_PROVEN $P/WL_JAR $P/HMI_DISABLED
+    readonly_again
+    [ $rc = 0 ] || { say "STOP: the factory Bluetooth program was not put back, see above."; exit 1; }
+    say "Removed. Restart the unit: hold the power button about 10 seconds." ;;
+status)
+    say "level: $(level_of)"
+    case $(proven) in 2) say "passed: probe" ;; 3) say "passed: probe, arm" ;; 4) say "passed: probe, arm, register" ;; *) say "passed: none yet" ;; esac
+    if [ -e $P/BT_DISABLED ]; then say "switched off (wl.sh on)"
+    elif steady; then say "since the last restart: the Bluetooth program runs steadily with the library"
+    elif [ -e $RAM/bt-count ]; then say "since the last restart: the Bluetooth program has not yet run for 90 seconds, or it ended by itself"; fi
+    s=$(sha $JAR)
+    if [ "$s" = "$(sha $PKG/cpnav-cluster-wireless.jar)" ]; then say "cluster jar: with the wireless menu part"
+    elif [ "$s" = "$(sha $PKG/cpnav-cluster-cable.jar)" ]; then say "cluster jar: arrows over the cable only"
+    else say "cluster jar: another version ($s)"; fi
+    /bin/ksh $PKG/wlcp/wlcp.sh wl-status ;;
+*)
+    say "usage: wl.sh install | level NAME | off | on | remove | status"
+    exit 1 ;;
+esac

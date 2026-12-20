@@ -16,6 +16,11 @@
 - `libcpnav` may only write data in `mm-ipod`'s modules: the unit refuses to make their code
   writable. Any message the accessory asks the iPhone for must be in the driver's message table, or
   each one costs the driver a receive buffer and CarPlay stops (`docs/mm-ipod-hook.md`).
-- Test changes to `libcpnav` with `make real-test`, which runs the unit's own iAP2 driver. The
-  fakes in `libcpnav/src/test.c` do not show driver bugs.
+- Test changes to `libcpnav` with `make real-test`, which runs the built library in the unit's own
+  iAP2 driver. The fakes in `libcpnav/src/test.c` do not show driver bugs.
+- `make drive` takes that run through to the cluster. New iPhone behaviour (a log from the car, for
+  example) goes into `libcpnav/test/drive.txt` with what the cluster must show.
 - The user has no scan tool (no VCDS, no OBDeleven); don't suggest one.
+- `wireless/` is a separate package. `make -C wireless -j6 check` must pass before it goes to the unit, and
+  it must not change `libcpnav/`, `cluster/`, `installer/` or `tools/`. Don't weaken the order of the levels in
+  `wireless/unit/wl.sh`: `arm` can stop the car's Bluetooth when `probe` has not passed.

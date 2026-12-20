@@ -30,6 +30,7 @@ public final class RgParser {
     private static final int ROAD = 512;
     private static final int NEXT_ROAD = 1024;
     private static final int SOURCE = 2048;
+    private static final int ANGLE = 4096;
 
     private RgParser() {
     }
@@ -100,6 +101,7 @@ public final class RgParser {
             case MAN_INDEX: s.manIndex = (int) n; break;
             case MAN_TYPE: s.manType = (int) n; break;
             case SIDE: s.side = (int) n; break;
+            case ANGLE: s.angle = (int) n; break;
             case DIST_NEXT: s.distNext = n; break;
             case DIST_DEST: s.distDest = n; break;
             default: s.timeDest = n; break;
@@ -114,6 +116,7 @@ public final class RgParser {
         if (name.equals("man_index")) return MAN_INDEX;
         if (name.equals("man_type")) return MAN_TYPE;
         if (name.equals("side")) return SIDE;
+        if (name.equals("angle")) return ANGLE;
         if (name.equals("dist_next")) return DIST_NEXT;
         if (name.equals("dist_dest")) return DIST_DEST;
         if (name.equals("time_dest")) return TIME_DEST;

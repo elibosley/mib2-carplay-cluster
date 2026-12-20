@@ -1,0 +1,126 @@
+# Wireless CarPlay for MU1427
+
+A port of [chrzanowy/mhi2-wireless-carplay](https://github.com/chrzanowy/mhi2-wireless-carplay)
+(GPL-3.0-or-later, commit `dc326f7`) from firmware MU1161 to this unit's MU1427 (`MHI2_ER_VWG11_K3342_1`,
+800x480, analogue dials), together with the arrows add-on of this repository.
+
+**State on 2026-12-18: built and tested at the desk, never run in a car.** The original is in daily use
+on MU1161. Nobody was found who runs built-in wireless CarPlay on MU1427.
+
+## What it consists of
+
+| Part | What it does | Origin |
+| --- | --- | --- |
+| `libwlcp_bthook*.so` | Loaded into the unit's Bluetooth program `btstack`; offers wireless CarPlay to the phone | The project's libraries with the addresses changed to this `btstack` (`port/retarget.py`); no code was recompiled |
+| `wlcpd`, `airplayd`, `wlcp-bonjour` | Talk to the phone over Bluetooth and Wi-Fi, show the picture, play the sound | The project's, unchanged; only the settings differ (screen size, no map between the dials) |
+| Menu part (Java) | Makes the unit's menus treat the wireless phone like one on the cable | The project's, with the changes in `port/hmi.py` |
+| `route/WirelessRoute.java` | The route arrows during a wireless session | New. It writes the same object as `libcpnav`, so the dials don't know the difference |
+| `unit/wl.sh` | Install, levels, off, remove, status, on the unit | New. The Bluetooth program is replaced and restored by the project's own installer |
+
+The menu part is added to our cluster jar. `lsd.sh`, `gate.sh` and the cable arrows stay as they are.
+
+## Build and test
+
+Needs Docker, and the files that `make firmware` and `make check` in the folder above leave behind.
+
+```sh
+make -C wireless image
+make -C wireless fetch            # the pinned sources, once
+make -C wireless firmware BACKUP=/path/to/MU1427-...
+make -C wireless -j6 check        # everything below; also builds build/wireless/package
+make -C wireless card-full        # all of the project's installer tests; about 5 minutes, run it after changes to port/card.py
+```
+
+| Check | What it shows |
+| --- | --- |
+| `hook-host`, `crosscheck`, `thunk` | The project's tests of the library; every address of this `btstack` found twice, in two ways |
+| `emu-*` | The libraries loaded into this unit's real `btstack` file under emulation: they accept it, and refuse a changed one |
+| `hmi`, `drive` | The menu part against this unit's classes; the combined jar on the unit's kind of Java, with the gauge add-on's own tests |
+| `route` | The arrows come out the same over Wi-Fi as over the cable |
+| `card-quick`, `card-full` | The project's installer tests on the ported installer |
+| `sim`, `rescue`, `mac` | `wl.sh`, the installer, the levels and the rescue card on a simulated unit; the Mac commands against one |
+
+`test/card.sh` runs the project's installer tests as a normal user and changes one line of their stand-in
+`airplayd`, which otherwise exits at once in any POSIX shell (the comment there says why). Nothing that goes to
+the unit is changed for the tests.
+
+In `emu-*` the code of `btstack` and of the library is real, but QNX and the unit's C++ framework are
+stand-ins, and only the part of the start around the library runs. `wlcpd`, `airplayd` and `wlcp-bonjour` have
+never run at the desk as the programs that go to the unit: their settings and the functions they need are checked.
+
+None of this shows radio, Wi-Fi, picture, sound or Apple's chip at work. Only the car can.
+
+## In the car
+
+Get the arrows over the cable working first, so that a problem has one possible cause. Park, join the
+car's hotspot with the Mac, and have the iPhone paired with the car for calls.
+
+```sh
+wireless/unit.sh check       # changes nothing; please keep the output
+wireless/unit.sh copy        # the package goes to /mnt/ota/wlcp-card; nothing uses it yet
+wireless/unit.sh install     # in place, at level "log"
+```
+
+Then one level at a time. After each step restart the unit (hold the power button about 10 seconds), wait
+two minutes, make a call over Bluetooth, run `wireless/unit.sh logs` and set the next level, all **before the
+next restart**: up to `register` the library's log is in memory, and that log is how the next level knows
+the one before passed.
+
+| Level | What is new | Passed when the log says | If not |
+| --- | --- | --- | --- |
+| `log` | The library only looks | `identity ok`, then the list of slots | `identity mismatch`: stop, the library does nothing |
+| `probe` | Checks what the next level relies on | `PROBE PASSED` | `FAIL:` lines name the reason: stop |
+| `arm` | The library is in the program's path, but asks nothing of it | `level 2a done` | Bluetooth restarts by itself with the factory program |
+| `register` | The car offers wireless CarPlay; a phone that tries is refused | `level 2b done` | as above |
+| `bridge` | Everything. Switch on the car's WLAN hotspot and unplug the cable | CarPlay appears | `unit.sh logs` |
+
+Set a level with `wireless/unit.sh level NAME`. `arm`, `register` and `bridge` are refused until the one
+before has passed on this unit: the line in the log, and then 90 seconds without the Bluetooth program ending.
+`unit.sh status` shows it. Other libraries than before start again at `log`.
+
+After `tools/unit-ssh.sh push` (an update of the arrows add-on), the unit has the cluster jar without the
+menu part again. Run `make -C wireless package`, then `unit.sh copy` and `unit.sh level bridge`. With the
+old package, `level bridge` refuses, so the update isn't undone.
+
+## Ways back
+
+- `wireless/unit.sh off`: the factory Bluetooth program, and no menu part, from the next restart. `on` undoes it.
+- `wireless/unit.sh remove`: the factory Bluetooth program and the cluster jar are put back. Logs and pairing stay.
+- Without the Mac, in any shell on the unit: `ksh /mnt/ota/wlcp-card/wl.sh off` (or `remove`).
+- Without hotspot and SSH (possible from `bridge` on): the rescue card, below. Try it in the car before `bridge`.
+  Telnet over a USB network adapter (`tools/unit-ssh.sh usb`) is the other way in, with the same command.
+- By itself: if the Bluetooth program ends within 90 seconds, the factory one runs until the next restart.
+  If the menus don't start, `gate.sh` leaves the cluster jar out, as for the arrows add-on.
+
+Hands-free calls go through the same Bluetooth program. That is what each level's test call is for.
+
+### Rescue card
+
+An M.I.B. SD card that switches wireless CarPlay off from the unit's own menu, like `unit.sh off`. It deletes
+and replaces nothing, and works even if the package on the unit is gone.
+
+```sh
+wireless/rescue-card.sh /Volumes/<card>         # changes only mod/custom.sh, and keeps the old one
+wireless/rescue-card.sh /Volumes/<card> undo    # the card as it was
+```
+
+In the car: card in slot 1, M.I.B. menu, Advanced Settings, Run Custom Script, "Run /mod/custom.sh from m.i.b. SD".
+Wait for `OK: wireless CarPlay is OFF from the next restart`, then restart the unit. `unit.sh on` undoes it.
+
+- Dry run before anything wireless is installed: it must say `wireless CarPlay is not on this unit`.
+- It also saves the logs: on the unit, and in `rescue-logs/` on the card if the unit lets it write there. The
+  original project reports that MU1427 may refuse that; switching off doesn't depend on it.
+- It needs a working menu. If the menus don't start, `gate.sh` leaves our jar out at the fourth start, and the
+  menu is back. It doesn't help if the unit doesn't start at all.
+
+## Known limits
+
+- The Wi-Fi chip is reported to be 2.4 GHz only.
+- The project's limits apply too: a second iPhone may take over the session, and the first session after a
+  short stop of the unit could fail in its earlier versions.
+- The project's settings page in the radio is left out, because it needs the companion project.
+
+## Licence
+
+The sources are fetched at build time and are not in this repository. Everything in this folder, and the jar and
+libraries built from it, is GPL-3.0-or-later, like the project.

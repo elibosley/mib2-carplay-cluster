@@ -7,14 +7,20 @@ Stock, the cluster shows only "Apple CarPlay" for CarPlay audio and no turn arro
 Maps. This add-on adds:
 
 - **Track text:** title, artist and album of the CarPlay track in the cluster's media line.
-- **Turn arrows:** the next turn, the distance bar and the road name from the iPhone's route,
-  in the cluster's navigation view.
+- **Turn arrows:** the next turn, its distance (with the bar close to it) and the road name from
+  the iPhone's route, in the cluster's navigation view. A roundabout shows the real direction out
+  when the iPhone sends the exit angle.
+- **Arrival:** remaining distance and travel time.
+
+The car's own navigation comes first: when it starts a route, the CarPlay route gives way.
 
 **Status (2026-12-18):** installed in the car. The cluster jar loads and CarPlay still works.
 This unit turned out to show the song text without the add-on, so what the add-on is for is the
 arrows. They have not been seen yet: the unit refused the way earlier libraries hooked the iPhone
-driver. The current library (cpnav 5) needs no code patch and passes inside the unit's own driver
-off the car (`make real-test`). It has not been in the car.
+driver. The current library (cpnav 6) needs no code patch. Off the car a whole drive passes
+(`make drive`): a pretend iPhone, the unit's own driver with the `libcpnav.so` that goes on the unit,
+and the jar in front of the unit's own cluster classes on IBM's J9. Neither has been in the car. Only
+the car can show whether a real iPhone accepts the identification, and what the cluster draws.
 
 ## How it works
 
@@ -36,7 +42,9 @@ iPhone --iAP2--> mm-ipod + libcpnav.so --PPS /ramdisk/pps/cpnav/rg--> HMI (J9) +
    [MacsInSpace/mib2-android-auto-vc](https://github.com/MacsInSpace/mib2-android-auto-vc)
    (Android Auto data to the cluster, plus CarPlay track text), adapted to K3342 and extended by
    the `cpnav` overlay (`cluster/overlay/`). The overlay reads the PPS object every 500 ms and
-   feeds CarPlay turns into the fork's NavigationHandler.
+   feeds CarPlay turns into the fork's NavigationHandler. For remaining distance and travel time
+   the build takes two classes out of the unit's `lsd.jar` and adds one call to each
+   (`cluster/hook/ArrivalHook.java`), so no VW code is kept here.
 3. **Installer, `installer/`.** Runs from the M.I.B. custom script. Before it changes anything,
    it checks every package file on the card against `mod/cpnav/SHA1SUMS` and every stock file it
    depends on by SHA-1. It copies through `.new` files and replaces a file only with a checked
@@ -96,19 +104,21 @@ had become 516301824. Its track text updated only when you re-entered the media 
 | `tools/` | firmware import, packaging, copy to card, `lsd.sh` patcher, and the research tools used to read the firmware (IFS dump, ELF scan, iAP2 frames, AIO script simulation) |
 | `docs/iap2-route-guidance-spec.md` | iAP2 route guidance reference used for libcpnav |
 | `docs/mm-ipod-hook.md` | where the iPhone part hooks in, and a stock driver bug it has to avoid |
-| `docs/wireless-carplay.md` | wireless CarPlay: what the unit has, what is missing, what to try first |
+| `docs/wireless-carplay.md` | wireless CarPlay: what the unit has and what is missing |
+| `wireless/` | wireless CarPlay, a port of chrzanowy's project to MU1427 (GPL-3.0-or-later); separate from the add-on, not tried in the car yet |
 | `third_party/` | submodules pinned to the commits this was built and checked against |
 | `firmware/` | **not in git**: MU1427 files from the M.I.B. backup (`make firmware`) |
 
 ## Build and test
 
-Needs Docker. Everything runs offline in the `mibdev` image.
+Needs Docker. Everything runs offline in the `mibdev` image, except `make drive`, which runs the jar
+in IBM's J9 image (`ibm-semeru-runtimes`, downloaded once).
 
 ```sh
 git submodule update --init third_party/mib2-android-auto-vc
 make image
 make firmware BACKUP=/Volumes/MIB2/backup/MU1427-MHI2_ER_VWG11_K3342_1-AW7-MON04.11.1600063401
-make check        # libcpnav tests (also in the real driver), both jars + 202 host tests + stock checks, installer sim (dash, bash, mksh, posh)
+make check        # libcpnav tests, both jars + host tests + the jar on the unit's own classes + stock checks, a whole drive (libcpnav/test/drive.txt), installer sim (dash, bash, mksh, posh)
 make card CARD=/Volumes/MIB2
 ```
 
@@ -124,17 +134,30 @@ holding the power button about 10 seconds. Run the script again to save logs to
 `mod/cpnav/logs/`. Each log run also captures `pidin` and `sloginfo` from both processors, for
 the slow CarPlay start.
 
+Once the add-on is installed, an update needs no card. On the car's own hotspot:
+
+```sh
+make package
+tools/unit-ssh.sh push     # library and cluster jar, both checked before either is replaced
+tools/unit-ssh.sh logs     # after a drive: every log, into build/logs/<time>/
+```
+
 ## Open questions for the first car test
 
 - The fork's navigation classes were car-tested on P4521 firmware, not K3342. The K3342 classes
   match them member for member, but the arrows have not been seen on this cluster yet.
 - Whether the iPhone sends the driving side (0x5202 field 8). Without it, roundabouts are drawn
   anticlockwise until one maneuver carries it.
+- Where this cluster shows the remaining distance and travel time. On a Passat with analogue dials
+  they do not show together with the arrow
+  ([report](https://github.com/tomasz-twardzicki/MHI2-Carplay-Maps/issues/23)).
 - Whether QNX 6.5 runs the library's `.fini_array` at mm-ipod exit (the "route over" message). If
   it doesn't, the route still ends 5 s after the last message once `/proc/<pid>` has gone.
 
 ## Third-party code
 
+- [chrzanowy/mhi2-wireless-carplay](https://github.com/chrzanowy/mhi2-wireless-carplay), GPL-3.0-or-later:
+  fetched, changed and packed by `wireless/`. Nothing of it is in the add-on itself.
 - [MacsInSpace/mib2-android-auto-vc](https://github.com/MacsInSpace/mib2-android-auto-vc), MIT
   (fork of adi961/mib2-android-auto-vc). Submodule; changed at build time by
   `cluster/fixups.sh` and `cluster/overlay.sh`.
@@ -142,6 +165,10 @@ the slow CarPlay start.
   jar to compile against. Submodule, used only by `make firmware`.
 - DiPlay (github.com/shihabal3amri/DiPlay, GPL-3.0): the iAP2 route guidance details in `docs/`
   were read from it. No code was copied.
+- [tomasz-twardzicki/MHI2-Carplay-Maps](https://github.com/tomasz-twardzicki/MHI2-Carplay-Maps) and
+  [luka-dev/mib2q-carplay-rgi](https://github.com/luka-dev/mib2q-carplay-rgi), GPL-3.0: the
+  component declaration, the exit angle and its limits, and repeating the start request were learnt
+  from them. Both run in cars. No code was copied.
 - [MacsInSpace/mib-cluster-map](https://github.com/MacsInSpace/mib-cluster-map), GPL: its
   car-tested way of loading jars from `lsd.sh` (`-Xbootclasspath/p:`) is the model for the
   block here. No code was copied.

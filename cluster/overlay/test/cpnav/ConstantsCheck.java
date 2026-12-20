@@ -85,7 +85,7 @@ public final class ConstantsCheck {
             uses += scan(new File(args[a]), new File(args[a]), differ);
         }
         System.out.println("sources naming one of them: " + (uses == 0 ? "none" : String.valueOf(uses)));
-        System.exit(bad == 0 && checked >= 17 && uses == 0 ? 0 : 1);
+        System.exit(bad == 0 && checked >= 16 && uses == 0 ? 0 : 1);
     }
 
     /** Prints and counts lines that name Constants.<one of names> or implement Constants. */

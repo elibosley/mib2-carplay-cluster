@@ -1,4 +1,4 @@
-cpnav 2 - CarPlay track and turn arrows on the cluster (MIB2 High, MU1427)
+cpnav 2 - CarPlay track, turn arrows, distance and travel time on the cluster (MIB2 High, MU1427)
 
 Before the first install: SSH
   The cluster part changes how the screen starts, so it is only installed once SSH is on the

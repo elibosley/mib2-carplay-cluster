@@ -16,7 +16,8 @@ import java.io.FileOutputStream;
  * current turn at /ramdisk/pps/cpnav/rg. Every half second this class reads it
  * and hands it to the same NavigationHandler that draws Android Auto's turns, so
  * the cluster functions (RG status, arrow, distance) take the CarPlay route as
- * "the phone is guiding" (PhoneGuiding.active).
+ * "the phone is guiding" (PhoneGuiding.active). Remaining distance and travel time
+ * go through Arrival.
  *
  * Runs on the Android Auto target's own thread: the timer event arrives through
  * AndroidAutoTarget.gotEvent, like the unit's other target timers. Every call is
@@ -193,6 +194,7 @@ public final class CarPlayRoute implements RouteTracker.Sink {
     // ---- RouteTracker.Sink: the cluster
 
     public void started() {
+        Arrival.set(-1, -1);
         guiding = true; // first, so the cluster functions woken below see it
         boolean ok = false;
         try {
@@ -210,7 +212,12 @@ public final class CarPlayRoute implements RouteTracker.Sink {
     }
 
     public void distance(int meters) {
-        this.handler.handleUpdateNextTurnDistanceEvent(meters, -1);
+        this.handler.carPlayDistance(meters);
+    }
+
+    public void destination(int meters, int seconds) {
+        Arrival.set(meters, seconds);
+        this.handler.carPlayDestinationChanged();
     }
 
     public void stopped(String reason) {
@@ -221,6 +228,11 @@ public final class CarPlayRoute implements RouteTracker.Sink {
             guiding = false;
             this.handler.phoneRouteStopped();
         }
+    }
+
+    public void handedOver() {
+        guiding = false;
+        this.handler.carRouteTookOver();
     }
 
     public void log(String line) {
@@ -264,9 +276,11 @@ public final class CarPlayRoute implements RouteTracker.Sink {
         return false;
     }
 
+    /** The car's own navigation guides a route (1) or works one out (2); nothing of ours sets this. */
     private static boolean nativeGuiding() {
         try {
-            return APIFactory.getAPIFactory().getNavigationService().getRouteGuidanceState() == 1;
+            int state = APIFactory.getAPIFactory().getNavigationService().getRouteGuidanceState();
+            return state == 1 || state == 2;
         } catch (Throwable t) {
             return false;
         }

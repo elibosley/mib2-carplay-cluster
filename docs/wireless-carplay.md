@@ -1,14 +1,25 @@
 # Wireless CarPlay on this unit: what is there and what is missing
 
-State on 2026-12-18, from reading the MU1427 files and the xcertplay project's recordings of a
-wireless session (GPL-3.0). Nothing here has been tried on the unit.
+State on 2026-12-18, from reading the MU1427 files, the xcertplay project's recordings of a wireless
+session (GPL-3.0), and the projects listed below. Nothing here has been tried on the unit.
+
+**The port of chrzanowy's project is built: see [`wireless/README.md`](../wireless/README.md)** for what
+it is, how it is tested and the order for the car. This page keeps what was found out about the unit.
 
 ## In short
 
-The radios, the Apple authentication chip and most of the iAP2 messages are there. Three programs
-are missing pieces, and one open question can stop the whole idea: the unit's AirPlay library cannot
-do Apple's pairing, and every wireless session recorded by xcertplay uses it. Answer that question
-first, with a phone, before building the rest.
+Wireless CarPlay runs on other MIB2 High firmwares, so the hardware family can do it. Nobody was
+found running it on MU1427. The stock AirPlay library cannot do Apple's pairing, and the working
+projects all add it: either their own AirPlay receiver, or a pairing program beside the stock one.
+
+## Who has it working
+
+| Project | Firmware | How |
+| --- | --- | --- |
+| chrzanowy/mhi2-wireless-carplay (GPL-3.0-or-later, full source) | VW MU1161 only | Own receiver, own iAP2 program, hook in `btstack` |
+| omonob/VW-MHI2-Wireless-Carplay-Maps V3.2 (no source) | MU1102, MU1367, Skoda MU1440 | Own receiver, hook in `btstack`. Issue 43: MU1427 is not supported, do not force it |
+| tomasz-twardzicki/MHI2-Carplay-Maps v1.6.1 | MU1367 | omonob's receiver, with permission. The MU1427 release has no wireless |
+| congobg/MHI2Q_WiFi_CarPlay | Audi MHI2Q (a different processor), MU0917 | Stock receiver (210.81) plus a pairing program |
 
 ## Already on the unit
 
@@ -20,7 +31,7 @@ first, with a phone, before building the rest.
 | Authentication | The Apple chip, through `ipod-acp-i2c.so`, independent of USB |
 | AirPlay | `libairplay.so` 210.81 announces `_airplay._tcp` on port 5000 and has `/info` and `/auth-setup` |
 
-## Missing
+## Missing in the factory software
 
 1. **An iAP2 transport over Bluetooth.** `mm-ipod` has only `usbdevice` and `usbhost`. A new
    `ipod-transport-<name>.so` over `/dev/iapDevice` would load with `-t <name>`. The route guidance
@@ -33,26 +44,33 @@ first, with a phone, before building the rest.
    It has no wireless method: its `WIRELESS` and `WLAN` strings are a USB class name and a software
    update source.
 
-## The open question: pairing
+The port brings its own programs for all three and leaves the driver alone.
 
-In both recordings the phone does `/pair-setup` and `/pair-verify` before `/auth-setup`.
-`libairplay.so` has only `/auth-setup`. The unit announces features `0x444C0B80,0x1`; xcertplay
-announces `0x44540380,0x61`. The phone may skip pairing when the receiver does not announce it, or it
-may refuse. Neither recording shows which.
+## Pairing
 
-If it refuses, the choice is to add pairing and encryption in front of the stock library, or to
-replace the AirPlay receiver. Both are much larger than everything else here.
+In both xcertplay recordings the phone does `/pair-setup` and `/pair-verify` before `/auth-setup`.
+`libairplay.so` has only `/auth-setup`. No report was found of an iPhone starting wireless CarPlay
+without pairing, so plan on adding it. The projects above show two ways to do that.
+
+## What the port relies on, found in the backup
+
+| Point | Result |
+| --- | --- |
+| `btstack` | Every function and data address the project uses was found in this unit's file, in two independent ways |
+| Firewall | `pf.conf` loads its rules from `/etc/pf.data.default`, and the project's code finds its one right place in all of the unit's rule files |
+| Hotspot | `uap0` 10.173.189.1, addresses .10 to .99, `dnsmasq` started without arguments, as the project expects |
+| Tools and libraries | All found. Every function the programs and libraries ask for is exported by the unit's own libraries. The C library, `ksh` and the early tools are in the two boot images of `MMX_fs0.bin`, at 0x160000 and 0x760000: an Android boot header, then zlib data from 0x800 on |
+
+`wireless/unit.sh check` asks the unit about the rest, without changing anything.
+
+## Known limits
+
+- The Wi-Fi chip is reported to be 2.4 GHz only (MacsInSpace/mib-cluster-map). Others run CarPlay on
+  it, on channel 11.
+- Users report slow or unstable first connections, and a hotspot that must be switched on by hand.
 
 ## Order of work
 
-1. **Look (read only, on the unit).** Does `/dev/iapDevice` exist, is iAP over Bluetooth switched on
-   (`bluetooth.enableIap`, `iapEnabled`: no file in the backup sets them), and which band and channel
-   does the hotspot use?
-2. **Answer the pairing question.** Give the phone a wireless start pointing at a small test receiver
-   that announces exactly what the unit announces, and see whether it pairs, skips or refuses. This
-   needs an MFi authentication answer, so it has to use the unit's chip.
-3. **Only if it skips pairing:** the Bluetooth transport, then the start message, then starting
-   `dio_manager`.
-
-The hotspot probably runs at 2.4 GHz only (from a string in `connectionmanager`, not confirmed). That
-would share the air with Bluetooth and may make video less smooth.
+1. **Test the route arrows over USB first.**
+2. **`wireless/unit.sh check`** on the unit, read only.
+3. **The levels** in `wireless/README.md`, one at a time.

@@ -82,7 +82,8 @@ static push_fn f_push;
 static ident_fn orig_sendmsgs, orig_recvmsgs, orig_last;
 
 static void *g_ctx;       /* the driver's context, from the identification builders */
-static u32 g_link_gen;    /* counts link set-ups (SYN) */
+static volatile u32 g_link_gen; /* counts link set-ups (SYN) */
+static volatile int g_answered; /* a route guidance message came in on this link */
 static u32 g_hook_msgs;   /* control messages seen, counted up to HOOK_PROVEN_MSGS */
 static int g_disable_ident; /* set after IdentificationRejected */
 static int g_ident_added;   /* our additions were in the last IdentificationInformation */
@@ -210,15 +211,21 @@ static void getstr(char *dst, u32 cap, const u8 *p, u32 n)
 
 /* ------------------------------------------------------------------ identification */
 
-/* RouteGuidanceDisplayComponent (IdentificationInformation param 30), as DiPlay declares it */
+/* RouteGuidanceDisplayComponent (IdentificationInformation param 30). The values are those of
+ * MHI2-Carplay-Maps for MU1427 (github.com/tomasz-twardzicki/MHI2-Carplay-Maps): an iPhone
+ * accepted them through this same driver. */
+#define COMPONENT_ID 0x00, 0x10
 static const u8 rg_component[] = {
-    0x00, 0x06, 0x00, 0x00, 0x00, 0x2a,                         /* 0 Identifier = 42 */
-    0x00, 0x12, 0x00, 0x01, 'R', 'o', 'u', 't', 'e', 'G', 'u', 'i', 'd', 'a', 'n', 'c', 'e', 0x00,
-    0x00, 0x06, 0x00, 0x02, 0x00, 0x40,                         /* 2 MaxCurrentRoadNameLength 64 */
-    0x00, 0x06, 0x00, 0x04, 0x00, 0x40,                         /* 4 MaxAfterManeuverRoadNameLength 64 */
-    0x00, 0x06, 0x00, 0x06, 0x00, 0x08,                         /* 6 MaxGuidanceManeuverStorageCapacity 8 */
-    0x00, 0x06, 0x00, 0x07, 0x00, 0x40,                         /* 7 MaxLaneGuidanceDescriptionLength 64 */
-    0x00, 0x06, 0x00, 0x08, 0x00, 0x08,                         /* 8 MaxLaneGuidanceStorageCapacity 8 */
+    0x00, 0x06, 0x00, 0x00, COMPONENT_ID,                       /* 0 Identifier */
+    0x00, 0x22, 0x00, 0x01, 'R', 'o', 'u', 't', 'e', 'G', 'u', 'i', 'd', 'a', 'n', 'c', 'e',
+    'D', 'i', 's', 'p', 'l', 'a', 'y', 'C', 'o', 'm', 'p', 'o', 'n', 'e', 'n', 't', 0x00, /* 1 Name */
+    0x00, 0x06, 0x00, 0x02, 0x01, 0x00,                         /* 2 MaxCurrentRoadNameLength 256 */
+    0x00, 0x06, 0x00, 0x03, 0x01, 0x00,                         /* 3 MaxDestinationNameLength 256 */
+    0x00, 0x06, 0x00, 0x04, 0x01, 0x00,                         /* 4 MaxAfterManeuverRoadNameLength 256 */
+    0x00, 0x06, 0x00, 0x05, 0x01, 0x00,                         /* 5 MaxManeuverDescriptionLength 256 */
+    0x00, 0x06, 0x00, 0x06, 0x00, 0x06,                         /* 6 MaxGuidanceManeuverStorageCapacity 6 */
+    0x00, 0x06, 0x00, 0x07, 0x01, 0x00,                         /* 7 MaxLaneGuidanceDescriptionLength 256 */
+    0x00, 0x06, 0x00, 0x08, 0x00, 0x06,                         /* 8 MaxLaneGuidanceStorageCapacity 6 */
 };
 static const u8 ids_sent[] = {0x52, 0x00, 0x52, 0x03};             /* Start/StopRouteGuidanceUpdates */
 static const u8 ids_recv[] = {0x52, 0x01, 0x52, 0x02, 0x52, 0x04}; /* RG update, maneuver, lane */
@@ -298,7 +305,7 @@ static int my_last(void *ctx, void *pkt)
 
 static void send_start(void *ctx)
 {
-    static const u8 comp_id[] = {0x00, 0x2a};
+    static const u8 comp_id[] = {COMPONENT_ID};
     void *pkt;
     int r;
     pkt = f_pop(ctx);
@@ -306,7 +313,9 @@ static void send_start(void *ctx)
         cplog_sd("start: no free packet");
         return;
     }
-    if (f_blob(ctx, pkt, 0, comp_id, 2) || f_nodata(ctx, pkt, 1) || f_nodata(ctx, pkt, 2)) {
+    /* with the app's name (1), whether it supports guidance (2) and exit information (3) */
+    if (f_blob(ctx, pkt, 0, comp_id, 2) || f_nodata(ctx, pkt, 1) || f_nodata(ctx, pkt, 2) ||
+        f_nodata(ctx, pkt, 3)) {
         cplog_sd("start: could not build 0x5200");
         f_push(ctx, pkt);
         return;
@@ -320,12 +329,26 @@ static void send_start(void *ctx)
  * an ACK that the reading thread has to receive. So the start request gets its own thread. The
  * delay lets the driver handle AuthenticationSucceeded first. */
 #define START_DELAY_US 500000u
+/* The iPhone answers with its route state. A request it gets while it restores a route can go
+ * unanswered (seen in github.com/luka-dev/mib2q-carplay-rgi), so ask again until an
+ * answer comes: five times quickly, then every half minute for five minutes. */
+#ifndef START_QUICK_US
+#define START_QUICK_US 2000000u
+#endif
+#define START_SLOW_US 30000000u
+#define START_QUICK 5u
+#define START_TRIES 15u
 
 static void *start_thread(void *gen)
 {
+    u32 i;
     usleep(START_DELAY_US);
-    if ((u32)gen == g_link_gen)
+    for (i = 0; i < START_TRIES && (u32)gen == g_link_gen && !g_answered; i++) {
         send_start(g_ctx);
+        usleep(i < START_QUICK ? START_QUICK_US : START_SLOW_US);
+    }
+    if (i == START_TRIES && (u32)gen == g_link_gen && !g_answered)
+        cplog_sd("start: no answer to %u requests", i);
     return 0;
 }
 
@@ -347,9 +370,11 @@ struct maneuver {
     int valid;
     u32 index;
     u32 type;
-    int side; /* 0 right-hand traffic, 1 left-hand, -1 not sent */
+    int side;  /* 0 right-hand traffic, 1 left-hand, -1 not sent */
+    int angle; /* exit angle: 0 straight on, 90 right, -90 left, +-180 back; NO_ANGLE not sent */
     char road[96];
 };
+#define NO_ANGLE 1000
 static struct maneuver g_man[16];
 
 static struct {
@@ -362,8 +387,17 @@ static struct {
     char road[96];   /* current road */
     char source[64]; /* navigation app */
     u32 seq;
-    int have_next;   /* dist_next was sent for this route */
-} g_rg = {-1, 0, 0, 0, 0, -1, "", "", 0, 0};
+    int have_next, have_dest, have_time; /* dist_next, dist_dest, time_dest were sent */
+    int dist_index;  /* maneuver that dist_next belongs to, -1 none yet */
+} g_rg = {-1, 0, 0, 0, 0, -1, "", "", 0, 0, 0, 0, -1};
+
+/* nothing of a finished route may show when the next one starts */
+static void forget_route(void)
+{
+    g_rg.cur_index = -1;
+    g_rg.dist_index = -1;
+    g_rg.have_next = g_rg.have_dest = g_rg.have_time = 0;
+}
 
 /* the process that published last: only it may publish "route over" when it exits */
 static int g_owner_pid;
@@ -376,19 +410,21 @@ static struct maneuver *find_man(u32 index)
 
 static void publish(void)
 {
-    char buf[512];
+    char buf[640];
     struct maneuver *m = g_rg.cur_index >= 0 ? find_man((u32)g_rg.cur_index) : 0;
     int fd, n;
     g_rg.seq++;
     g_owner_pid = getpid();
     n = snprintf(buf, sizeof(buf),
                  "seq:n:%u\npid:n:%d\nstate:n:%d\nactive:n:%d\nman_index:n:%d\nman_type:n:%d\nside:n:%d\n"
-                 "dist_next:n:%lld\ndist_dest:n:%u\ntime_dest:n:%llu\neta:n:%llu\n"
+                 "angle:n:%d\ndist_next:n:%lld\ndist_dest:n:%lld\ntime_dest:n:%lld\neta:n:%llu\n"
                  "road::%s\nnext_road::%s\nsource::%s\n",
                  g_rg.seq, g_owner_pid, g_rg.state,
                  (g_rg.state == 1 || g_rg.state >= 3) ? 1 : 0,
-                 g_rg.cur_index, m ? (int)m->type : -1, m ? m->side : -1,
-                 g_rg.have_next ? (long long)g_rg.dist_next : -1LL, g_rg.dist_dest, g_rg.time_dest, g_rg.eta,
+                 g_rg.cur_index, m ? (int)m->type : -1, m ? m->side : -1, m ? m->angle : NO_ANGLE,
+                 g_rg.have_next ? (long long)g_rg.dist_next : -1LL,
+                 g_rg.have_dest ? (long long)g_rg.dist_dest : -1LL,
+                 g_rg.have_time ? (long long)g_rg.time_dest : -1LL, g_rg.eta,
                  g_rg.road, m ? m->road : "", g_rg.source);
     if (n <= 0)
         return;
@@ -406,7 +442,7 @@ static void on_rg_update(const u8 *p, u32 len)
 {
     u32 off = 0;
     char extra[200];
-    int xe = 0, was = g_rg.state;
+    int xe = 0, was = g_rg.state, new_dist = 0;
     extra[0] = 0;
     g_rg_updates++;
     while (off + 4 <= len) {
@@ -419,9 +455,9 @@ static void on_rg_update(const u8 *p, u32 len)
         case 0x01: if (n >= 1) g_rg.state = v[0]; break;
         case 0x03: getstr(g_rg.road, sizeof(g_rg.road), v, n); break;
         case 0x05: if (n >= 8) g_rg.eta = be64(v); break;
-        case 0x06: if (n >= 8) g_rg.time_dest = be64(v); break;
-        case 0x07: if (n >= 4) g_rg.dist_dest = be32(v); break;
-        case 0x0a: if (n >= 4) { g_rg.dist_next = be32(v); g_rg.have_next = 1; } break;
+        case 0x06: if (n >= 8) { g_rg.time_dest = be64(v); g_rg.have_time = 1; } break;
+        case 0x07: if (n >= 4) { g_rg.dist_dest = be32(v); g_rg.have_dest = 1; } break;
+        case 0x0a: if (n >= 4) { g_rg.dist_next = be32(v); g_rg.have_next = new_dist = 1; } break;
         case 0x0d: g_rg.cur_index = n >= 2 ? (int)be16(v) : -1; break;
         case 0x13: getstr(g_rg.source, sizeof(g_rg.source), v, n); break;
         default:
@@ -430,11 +466,15 @@ static void on_rg_update(const u8 *p, u32 len)
         }
         off += plen;
     }
+    if (g_rg.cur_index >= 0) {
+        /* the distance to the turn just passed says nothing about the next one */
+        if (g_rg.dist_index >= 0 && g_rg.cur_index != g_rg.dist_index && !new_dist)
+            g_rg.have_next = 0;
+        g_rg.dist_index = g_rg.cur_index;
+    }
     if (g_rg.state == 0 || g_rg.state == 2) {
-        /* route over: nothing of it may show when the next one starts */
-        g_rg.cur_index = -1;
-        g_rg.have_next = 0;
-        /* its maneuvers neither, in case the next route reuses their indexes; only when the
+        forget_route();
+        /* its maneuvers too, in case the next route reuses their indexes; only when the
          * route ends here, since the next route's maneuvers may arrive before its first 0x5201 */
         if (was != 0 && was != 2)
             memset(g_man, 0, sizeof(g_man));
@@ -456,6 +496,7 @@ static void on_maneuver(const u8 *p, u32 len)
     int xe = 0;
     memset(&m, 0, sizeof(m));
     m.side = -1;
+    m.angle = NO_ANGLE;
     extra[0] = 0;
     g_man_updates++;
     while (off + 4 <= len) {
@@ -469,14 +510,21 @@ static void on_maneuver(const u8 *p, u32 len)
         case 0x03: if (n >= 1) { m.type = v[0]; have_type = 1; } break;
         case 0x04: getstr(m.road, sizeof(m.road), v, n); break;
         case 0x08: if (n >= 1) m.side = v[0]; break;
+        case 0x0b:
+            if (n >= 2) {
+                int a = (short)be16(v);
+                if (a >= -180 && a <= 180)
+                    m.angle = a; /* 1000 and -1000 mean none */
+            }
+            break;
         default:
             if (xe < (int)sizeof(extra) - 16)
                 xe += snprintf(extra + xe, sizeof(extra) - xe, " %x:%u", pid, n);
         }
         off += plen;
     }
-    (g_man_updates <= SD_RG_LINES ? cplog_sd : cplog)("rx 5202 maneuver idx=%u type=%u side=%d road='%s' other:%s",
-         m.index, m.type, m.side, m.road, extra);
+    (g_man_updates <= SD_RG_LINES ? cplog_sd : cplog)("rx 5202 maneuver idx=%u type=%u side=%d angle=%d road='%s' other:%s",
+         m.index, m.type, m.side, m.angle, m.road, extra);
     if (g_man_updates <= 40)
         hexdump(g_man_updates <= SD_RG_LINES, "    5202 raw", p, len);
     if (have_index && have_type) {
@@ -509,7 +557,9 @@ static void hook_seen(u32 id)
 static void cpnav_on_msg(u32 id, const u8 *p, u32 len)
 {
     hook_seen(id);
-    if ((id >> 8) != 0x52 && id != 0x1d03)
+    if ((id >> 8) == 0x52)
+        g_answered = 1;
+    else if (id != 0x1d03)
         cplog("rx %04x (%u bytes)", id, len);
     switch (id) {
     case 0x1d00: /* StartIdentification: a new identification round */
@@ -619,6 +669,7 @@ static void on_syn(u8 seq, const u8 *p, u32 n)
     g_seen_accept = 0;
     g_seen_auth = 0;
     g_sent_start = 0;
+    g_answered = 0;
     cplog("link up, control session %u", g_rx.ctl);
 }
 
@@ -856,18 +907,18 @@ __attribute__((constructor)) static void cpnav_init(void)
     ts(&s, &ms);
     if (dir && dir[0])
         snprintf(g_logpath, sizeof(g_logpath), "%s/cpnav-%ld-%d.log", dir, time(0), getpid());
-    cplog_sd("cpnav 5 loaded into pid %d (uptime %lds)", getpid(), s);
+    cplog_sd("cpnav 6 loaded into pid %d (uptime %lds)", getpid(), s);
 }
 
 /* mm-ipod exits (iPhone unplugged): tell the cluster the route is over. Not in a forked child:
  * it inherits the route but is not the process talking to the iPhone. */
 __attribute__((destructor)) static void cpnav_fini(void)
 {
+    g_link_gen++; /* no more start requests: the driver is going away */
     if (!g_rg.seq || getpid() != g_owner_pid)
         return;
     g_rg.state = 0;
-    g_rg.cur_index = -1;
-    g_rg.have_next = 0;
+    forget_route();
     publish();
     cplog("exit: published route over");
 }

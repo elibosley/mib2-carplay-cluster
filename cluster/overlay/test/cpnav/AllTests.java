@@ -7,10 +7,13 @@ import java.util.List;
 public final class AllTests {
     private static int failures;
     private static int checks;
+    /** The iPhone sent no exit angle. */
+    private static final int NONE = 1000;
 
     public static void main(String[] args) throws Exception {
         parser();
         turnMap();
+        turnMapAngles();
         trackerNormalRoute();
         trackerWriterGone();
         trackerStale();
@@ -21,6 +24,8 @@ public final class AllTests {
         trackerRestartAndFirstReading();
         trackerNotShownLoggedOnce();
         trackerRetriesFailedCalls();
+        trackerDestination();
+        trackerAngles();
         System.out.println(checks + " checks, " + failures + " failed");
         System.exit(failures == 0 ? 0 : 1);
     }
@@ -51,7 +56,7 @@ public final class AllTests {
     static void parser() throws Exception {
         // exactly what libcpnav's publish() writes, as PPS hands it back
         RgState s = parse("@rg\nseq:n:12\npid:n:4567\nstate:n:1\nactive:n:1\nman_index:n:7\nman_type:n:33\n"
-                + "side:n:1\ndist_next:n:350\ndist_dest:n:12000\ntime_dest:n:900\neta:n:1766000000\n"
+                + "side:n:1\nangle:n:-90\ndist_next:n:350\ndist_dest:n:12000\ntime_dest:n:900\neta:n:1766000000\n"
                 + "road::N11\nnext_road::Sr\u00e1id an R\u00ed\nsource::Maps\n");
         check(s != null, "full object parses");
         eq(Long.valueOf(12), Long.valueOf(s.seq), "seq");
@@ -60,6 +65,7 @@ public final class AllTests {
         eq(Integer.valueOf(7), Integer.valueOf(s.manIndex), "man_index");
         eq(Integer.valueOf(33), Integer.valueOf(s.manType), "man_type");
         eq(Integer.valueOf(1), Integer.valueOf(s.side), "side");
+        eq(Integer.valueOf(-90), Integer.valueOf(s.angle), "angle");
         eq(Long.valueOf(350), Long.valueOf(s.distNext), "dist_next");
         eq(Long.valueOf(12000), Long.valueOf(s.distDest), "dist_dest");
         eq(Long.valueOf(900), Long.valueOf(s.timeDest), "time_dest");
@@ -88,6 +94,7 @@ public final class AllTests {
         eq(Long.valueOf(3), Long.valueOf(s.seq), "CRLF seq");
         eq(Integer.valueOf(-1), Integer.valueOf(s.manIndex), "negative index");
         eq(Integer.valueOf(-1), Integer.valueOf(s.side), "side unknown");
+        eq(Integer.valueOf(NONE), Integer.valueOf(s.angle), "an older libcpnav sends no angle");
         eq(Long.valueOf(-1), Long.valueOf(s.distNext), "garbage number stays unknown");
         eq(Integer.valueOf(4), Integer.valueOf(s.state), "[n] qualifier dropped");
         eq("", s.road, "deleted/empty road");
@@ -120,58 +127,116 @@ public final class AllTests {
     static void turnMap() {
         TurnMap.Turn t;
         for (int type = 0; type < 70; type++) {
-            check(TurnMap.map(type, true) != null && TurnMap.map(type, false) != null, "type " + type + " maps");
+            check(TurnMap.map(type, true, NONE) != null && TurnMap.map(type, false, NONE) != null, "type " + type + " maps");
         }
-        t = TurnMap.map(1, true);
+        t = TurnMap.map(1, true, NONE);
         check(t.event == TurnMap.EV_TURN && t.side == TurnMap.SIDE_LEFT, "1 left turn");
-        t = TurnMap.map(2, false);
+        t = TurnMap.map(2, false, NONE);
         check(t.event == TurnMap.EV_TURN && t.side == TurnMap.SIDE_RIGHT, "2 right turn");
-        t = TurnMap.map(28, true);
+        t = TurnMap.map(28, true, NONE);
         check(t.event == TurnMap.EV_ROUNDABOUT_ENTER_AND_EXIT && t.number == 1 && t.side == TurnMap.SIDE_LEFT && t.angle == 0,
                 "28 roundabout exit 1, clockwise in Ireland");
-        t = TurnMap.map(46, false);
+        t = TurnMap.map(46, false, NONE);
         check(t.event == TurnMap.EV_ROUNDABOUT_ENTER_AND_EXIT && t.number == 19 && t.side == TurnMap.SIDE_RIGHT,
                 "46 roundabout exit 19, anticlockwise on the right");
-        t = TurnMap.map(29, true);
+        t = TurnMap.map(29, true, NONE);
         check(t.number == 2, "29 is exit 2");
-        t = TurnMap.map(4, true);
+        t = TurnMap.map(4, true, NONE);
         check(t.event == TurnMap.EV_U_TURN && t.side == TurnMap.SIDE_RIGHT, "U-turn crosses to the right in Ireland");
-        t = TurnMap.map(4, false);
+        t = TurnMap.map(4, false, NONE);
         check(t.event == TurnMap.EV_U_TURN && t.side == TurnMap.SIDE_LEFT, "U-turn to the left on the right");
-        t = TurnMap.map(8, true);
+        t = TurnMap.map(8, true, NONE);
         check(t.event == TurnMap.EV_OFF_RAMP && t.side == TurnMap.SIDE_LEFT, "off-ramp on the left in Ireland");
-        t = TurnMap.map(22, false);
+        t = TurnMap.map(22, false, NONE);
         check(t.event == TurnMap.EV_OFF_RAMP && t.side == TurnMap.SIDE_LEFT, "22 highway off-ramp left");
-        t = TurnMap.map(23, true);
+        t = TurnMap.map(23, true, NONE);
         check(t.event == TurnMap.EV_OFF_RAMP && t.side == TurnMap.SIDE_RIGHT, "23 highway off-ramp right");
-        t = TurnMap.map(7, true);
+        t = TurnMap.map(7, true, NONE);
         check(t.event == TurnMap.EV_ROUNDABOUT_EXIT && t.side == TurnMap.SIDE_LEFT, "7 exit roundabout, left in Ireland");
-        t = TurnMap.map(6, true);
+        t = TurnMap.map(6, true, NONE);
         check(t.event == TurnMap.EV_ROUNDABOUT_ENTER, "6 enter roundabout");
-        t = TurnMap.map(13, true);
+        t = TurnMap.map(13, true, NONE);
         check(t.event == TurnMap.EV_SLIGHT_TURN && t.side == TurnMap.SIDE_LEFT, "13 keep left");
-        t = TurnMap.map(53, true);
+        t = TurnMap.map(53, true, NONE);
         check(t.event == TurnMap.EV_SLIGHT_TURN && t.side == TurnMap.SIDE_RIGHT, "53 change highway right");
-        t = TurnMap.map(47, true);
+        t = TurnMap.map(47, true, NONE);
         check(t.event == TurnMap.EV_SHARP_TURN && t.side == TurnMap.SIDE_LEFT, "47 sharp left");
-        t = TurnMap.map(25, true);
+        t = TurnMap.map(25, true, NONE);
         check(t.event == TurnMap.EV_DESTINATION && t.side == TurnMap.SIDE_RIGHT, "25 arrive right");
-        t = TurnMap.map(12, true);
+        t = TurnMap.map(12, true, NONE);
         check(t.event == TurnMap.EV_DESTINATION && t.side == TurnMap.SIDE_UNSPECIFIED, "12 arrive");
-        t = TurnMap.map(11, true);
+        t = TurnMap.map(11, true, NONE);
         check(t.event == TurnMap.EV_DEPART, "11 start route");
-        t = TurnMap.map(5, true);
-        check(t.event == TurnMap.EV_STRAIGHT, "5 follow road");
-        t = TurnMap.map(16, true);
-        check(t.event == TurnMap.EV_FERRY_BOAT, "16 ferry");
-        t = TurnMap.map(0, true);
-        check(t.event == TurnMap.EV_UNKNOWN, "0 no turn");
-        t = TurnMap.map(54, true);
+        t = TurnMap.map(5, true, NONE);
+        check(t.event == TurnMap.FOLLOW_ROAD, "5 follow road");
+        t = TurnMap.map(16, true, NONE);
+        check(t.event == TurnMap.EV_UNKNOWN, "16 off the ferry, no direction known");
+        t = TurnMap.map(0, true, NONE);
+        check(t.event == TurnMap.FOLLOW_ROAD, "0 no turn: follow the road");
+        t = TurnMap.map(54, true, NONE);
         check(t.event == TurnMap.EV_UNKNOWN, "54 unknown");
-        t = TurnMap.map(-1, true);
+        t = TurnMap.map(-1, true, NONE);
         check(t.event == TurnMap.EV_UNKNOWN, "-1 unknown");
-        check(TurnMap.map(2, true).equals(TurnMap.map(2, false)), "plain turns ignore the driving side");
-        check(!TurnMap.map(28, true).equals(TurnMap.map(28, false)), "roundabouts depend on the driving side");
+        check(TurnMap.map(2, true, NONE).equals(TurnMap.map(2, false, NONE)), "plain turns ignore the driving side");
+        check(!TurnMap.map(28, true, NONE).equals(TurnMap.map(28, false, NONE)), "roundabouts depend on the driving side");
+    }
+
+    static void angled(int type, boolean lht, int angle, int event, int side, int by) {
+        TurnMap.Turn t = TurnMap.map(type, lht, angle);
+        check(t.event == event && t.side == side && t.angle == by,
+                "type " + type + (lht ? " left" : " right") + "-hand traffic, angle " + angle + ": got " + t);
+    }
+
+    static void turnMapAngles() {
+        final int l = TurnMap.SIDE_LEFT;
+        final int r = TurnMap.SIDE_RIGHT;
+        final int u = TurnMap.SIDE_UNSPECIFIED;
+        final int ring = TurnMap.EV_ROUNDABOUT_ENTER_AND_EXIT;
+        // roundabouts: how far round, from the entry in the direction of travel
+        angled(29, true, 0, ring, l, 180);
+        angled(29, false, 0, ring, r, 180);
+        angled(28, true, -90, ring, l, 90);
+        angled(28, false, 90, ring, r, 90);
+        angled(30, true, 90, ring, l, 270);
+        angled(30, false, -90, ring, r, 270);
+        angled(31, true, 180, ring, l, 360);
+        angled(31, true, -180, ring, l, 360);
+        angled(31, false, 180, ring, r, 360);
+        angled(31, false, -180, ring, r, 360);
+        angled(29, true, NONE, ring, l, 0);
+        angled(29, true, -NONE, ring, l, 0);
+        angled(19, true, NONE, ring, l, 360);
+        angled(19, false, NONE, ring, r, 360);
+        check(TurnMap.map(30, true, 90).number == 3, "the exit number stays");
+        // a turn at the end of the road, drawn as it bends; not against its own name
+        angled(20, true, -45, TurnMap.EV_SLIGHT_TURN, l, 0);
+        angled(20, true, -90, TurnMap.EV_TURN, l, 0);
+        angled(20, true, -130, TurnMap.EV_SHARP_TURN, l, 0);
+        angled(20, true, 45, TurnMap.EV_TURN, l, 0);
+        angled(20, true, 0, TurnMap.EV_TURN, l, 0);
+        angled(21, true, 45, TurnMap.EV_SLIGHT_TURN, r, 0);
+        angled(21, true, 113, TurnMap.EV_SHARP_TURN, r, 0);
+        angled(21, true, -45, TurnMap.EV_TURN, r, 0);
+        // start of the route, off the ferry, change of motorway
+        angled(11, true, 10, TurnMap.EV_STRAIGHT, u, 0);
+        angled(11, true, 22, TurnMap.EV_STRAIGHT, u, 0);
+        angled(11, true, 23, TurnMap.EV_SLIGHT_TURN, r, 0);
+        angled(16, true, -67, TurnMap.EV_SLIGHT_TURN, l, 0);
+        angled(16, true, -68, TurnMap.EV_TURN, l, 0);
+        angled(51, true, 112, TurnMap.EV_TURN, r, 0);
+        angled(51, true, 180, TurnMap.EV_SHARP_TURN, r, 0);
+        angled(51, true, NONE, TurnMap.EV_STRAIGHT, u, 0);
+        // the side of ramps and U-turns
+        angled(8, true, 20, TurnMap.EV_OFF_RAMP, r, 0);
+        angled(8, true, 0, TurnMap.EV_OFF_RAMP, l, 0);
+        angled(9, true, -20, TurnMap.EV_SLIGHT_TURN, l, 0);
+        angled(9, true, NONE, TurnMap.EV_ON_RAMP, u, 0);
+        angled(4, true, -170, TurnMap.EV_U_TURN, l, 0);
+        angled(4, true, 180, TurnMap.EV_U_TURN, r, 0);
+        angled(4, false, 180, TurnMap.EV_U_TURN, l, 0);
+        // turns the iPhone names in full ignore the angle
+        check(TurnMap.map(1, true, 90).equals(TurnMap.map(1, true, NONE)), "a left turn stays a left turn");
+        check(TurnMap.none().event == TurnMap.EV_UNKNOWN, "no arrow");
     }
 
     // ---------------------------------------------------------------- tracker
@@ -197,12 +262,22 @@ public final class AllTests {
 
         public void turn(String road, TurnMap.Turn t) {
             this.maybeFail("turn");
-            this.calls.add("turn " + t.event + "/" + t.side + "/" + t.number + " '" + road + "'");
+            this.calls.add("turn " + t.event + "/" + t.side + "/" + t.number
+                    + (t.angle == 0 ? "" : "@" + t.angle) + " '" + road + "'");
         }
 
         public void distance(int meters) {
             this.maybeFail("dist");
             this.calls.add("dist " + meters);
+        }
+
+        public void destination(int meters, int seconds) {
+            this.maybeFail("dest");
+            this.calls.add("dest " + meters + "m " + seconds + "s");
+        }
+
+        public void handedOver() {
+            this.calls.add("car");
         }
 
         public void stopped(String reason) {
@@ -342,7 +417,14 @@ public final class AllTests {
         t.update(st(2, 1, 1, 1, 0, 90, "", ""), true, false, 1500);
         eq("start | turn 4/1/0 '' | dist 90", r.take(), "car route over: CarPlay route shown");
         t.update(st(3, 1, 1, 1, 0, 80, "", ""), true, true, 2000);
-        eq("dist 80", r.take(), "car guidance flag while shown: kept (it may be our own data)");
+        eq("car", r.take(), "car route starts: the cluster is the car's, nothing of ours is sent");
+        check(!t.guiding(), "handed over");
+        t.update(st(4, 1, 1, 1, 0, 70, "", ""), true, true, 2500);
+        eq("", r.take(), "car route goes on: nothing");
+        t.update(st(5, 1, 1, 1, 0, 60, "", ""), true, false, 3000);
+        eq("start | turn 4/1/0 '' | dist 60", r.take(), "car route over, CarPlay still guiding: shown again");
+        t.update(null, true, true, 3500);
+        eq("car", r.take(), "car route starts while the object cannot be read");
     }
 
     static void trackerTypeNotYetKnown() {
@@ -466,5 +548,59 @@ public final class AllTests {
         check(!t.guiding(), "a failed stop still ends the route");
         t.update(st(5, 0, -1, -1, 1, -1, "", ""), true, false, 4500);
         eq("", r.take(), "no second stop");
+    }
+
+    static void trackerDestination() {
+        Rec r = new Rec();
+        RouteTracker t = primed(r);
+        RgState s = st(1, 1, 1, 1, 1, 400, "", "");
+        s.distDest = 47000;
+        t.update(s, true, false, 1000);
+        eq("start | turn 4/1/0 '' | dist 400 | dest 47000m -1s", r.take(), "remaining distance, no time yet");
+        s = st(2, 1, 1, 1, 1, 400, "", "");
+        s.distDest = 47000;
+        s.timeDest = 2520;
+        r.failNext = "dest";
+        try {
+            t.update(s, true, false, 1500);
+            check(false, "destination failure reaches the caller");
+        } catch (RuntimeException e) {
+            // counted
+        }
+        t.update(s, true, false, 2000);
+        eq("dest 47000m 2520s", r.take(), "time arrives; sent again after a failure");
+        t.update(s, true, false, 2500);
+        eq("", r.take(), "no change: nothing");
+        s = st(3, 1, 1, 1, 1, 400, "", "");
+        s.distDest = 1L << 40;
+        s.timeDest = 1L << 40;
+        t.update(s, true, false, 3000);
+        eq("dest -1m -1s", r.take(), "nonsense numbers: not known");
+        t.update(st(4, 2, -1, -1, 1, -1, "", ""), true, false, 3500);
+        r.take();
+        s = st(5, 1, 1, 1, 1, 400, "", "");
+        s.timeDest = 60;
+        t.update(s, true, false, 4000);
+        eq("start | turn 4/1/0 '' | dist 400 | dest -1m 60s", r.take(), "next route: from the beginning");
+    }
+
+    static void trackerAngles() {
+        Rec r = new Rec();
+        RouteTracker t = primed(r);
+        RgState s = st(1, 1, 1, 29, 1, 400, "", "");
+        s.angle = 0;
+        t.update(s, true, false, 1000);
+        eq("start | turn 13/1/2@180 '' | dist 400", r.take(), "second exit, straight on");
+        // the next turn is known before its distance is
+        s = st(2, 1, 2, 30, 1, -1, "", "");
+        s.angle = 90;
+        t.update(s, true, false, 1500);
+        eq("turn 13/1/3@270 '' | dist -1", r.take(), "third exit: its arrow without the last turn's distance");
+        s.seq = 3;
+        s.distNext = 900;
+        t.update(s, true, false, 2000);
+        eq("dist 900", r.take(), "its distance");
+        t.update(st(4, 1, 3, 5, 1, 9000, "", ""), true, false, 2500);
+        eq("turn 100/3/0 '' | dist 9000", r.take(), "follow the road");
     }
 }
