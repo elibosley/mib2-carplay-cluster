@@ -150,12 +150,11 @@ tools/unit-ssh.sh logs     # after a drive: every log, into build/logs/<time>/
 ## Still open
 
 Seen in the car on 2026-12-20: arrows, distance to the turn and remaining distance, over the cable
-and wirelessly. Not checked yet:
+and wirelessly. Apple Maps sends the driving side with every turn (0x5202 field 8 = 1 in Ireland), so
+roundabouts are drawn clockwise. Not checked yet:
 
 - Whether the road name (sent to the cluster's "turn to" line, checked off the car in
   `ClusterCheck`) shows under the arrow on this cluster.
-- Whether roundabouts are drawn clockwise: that depends on the iPhone sending the driving side
-  (0x5202 field 8); until one maneuver carries it they are drawn anticlockwise.
 - Whether this cluster draws lane guidance (BAP LaneGuidance, fed from navigation list 742). If the
   car's own navigation shows lanes between the dials, CarPlay lanes (0x5204) could go there too.
 - Whether QNX 6.5 runs the library's `.fini_array` at mm-ipod exit (the "route over" message). If
