@@ -122,6 +122,8 @@ package: $(OUT)/card.ok jar unit/wl.sh
 	cp unit/wl.sh $(PKG)/ && cp $(OUT)/cpnav-cluster-wireless.jar $(PKG)/ && cp $(GAUGE) $(PKG)/cpnav-cluster-cable.jar
 	cp $(LIB)/libwlcp_bthook.so $(LIB)/libwlcp_bthook_probe.so $(LIB)/libwlcp_bthook_reg.so $(PKG)/level/
 	cp -R $(OUT)/wlcp/wlcp.sh $(OUT)/wlcp/bin $(OUT)/wlcp/payload $(PKG)/wlcp/
+	mkdir -p $(PKG)/licenses && cp $(SRC)/LICENSE $(SRC)/NOTICE $(SRC)/airplayd/LICENSES/LGPL-2.1.txt $(SRC)/pairing/vendor/libsodium-LICENSE \
+		$(SRC)/audio/vendor/opus-COPYING $(SRC)/audio/vendor/faad2-COPYING $(PKG)/licenses/
 	cd $(PKG) && find . -type f ! -name SHA1SUMS | sed 's|^\./||' | sort | xargs shasum > SHA1SUMS
 # install, every level, off, remove, on a simulated unit
 sim: sim-ksh sim-mksh

@@ -32,7 +32,8 @@ copy)
     (cd "$PKG" && shasum -s -c SHA1SUMS) || { echo "unit.sh: the package in build/ is damaged; build it again" >&2; exit 1; }
     # beside the folder in use, and swapped in only when complete: wl.sh in there is also the way back.
     # A copy that broke off is carried on: a file already there with the right sha1 is not sent again.
-    unit "mkdir -p $D.new/level $D.new/wlcp/bin $D.new/wlcp/payload/bt"
+    # every folder of the package, in one connection
+    unit "mkdir -p $D.new $(cd "$PKG" && find . -mindepth 1 -type d | sed "s|^\./|$D.new/|" | tr '\n' ' ')"
     (cd "$PKG" && find . -type f | sed 's|^\./||') | while read -r f; do
         want=$(shasum "$PKG/$f" | cut -d' ' -f1)
         got=$(unit "on -f rcc /usr/bin/sha1sum /net/mmx$D.new/$f 2>/dev/null" | cut -d' ' -f1)

@@ -161,15 +161,35 @@ and wirelessly. Not checked yet:
 - Whether QNX 6.5 runs the library's `.fini_array` at mm-ipod exit (the "route over" message). If
   it doesn't, the route still ends 5 s after the last message once `/proc/<pid>` has gone.
 
-## Third-party code
+## License
+
+GPL-3.0-or-later (`LICENSE`). Third-party parts keep their own licenses, listed below.
+
+## Third-party code and credits
 
 - [chrzanowy/mhi2-wireless-carplay](https://github.com/chrzanowy/mhi2-wireless-carplay), GPL-3.0-or-later:
-  fetched, changed and packed by `wireless/`. Nothing of it is in the add-on itself.
+  the wireless CarPlay receiver. Fetched at a pinned commit, changed and packed by `wireless/`; none
+  of its code is stored here. Its parts keep their licenses when packed: see its `NOTICE`. A package
+  built from it must keep its section 7(b) attribution:
+
+      Based on LIVI by Lasse Heitgres (https://github.com/f-io/LIVI)
+
+  and its other notices: `airplayd/src/timing.c` from [UxPlay](https://github.com/FDH2/UxPlay)
+  (LGPL-2.1-or-later), and the bundled libsodium (ISC), libopus (BSD-3-Clause) and FAAD2
+  (GPL-2.0-or-later).
+- [chrzanowy/mhi2-aid-carplay](https://github.com/chrzanowy/mhi2-aid-carplay), GPL-3.0: the companion
+  project. Its settings extension interface (`ui/src/com/pmcp/ui/ext`) is fetched to build the
+  wireless menu part.
 - [MacsInSpace/mib2-android-auto-vc](https://github.com/MacsInSpace/mib2-android-auto-vc), MIT
-  (fork of adi961/mib2-android-auto-vc). Submodule; changed at build time by
-  `cluster/fixups.sh` and `cluster/overlay.sh`.
+  (fork of [adi961/mib2-android-auto-vc](https://github.com/adi961/mib2-android-auto-vc)).
+  Submodule; changed at build time by `cluster/fixups.sh` and `cluster/overlay.sh`. The arrows on
+  the cluster are its work, fed with CarPlay data.
 - [luka-dev/jxe2jar](https://github.com/luka-dev/jxe2jar): converts the unit's `lsd.jxe` to a
   jar to compile against. Submodule, used only by `make firmware`.
+- [ASM](https://asm.ow2.io/) 9.7, BSD-3-Clause: downloaded by `wireless/fetch.sh` to build the
+  wireless menu part.
+- [f-io/LIVI](https://github.com/f-io/LIVI), GPL-3.0-or-later: its iAP2 identification and route
+  guidance messages were compared with ours. No code was copied.
 - DiPlay (github.com/shihabal3amri/DiPlay, GPL-3.0): the iAP2 route guidance details in `docs/`
   were read from it. No code was copied.
 - [tomasz-twardzicki/MHI2-Carplay-Maps](https://github.com/tomasz-twardzicki/MHI2-Carplay-Maps) and
