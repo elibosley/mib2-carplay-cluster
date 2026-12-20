@@ -35,7 +35,7 @@ STARTS=$N/mnt/ota/cpnav/hmi_starts
 RAM=$N/ramdisk/wlcp
 
 say() { echo "$*"; }
-stop() { say "STOP: $*"; on -f mmx mount -ur /mnt/app > /dev/null 2>&1; exit 1; }
+die() { say "STOP: $*"; on -f mmx mount -ur /mnt/app > /dev/null 2>&1; exit 1; }
 sha() {
     set -- $(on -f rcc /usr/bin/sha1sum "$1" 2>/dev/null)
     echo "$1"
@@ -51,19 +51,19 @@ put() {
     fi
     mv -f "$2.new" "$2" && [ "$(sha "$2")" = "$want" ]
 }
-writable() { on -f mmx mount -uw /mnt/app > /dev/null 2>&1 || stop "/mnt/app cannot be made writable"; }
+writable() { on -f mmx mount -uw /mnt/app > /dev/null 2>&1 || die "/mnt/app cannot be made writable"; }
 readonly_again() { flush; on -f mmx mount -ur /mnt/app > /dev/null 2>&1; }
 
 # every file of the package against SHA1SUMS, before anything on the unit changes
 check_package() {
     count=0
-    [ -f $PKG/SHA1SUMS ] || stop "SHA1SUMS is missing in the package"
+    [ -f $PKG/SHA1SUMS ] || die "SHA1SUMS is missing in the package"
     while read want f; do
         [ -n "$f" ] || continue
         count=$((count + 1))
-        [ "$(sha $PKG/$f)" = "$want" ] || stop "$f in the package is damaged or missing; nothing was changed"
+        [ "$(sha $PKG/$f)" = "$want" ] || die "$f in the package is damaged or missing; nothing was changed"
     done < $PKG/SHA1SUMS
-    [ $count -ge 19 ] || stop "SHA1SUMS is incomplete; nothing was changed"
+    [ $count -ge 19 ] || die "SHA1SUMS is incomplete; nothing was changed"
 }
 
 level_of() {
@@ -126,26 +126,26 @@ jar() {
 }
 
 set_level() {
-    case "$1" in log|probe|arm|register|bridge) ;; *) stop "the levels are log, probe, arm, register and bridge" ;; esac
-    [ -d $P ] && [ -f $LEVELS/libwlcp_bthook.so ] || stop "not installed; run: wl.sh install"
+    case "$1" in log|probe|arm|register|bridge) ;; *) die "the levels are log, probe, arm, register and bridge" ;; esac
+    [ -d $P ] && [ -f $LEVELS/libwlcp_bthook.so ] || die "not installed; run: wl.sh install"
     best=$(proven)
     case "$1" in arm) need=2; before=probe ;; register) need=3; before=arm ;; bridge) need=4; before=register ;; *) need=0 ;; esac
     [ $best -gt 0 ] && echo "$best $(libs)" > $P/BT_PROVEN
-    [ $best -ge $need ] || stop "level $before has not passed on this unit yet: set it, restart, wait two minutes, then set $1 before the next restart (a Bluetooth program that ended by itself has not passed). The level is unchanged"
+    [ $best -ge $need ] || die "level $before has not passed on this unit yet: set it, restart, wait two minutes, then set $1 before the next restart (a Bluetooth program that ended by itself has not passed). The level is unchanged"
     writable
     if [ $1 = bridge ]; then
         jar wireless
         case $? in
             0) ;;
-            2) stop "the cluster jar on the unit is not the one in this package (another version of the arrows add-on): on the Mac run tools/unit-ssh.sh push, make -C wireless package and wireless/unit.sh copy first. The level is unchanged" ;;
-            *) stop "the menu part did not go in: is the arrows add-on on the unit? The level is unchanged" ;;
+            2) die "the cluster jar on the unit is not the one in this package (another version of the arrows add-on): on the Mac run tools/unit-ssh.sh push, make -C wireless package and wireless/unit.sh copy first. The level is unchanged" ;;
+            *) die "the menu part did not go in: is the arrows add-on on the unit? The level is unchanged" ;;
         esac
     else
-        jar cable || stop "the cluster jar could not be put back. The level is unchanged"
+        jar cable || die "the cluster jar could not be put back. The level is unchanged"
     fi
     echo $1 > $P/BT_LEVEL
     readonly_again
-    [ "$(level_of)" = $1 ] || stop "the level could not be written"
+    [ "$(level_of)" = $1 ] || die "the level could not be written"
     say "Level $1 from the next restart (hold the power button about 10 seconds)."
 }
 
@@ -156,18 +156,18 @@ install)
     mkdir -p $LEVELS $P $LOGS
     before=$(libs)
     for l in libwlcp_bthook libwlcp_bthook_probe libwlcp_bthook_reg; do
-        put $PKG/level/$l.so $LEVELS/$l.so || stop "$l.so did not copy"
+        put $PKG/level/$l.so $LEVELS/$l.so || die "$l.so did not copy"
     done
     # other libraries than before start again at "log", and what the old ones wrote since the last restart says nothing
     if [ "$before" != "$(sha $PKG/level/libwlcp_bthook.so).$(sha $PKG/level/libwlcp_bthook_probe.so).$(sha $PKG/level/libwlcp_bthook_reg.so).$(sha $PKG/wlcp/payload/bt/libwlcp_bthook_bridge.so)" ]; then
         rm -f $P/BT_PROVEN
         [ -d $RAM ] && : > $RAM/libs-replaced
-        jar cable || stop "the cluster jar could not be put back; the Bluetooth program is unchanged"
+        jar cable || die "the cluster jar could not be put back; the Bluetooth program is unchanged"
         echo log > $P/BT_LEVEL
     fi
     # the level first: the installer's last step switches the add-on on
     [ -n "$(level_of)" ] || echo log > $P/BT_LEVEL
-    [ -n "$(level_of)" ] || stop "the level could not be written; the Bluetooth program is unchanged"
+    [ -n "$(level_of)" ] || die "the level could not be written; the Bluetooth program is unchanged"
     /bin/ksh $PKG/wlcp/wlcp.sh wl-install
     rc=$?
     readonly_again
@@ -179,12 +179,12 @@ off)
     mkdir -p $P
     echo off > $P/BT_DISABLED
     echo off > $P/HMI_DISABLED
-    [ -e $P/BT_DISABLED ] && [ -e $P/HMI_DISABLED ] || stop "the switches could not be written"
+    [ -e $P/BT_DISABLED ] && [ -e $P/HMI_DISABLED ] || die "the switches could not be written"
     flush
     say "Off from the next restart: the factory Bluetooth program, and no menu part." ;;
 on)
     rm -f $P/BT_DISABLED $P/HMI_DISABLED
-    [ ! -e $P/BT_DISABLED ] && [ ! -e $P/HMI_DISABLED ] || stop "the switches could not be removed"
+    [ ! -e $P/BT_DISABLED ] && [ ! -e $P/HMI_DISABLED ] || die "the switches could not be removed"
     flush
     say "On from the next restart, at level $(level_of)." ;;
 remove)

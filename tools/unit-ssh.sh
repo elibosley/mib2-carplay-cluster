@@ -54,8 +54,11 @@ case "${1:-}" in
 esac
 [ -f "$KEY" ] || { echo "unit-ssh: no $KEY; run: tools/unit-ssh.sh setup /Volumes/<card>" >&2; exit 1; }
 # LogLevel=ERROR: no login banner at the top of every file
+# one connection for all commands: a burst of new connections makes the car's hotspot drop
+# (car 2026-12-20); ControlPersist closes it a minute after the last command
+SHARE="-o ControlMaster=auto -o ControlPath=$HOME/.ssh/mib2-%C -o ControlPersist=60"
 to_unit() {
-    ssh -o LogLevel=ERROR -i "$KEY" -o IdentitiesOnly=yes \
+    ssh $SHARE -o LogLevel=ERROR -i "$KEY" -o IdentitiesOnly=yes \
         -o HostKeyAlgorithms=+ssh-rsa -o PubkeyAcceptedAlgorithms=+ssh-rsa -o WarnWeakCrypto=no \
         -o UserKnownHostsFile="$HOME/.ssh/known_hosts_mib2" -o ConnectTimeout=10 \
         root@"$HOST" "$@"

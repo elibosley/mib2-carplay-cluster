@@ -7,6 +7,10 @@ mkdir -p $SD/mod; cp /rescue/custom.sh $SD/mod/
 cp -R /pkg $C
 fails=0; n=0
 ok() { n=$((n + 1)); if eval "$1"; then echo "  ok   $2"; else echo "  FAIL $2   [$1]"; sed 's/^/       | /' /tmp/out.txt | tail -15; fails=$((fails + 1)); fi; }
+# the unit's ksh (car 2026-12-20) expands its built-in aliases, also in scripts: a function named like one
+# ("stop() {" became "kill -STOP() {") is a syntax error there, and in none of the shells here
+A="autoload|command|functions|hash|history|integer|nohup|r|stop|suspend|type|local|login|newgrp"
+ok '! grep -n -E "^[[:space:]]*($A)[[:space:]]*\(\)" /rescue/custom.sh' "no function named like one of the unit's ksh aliases"
 wl() { $X $C/wl.sh "$@" > /tmp/out.txt 2>&1; rc=$?; }
 rescue() { $X $SD/mod/custom.sh > /tmp/out.txt 2>&1; rc=$?; cat /tmp/out.txt >> /tmp/all.txt; }
 tree() { (cd $U/mnt && find app persist ota -type f -exec sha1sum {} + | sort -k2); }

@@ -14,8 +14,11 @@ KEY=$HOME/.ssh/mib2_rsa
 PKG=$R/build/wireless/package
 D=/mnt/ota/wlcp-card
 [ -f "$KEY" ] || { echo "unit.sh: no $KEY; run: tools/unit-ssh.sh setup /Volumes/<card>" >&2; exit 1; }
+# one connection for all commands: a burst of new connections makes the car's hotspot drop
+# (car 2026-12-20); ControlPersist closes it a minute after the last command
+SHARE="-o ControlMaster=auto -o ControlPath=$HOME/.ssh/mib2-%C -o ControlPersist=60"
 to_unit() {
-    ssh -o LogLevel=ERROR -i "$KEY" -o IdentitiesOnly=yes \
+    ssh $SHARE -o LogLevel=ERROR -i "$KEY" -o IdentitiesOnly=yes \
         -o HostKeyAlgorithms=+ssh-rsa -o PubkeyAcceptedAlgorithms=+ssh-rsa -o WarnWeakCrypto=no \
         -o UserKnownHostsFile="$HOME/.ssh/known_hosts_mib2" -o ConnectTimeout=10 \
         root@"${UNIT:-10.173.189.1}" "$@"
@@ -27,13 +30,17 @@ check)
 copy)
     [ -f "$PKG/SHA1SUMS" ] || { echo "unit.sh: no package; run: make -C wireless -j6" >&2; exit 1; }
     (cd "$PKG" && shasum -s -c SHA1SUMS) || { echo "unit.sh: the package in build/ is damaged; build it again" >&2; exit 1; }
-    # beside the folder in use, and swapped in only when complete: wl.sh in there is also the way back
-    unit "rm -rf $D.new && mkdir -p $D.new/level $D.new/wlcp/bin $D.new/wlcp/payload/bt"
+    # beside the folder in use, and swapped in only when complete: wl.sh in there is also the way back.
+    # A copy that broke off is carried on: a file already there with the right sha1 is not sent again.
+    unit "mkdir -p $D.new/level $D.new/wlcp/bin $D.new/wlcp/payload/bt"
     (cd "$PKG" && find . -type f | sed 's|^\./||') | while read -r f; do
+        want=$(shasum "$PKG/$f" | cut -d' ' -f1)
+        got=$(unit "on -f rcc /usr/bin/sha1sum /net/mmx$D.new/$f 2>/dev/null" | cut -d' ' -f1)
+        if [ "$got" = "$want" ]; then echo "already there: $f"; continue; fi
         echo "copying $f"
         to_unit "cat > $D.new/$f" < "$PKG/$f"
         got=$(unit "on -f rcc /usr/bin/sha1sum /net/mmx$D.new/$f" | cut -d' ' -f1)
-        [ "$got" = "$(shasum "$PKG/$f" | cut -d' ' -f1)" ] || { echo "unit.sh: the copy of $f does not match ($got); run copy again" >&2; exit 1; }
+        [ "$got" = "$want" ] || { echo "unit.sh: the copy of $f does not match ($got); run copy again, it carries on" >&2; exit 1; }
     done
     unit "rm -rf $D.old; [ ! -d $D ] || mv $D $D.old; mv $D.new $D && rm -rf $D.old && sync" || { echo "unit.sh: swapping the folders failed; the old package is in $D or $D.old" >&2; exit 1; }
     echo "unit.sh: copied and checked. Nothing uses it yet; next: wireless/unit.sh install" ;;
