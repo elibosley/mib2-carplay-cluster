@@ -76,6 +76,8 @@ the one before passed.
 
 What the iPhone calls the car: `wireless/unit.sh name "Golf GTI" Volkswagen Golf` (from the next restart; the addresses the pairing is bound to stay). The receiver is set for right-hand drive in `port/card.py`.
 
+Two iPhones: `wireless/unit.sh phones default` gives wireless CarPlay only to the phone that is on the car's Bluetooth for calls (the first to connect when both are), or to the one already in a session, so neither takes over from the other. `phones all` is the project's default. The menu part chooses the phone (`port/hmi.py`); `wlcpd` holds the start for any other.
+
 Set a level with `wireless/unit.sh level NAME`. `arm`, `register` and `bridge` are refused until the one
 before has passed on this unit: the line in the log, and then 90 seconds without the Bluetooth program ending.
 `unit.sh status` shows it. Other libraries than before start again at `log`.

@@ -8,6 +8,8 @@
 #   ksh /mnt/ota/wlcp-card/wl.sh remove       everything back as it was (logs and pairing stay)
 #   ksh /mnt/ota/wlcp-card/wl.sh status       read-only
 #   ksh /mnt/ota/wlcp-card/wl.sh name NAME MAKE [MODEL]   what the iPhone calls the car, from the next restart
+#   ksh /mnt/ota/wlcp-card/wl.sh phones default|all   with two iPhones: only the one on the car's Bluetooth for calls
+#                                             (or already in a session) gets wireless CarPlay, or every phone; at once
 #
 # The levels are steps of getting it going on this firmware. Up to "register" only the Bluetooth
 # program is started with an add-on library that does a little more each time:
@@ -220,6 +222,27 @@ name)
     for f in wlcpd airplayd wlcp-bonjour; do mv -f $I/$f.conf.new $I/$f.conf || die "$f.conf could not be replaced: run this again"; done
     flush
     say "The car is \"$2\" by $3 from the next restart (hold the power button about 10 seconds)." ;;
+phones)
+    # the project's settings file, read by wlcpd within a second; its other lines are kept, seq goes up by one
+    case "$2" in default|all) ;; *) die "usage: wl.sh phones default|all" ;; esac
+    S=$P/settings
+    [ -d $P ] || die "not installed; run: wl.sh install"
+    seq=0
+    rm -f $S.new
+    { echo v=1
+      if [ -f $S ]; then
+          while IFS= read -r l; do
+              case "$l" in v=*|seq=*|phones=*|"") ;; *) echo "$l" ;; esac
+          done < $S
+          while IFS= read -r l; do case "$l" in seq=*) seq=${l#seq=} ;; esac; done < $S
+      fi
+      case "$seq" in ""|*[!0-9]*) seq=0 ;; esac
+      echo seq=$((seq + 1))
+      echo phones=$2
+    } > $S.new && [ -s $S.new ] && mv -f $S.new $S || { rm -f $S.new; die "the settings could not be written; they are unchanged"; }
+    flush
+    if [ $2 = default ]; then say "Wireless CarPlay goes to the phone on the car's Bluetooth for calls (or the one already in a session)."
+    else say "Wireless CarPlay goes to any paired phone (a second one may take over the session)."; fi ;;
 status)
     say "level: $(level_of)"
     case $(proven) in 2) say "passed: probe" ;; 3) say "passed: probe, arm" ;; 4) say "passed: probe, arm, register" ;; *) say "passed: none yet" ;; esac
@@ -232,6 +255,6 @@ status)
     else say "cluster jar: another version ($s)"; fi
     /bin/ksh $PKG/wlcp/wlcp.sh wl-status ;;
 *)
-    say "usage: wl.sh install | level NAME | off | on | remove | status | name NAME MAKE [MODEL]"
+    say "usage: wl.sh install | level NAME | off | on | remove | status | name NAME MAKE [MODEL] | phones default|all"
     exit 1 ;;
 esac

@@ -38,6 +38,108 @@ ed('src/com/wlcp/hmi/WlHook.java',("""            WlRuntime.instance().attach();
             // not in this jar, or failed: no arrows over Wi-Fi
         }
 """))
+# Two iPhones in one car (port to MU1427, 2026-12-20): the "default" phone of bt-trusted (empty upstream: default=-) is now
+# the phone that should have wireless CarPlay, chosen live: the phone of a running session (no take-over by the other), else
+# the phone whose hands-free (HFP) link is up, the first to connect when several are; none = "-" (every phone, as before).
+# wlcpd holds CarPlayStartSession for any other phone while settings has phones=default (wl.sh phones default).
+ed('src/com/wlcp/hmi/WlRuntime.java',
+   ('        btStep(now);\n', '        btStep(now, held);\n'),
+   ('    private void btStep(long now) {', '    private void btStep(long now, Session held) {'),
+   ('        if (btPub != null) btPub.poll(list);\n', '        if (btPub != null) btPub.poll(list, held == null ? null : held.address);\n'))
+CHOOSE = """    void poll(String[][] raw) {
+        poll(raw, null);
+    }
+
+    /** The phone that should have wireless CarPlay: the session's (when it is in the list), else the first with HFP up, else "-". */
+    String choose(String[][] raw, String[] cur, String session) {
+        String s = session == null ? null : Session.normalizeAddress(session);
+        if (s != null) for (int i = 0; i < cur.length; i++) if (cur[i].equals(s)) return s;
+        String[] up = new String[raw.length];
+        int n = 0;
+        for (int i = 0; i < raw.length; i++) {
+            if (raw[i] == null || raw[i].length < 2 || !"1".equals(raw[i][1])) continue;
+            String a = Session.normalizeAddress(raw[i][0]);
+            if (a != null) up[n++] = a;
+        }
+        String[] order = new String[hfpOrder.length + n];
+        int m = 0;
+        for (int i = 0; i < hfpOrder.length; i++)      // the ones still up keep their place
+            for (int j = 0; j < n; j++) if (up[j].equals(hfpOrder[i])) { order[m++] = hfpOrder[i]; break; }
+        for (int j = 0; j < n; j++) {                   // newly up: at the end
+            boolean known = false;
+            for (int i = 0; i < m; i++) if (order[i].equals(up[j])) known = true;
+            if (!known) order[m++] = up[j];
+        }
+        hfpOrder = new String[m];
+        System.arraycopy(order, 0, hfpOrder, 0, m);
+        return m > 0 ? hfpOrder[0] : "-";
+    }
+
+    /** One read of the poll thread: raw = BtPort.trusted() (null: not readable now), session = the address of the running
+     *  wireless session (null: none). Never throws. */
+    void poll(String[][] raw, String session) {
+"""
+ed('src/com/wlcp/hmi/BtTrustedPublisher.java',
+   (' * - RAM file, addresses only, never a name; the factory default telephone is not read yet: default=-;\n',
+    ' * - RAM file, addresses only, never a name; default= is the phone that should have wireless CarPlay (port to MU1427):\n'
+    ' *   the phone of the running session, else the one whose HFP link is up (the first to connect when several are), else -;\n'),
+   ('    private boolean loggedBad;\n',
+    '    private boolean loggedBad;\n'
+    '    private String[] hfpOrder = new String[0];   // phones with HFP up, in the order they came up\n'
+    '    private String publishedDefault;              // default= of the file written last\n'),
+   ('    /** One read of the poll thread: raw = BtPort.trusted() (null: not readable now). Never throws. */\n    void poll(String[][] raw) {\n', CHOOSE),
+   ('            if (published != null && same(cur, published)) return;\n',
+    '            String def = choose(raw, cur, session);\n'
+    '            if (published != null && same(cur, published) && def.equals(publishedDefault)) return;\n'),
+   ('.append("\\ncomplete=1\\ndefault=-\\nn=")', '.append("\\ncomplete=1\\ndefault=").append(def).append("\\nn=")'),
+   ('                published = cur;\n                removed = false;\n',
+    '                if (!def.equals(publishedDefault))\n'
+    '                    log("wireless CarPlay phone: ".concat(def.length() == 17 ? def.substring(0, 6).concat("..:..:..:").concat(def.substring(15)) : def));\n'
+    '                published = cur;\n                publishedDefault = def;\n                removed = false;\n'),
+   ('    void clear() {\n        last = null;\n        published = null;\n',
+    '    void clear() {\n        last = null;\n        published = null;\n        publishedDefault = null;\n'))
+TEST = """    /** Port to MU1427: default= is the phone that should have wireless CarPlay. */
+    static void activePhone() throws Exception {
+        Env e = new Env(false);
+        e.phones(A, B);
+        e.steps(3);
+        check(e.read(e.trusted).contains("default=-\\n"), "no HFP link: default=- (every phone)");
+        e.bt.hfp(1, true);                       // B's hands-free link comes up
+        e.steps(3);
+        check(e.read(e.trusted).contains("default=" + BN + "\\n"), "the phone with HFP up: " + e.read(e.trusted));
+        e.bt.hfp(0, true);                       // A comes up too: B was first and stays
+        e.steps(3);
+        check(e.read(e.trusted).contains("default=" + BN + "\\n"), "two with HFP up: the first one stays");
+        e.w.writeSession(TestWl.UP);             // A has the wireless session (TestWl.UP is A's address)
+        e.steps(3);
+        check(e.read(e.trusted).contains("default=" + AN + "\\n"), "the session phone, whatever HFP says: " + e.read(e.trusted));
+        e.bt.hfp(0, false);                      // its HFP drops during the session: still the session phone
+        e.steps(3);
+        check(e.read(e.trusted).contains("default=" + AN + "\\n"), "the session phone keeps it");
+        e.w.session.delete();                    // session over: back to HFP, B
+        e.steps(6);
+        check(e.read(e.trusted).contains("default=" + BN + "\\n"), "session over: the HFP phone again: " + e.read(e.trusted));
+        e.bt.hfp(1, false);
+        e.bt.hfp(0, true);                       // B leaves, A is up
+        e.steps(3);
+        check(e.read(e.trusted).contains("default=" + AN + "\\n"), "the other phone once it is the only one up");
+        e.bt.hfp(0, false);
+        e.steps(3);
+        check(e.read(e.trusted).contains("default=-\\n"), "nobody up: every phone again");
+        int seq = e.pub.seq();
+        e.steps(6);
+        check(e.pub.seq() == seq, "nothing new: not written again");
+        e.w.writeSession(TestWl.UP.replace("A1:B2:C3:D4:E5:F6", "02:00:00:00:00:09"));
+        e.steps(3);
+        check(e.read(e.trusted).contains("default=-\\n"), "a session phone outside the list: not named");
+        check(e.w.read(e.w.log).contains("wireless CarPlay phone: 00:11:..:..:..:55"), "the log masks the address");
+    }
+
+    static void publisher() throws Exception {
+"""
+ed('test/com/wlcp/hmi/TestBt.java',
+   ('        publisher();\n        readDelay();\n', '        publisher();\n        activePhone();\n        readDelay();\n'),
+   ('    static void publisher() throws Exception {\n', TEST))
 for d,_,fs in os.walk(root):
     for f in fs:
         if f.endswith(('.java','.sh')):

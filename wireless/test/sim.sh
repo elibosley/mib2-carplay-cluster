@@ -111,6 +111,12 @@ ok '[ $rc = 0 ] && grep -qx "name = Golf GTI" $I/wlcp-bonjour.conf && grep -qx "
 ok 'grep -qx "device_id = 02:5A:5A:5A:5A:5B" $I/wlcp-bonjour.conf && grep -qx "bt_addr = 02:00:00:00:00:01" $I/wlcpd.conf && grep -qx "serial = WL1" $I/wlcpd.conf && [ ! -e $I/wlcpd.conf.new ]' "... the addresses and the rest kept"
 cp -R $I /tmp/id; wl name 'Bad"Name' VW; ok '[ $rc = 1 ] && diff -r /tmp/id $I > /dev/null' "a name with a quote: refused, unchanged"
 rm -rf $I /tmp/id; wl name Golf VW; ok '[ $rc = 1 ] && grep -q "no identity yet" /tmp/out.txt' "no identity yet: refused"
+# two phones: the settings file wlcpd reads
+S=$P/settings
+wl phones default; ok '[ $rc = 0 ] && [ "$(cat $S)" = "$(printf "v=1\nseq=1\nphones=default")" ]' "phones default: a new settings file"
+printf 'v=1\nseq=4\nwireless=off\nphones=default\n' > $S
+wl phones all; ok '[ $rc = 0 ] && [ "$(cat $S)" = "$(printf "v=1\nwireless=off\nseq=5\nphones=all")" ] && [ ! -e $S.new ]' "phones all: seq up, the other settings kept"
+cp $S /tmp/s; wl phones some; ok '[ $rc = 1 ] && cmp -s /tmp/s $S' "an unknown word: refused, unchanged"
 # the stand-in is no factory file: remove must refuse rather than leave the car without Bluetooth
 wl remove; ok '[ $rc = 1 ] && grep -q "Bluetooth stack wrapper" $BT' "remove without a good factory copy: refused, the wrapper stays"
 cp /fw/btstack $U/mnt/app/wlcp/bt/real/btstack

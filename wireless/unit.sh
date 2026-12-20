@@ -44,7 +44,7 @@ copy)
     done
     unit "rm -rf $D.old; [ ! -d $D ] || mv $D $D.old; mv $D.new $D && rm -rf $D.old && sync" || { echo "unit.sh: swapping the folders failed; the old package is in $D or $D.old" >&2; exit 1; }
     echo "unit.sh: copied and checked. Nothing uses it yet; next: wireless/unit.sh install" ;;
-install|level|off|on|remove|status)
+install|level|off|on|remove|status|phones)
     unit "/bin/ksh /net/mmx$D/wl.sh $1 ${2:-}" ;;
 name)
     [ $# -ge 3 ] || { echo "usage: wireless/unit.sh name NAME MAKE [MODEL]" >&2; exit 1; }
