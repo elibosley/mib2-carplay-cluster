@@ -39,7 +39,7 @@ make -C wireless card-full        # all of the project's installer tests; about 
 | `hmi`, `drive` | The menu part against this unit's classes; the combined jar on the unit's kind of Java, with the gauge add-on's own tests |
 | `ui`, `page` | The settings page: its project's own tests on a view of this size; the page from the combined jar in this unit's real settings view, on the unit's kind of Java and with its memory limit |
 | `look` | The steering wheel's side, icon and name: written by the guard's own code, read back by the receiver's own code |
-| `navkey` | The NAV button with the unit's own button table, button code and CarPlay state, on its kind of Java |
+| `buttons` | The NAV, PHONE and MEDIA buttons with the unit's own button table, button code and CarPlay state, on its kind of Java |
 | `route` | The arrows come out the same over Wi-Fi as over the cable |
 | `card-quick`, `card-full` | The project's installer tests on the ported installer |
 | `sim`, `rescue`, `mac` | `wl.sh`, the installer, the levels and the rescue card on a simulated unit; the Mac commands against one |
@@ -87,15 +87,15 @@ so a change needs a restart of wireless CarPlay; the page does that itself and a
 
 Two iPhones: `wireless/unit.sh phones default` gives wireless CarPlay only to the phone that is on the car's Bluetooth for calls (the first to connect when both are), or to the one already in a session, so neither takes over from the other. `phones all` is the project's default. The menu part chooses the phone (`port/hmi.py`); `wlcpd` holds the start for any other.
 
-**NAV button, not tried in the car yet:** while a phone is connected, over the cable or Wi-Fi, the car's NAV button opens CarPlay with its maps instead of the car's own map.
-Which maps app that is, is up to iOS. Holding NAV for two seconds, TRAFFIC and the menu still open the car's own; without a phone NAV is as before.
-`wireless/unit.sh nav last` opens CarPlay as it was left, `nav car` gives the button back to the car, `nav maps` is as installed; also on the settings page, at once.
-No class of the unit is replaced for this: `hmi/NavKey.java` empties the NAV entry of the button table while CarPlay is connected and sends the event of the smartphone button other cars have.
-If anything about that looks different from this firmware, or fails, the button stays as it was.
+**Buttons, not tried in the car yet:** while a phone is connected, over the cable or Wi-Fi, the car's NAV, PHONE and MEDIA buttons open CarPlay's maps, Phone and Music.
+Which maps app that is, is up to iOS. Holding the button for two seconds opens the car's own map, phone or media; without a phone the buttons are as before. RADIO, TRAFFIC and the menu don't change.
+`wireless/unit.sh button nav|phone|media carplay|last|car` sets each one: that app (as installed), CarPlay as it was left, or the car's own; also on the settings page, at once.
+No class of the unit is replaced for this: `hmi/Button.java` empties the button's entries in the unit's table while CarPlay is connected and sends the event of the smartphone button other cars have.
+If anything about a button looks different from this firmware, or fails, it stays as it was.
 
 **Settings page, not tried in the car yet:** after `level bridge` works, `wireless/unit.sh page on` and a restart add
 "Wireless CarPlay" at the end of App-Connect > Settings: the state (with the reason if something is wrong, and a restart button), wireless CarPlay on/off, who can connect
-(any paired phone, or the one used for calls), CarPlay look, what the NAV button opens, and the paired phones. Which rows there are is in `port/page.py`; connecting by itself and the hotspot at the start stay on and have no row. It works by touch only, not with the knob. `page off` takes it away, `off` too.
+(any paired phone, or the one used for calls), CarPlay look, Buttons, and the paired phones. Which rows there are is in `port/page.py`; connecting by itself and the hotspot at the start stay on and have no row. It works by touch only, not with the knob. `page off` takes it away, `off` too.
 It changes a class that every screen of the menus uses, but does something only in that one view. While the view opens, a
 mark is in flash; if the menus end or the view fails before it has been shown for five seconds, the page stays off until `page on`.
 

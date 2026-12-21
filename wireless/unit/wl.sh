@@ -13,8 +13,8 @@
 #   ksh /mnt/ota/wlcp-card/wl.sh look drive left|right     the steering wheel's side,
 #                      look icon vw|car|own   the car's icon in CarPlay (own: $P/icon.png, see wireless/unit.sh icon),
 #                      look name NAME         and the name under it; from the next start of wireless CarPlay
-#   ksh /mnt/ota/wlcp-card/wl.sh nav maps|last|car    what the NAV button opens while a phone is connected: CarPlay's maps,
-#                                             CarPlay as it was, or the car's own map; at once
+#   ksh /mnt/ota/wlcp-card/wl.sh button nav|phone|media carplay|last|car    what the car's button opens while a phone is
+#                                             connected: that app in CarPlay, CarPlay as it was, or the car's own; at once
 #   ksh /mnt/ota/wlcp-card/wl.sh page on|off  "Wireless CarPlay" under App-Connect > Settings on the screen (off as
 #                                             installed); on also forgets an earlier failure. Needs level bridge
 #
@@ -268,10 +268,13 @@ look)
     esac
     setting $key $3
     say "Saved. It shows from the next restart of the unit, or of wireless CarPlay (Status page on the screen)." ;;
-nav)
-    case "$2" in maps|last|car) ;; *) die "usage: wl.sh nav maps|last|car" ;; esac
-    setting nav_button $2
-    say "Saved, from the next press of NAV on. Holding NAV always opens the car's own map." ;;
+button)
+    case "$2 $3" in
+        "nav carplay"|"nav last"|"nav car"|"phone carplay"|"phone last"|"phone car"|"media carplay"|"media last"|"media car") ;;
+        *) die "usage: wl.sh button nav|phone|media carplay|last|car" ;;
+    esac
+    setting $2_button $3
+    say "Saved, from the next press on. Holding the button always opens the car's own." ;;
 page)
     # MenuHook (port/ui.py) looks for SETTINGS_PAGE when the view opens, and leaves SETTINGS_PAGE_TRY if that ended badly
     [ -d $P ] || die "not installed; run: wl.sh install"
@@ -303,6 +306,6 @@ status)
     else say "settings page on the screen: on"; fi
     /bin/ksh $PKG/wlcp/wlcp.sh wl-status ;;
 *)
-    say "usage: wl.sh install | level NAME | off | on | remove | status | name NAME MAKE [MODEL] | phones default|all | look drive|icon|name VALUE | nav maps|last|car | page on|off"
+    say "usage: wl.sh install | level NAME | off | on | remove | status | name NAME MAKE [MODEL] | phones default|all | look drive|icon|name VALUE | button nav|phone|media carplay|last|car | page on|off"
     exit 1 ;;
 esac

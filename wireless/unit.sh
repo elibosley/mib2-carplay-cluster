@@ -4,7 +4,7 @@
 #   wireless/unit.sh check            read-only: is everything there that only the unit can tell?
 #   wireless/unit.sh copy             copy the package to /mnt/ota/wlcp-card; nothing starts using it
 #   wireless/unit.sh install          then: install | level NAME | off | on | remove | status |
-#                                     phones default/all | page on/off | look drive/icon/name VALUE | nav maps/last/car,
+#                                     phones default/all | page on/off | look drive/icon/name VALUE | button nav/phone/media carplay/last/car,
 #                                     see unit/wl.sh, which runs on the unit
 #   wireless/unit.sh icon PICTURE     your own picture as the car's icon in CarPlay (made small enough here)
 #   wireless/unit.sh logs             the wireless logs, into build/logs/wireless-<time>/
@@ -47,7 +47,7 @@ copy)
     done
     unit "rm -rf $D.old; [ ! -d $D ] || mv $D $D.old; mv $D.new $D && rm -rf $D.old && sync" || { echo "unit.sh: swapping the folders failed; the old package is in $D or $D.old" >&2; exit 1; }
     echo "unit.sh: copied and checked. Nothing uses it yet; next: wireless/unit.sh install" ;;
-install|level|off|on|remove|status|phones|page|look|nav)
+install|level|off|on|remove|status|phones|page|look|button)
     unit "/bin/ksh /net/mmx$D/wl.sh $1 ${2:-} ${3:-}" ;;
 icon)
     [ -f "${2:-}" ] || { echo "usage: wireless/unit.sh icon PICTURE" >&2; exit 1; }

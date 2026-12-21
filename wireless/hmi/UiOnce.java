@@ -11,28 +11,30 @@ import org.dsi.ifc.carplay.ResourceRequest;
 import org.dsi.ifc.carplay.ServiceConfiguration;
 import org.dsi.ifc.carplay.TouchEvent;
 
-/** In front of the CarPlay target's connection to the phone from a press of NAV to the target's next requestUI: when that one
- *  comes within WINDOW_MS and names no app, it asks for maps. Then the target has its own connection back. */
-final class NavUi implements DSICarplay {
+/** In front of the CarPlay target's connection to the phone from the press of a button to the target's next requestUI: when that one
+ *  comes within WINDOW_MS and names no app, it asks for the button's. Then the target has its own connection back. */
+final class UiOnce implements DSICarplay {
     static final long WINDOW_MS = 4000L;
 
     private final DSICarplay to;
     private final Object target;
     private final Field field;
+    private final int app;
     private final long since = System.currentTimeMillis();
 
-    private NavUi(Object target, Field field, DSICarplay to) {
+    private UiOnce(Object target, Field field, DSICarplay to, int app) {
+        this.app = app;
         this.target = target;
         this.field = field;
         this.to = to;
     }
 
-    static void arm(Object target) throws Exception {
+    static void arm(Object target, int app) throws Exception {
         Field f = target.getClass().getDeclaredField("dsiCarplay");
         f.setAccessible(true);
         DSICarplay d = (DSICarplay) f.get(target);
-        if (d instanceof NavUi) d = ((NavUi) d).to;
-        if (d != null) f.set(target, new NavUi(target, f, d));
+        if (d instanceof UiOnce) d = ((UiOnce) d).to;
+        if (d != null) f.set(target, new UiOnce(target, f, d, app));
     }
 
     public void requestUI(int ui) {
@@ -42,7 +44,7 @@ final class NavUi implements DSICarplay {
             // stays in front: passes everything on
         }
         long d = System.currentTimeMillis() - since;
-        to.requestUI(ui == UI_UNKNOWN && d >= 0 && d < WINDOW_MS ? UI_NAVIGATION : ui);
+        to.requestUI(ui == UI_UNKNOWN && d >= 0 && d < WINDOW_MS ? app : ui);
     }
 
     public void startService(ServiceConfiguration c) {

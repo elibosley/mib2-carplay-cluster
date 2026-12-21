@@ -18,8 +18,9 @@ ed(S+'Texts.java',
     static final String ROW_LOOK = "CarPlay look", CHANGE = "Change";
     static final String ROW_DRIVE = "Steering wheel", ROW_ICON = "Car icon", ROW_NAME = "Name under the icon";
     static final String[] DRIVES = {"Right", "Left"}, ICONS = {"Volkswagen", "Car", "Own picture"};
-    static final String ROW_NAV = "NAV button opens";
-    static final String[] NAVS = {"CarPlay maps", "CarPlay, last app", "Car's own map"};
+    static final String ROW_BUTTONS = "Buttons", ROW_NAV = "NAV opens", ROW_PHONE_B = "PHONE opens", ROW_MEDIA_B = "MEDIA opens";
+    static final String[][] OPENS = {{"CarPlay maps", "CarPlay, last app", "Car's own map"},
+        {"CarPlay Phone", "CarPlay, last app", "Car's own phone"}, {"CarPlay Music", "CarPlay, last app", "Car's own media"}};
     static final String CONFIRM_LOOK = "CarPlay restarts to show this.";
     static final String SEE_WHY = " - see why";
     static final String P_CONNECTED = "Connected", P_READY = "Ready", P_NO_BT = "Not on Bluetooth", P_BT_ONLY = "Bluetooth only", P_GOING = "Being forgotten";
@@ -27,11 +28,11 @@ ed(S+'Texts.java',
 # three more keys; wlcpd and the guard's own parser pass over keys they don't know, and so does this one over values it doesn't
 ed(S+'SettingsFile.java',
    ('K_PHONES = 2, K_HOTSPOT = 3;','''K_PHONES = 2, K_HOTSPOT = 3;
-    /** Port to MU1427: drive=, icon= and icon_name=, read by the guard (g_look), and nav_button=, read by NavKey. No key: the first value. */
-    static final int K_DRIVE = 4, K_ICON = 5, K_NAME = 6, K_NAV = 7, KEYS = 8;
-    static final String[] LOOK_KEYS = {"drive", "icon", "icon_name", "nav_button"};
-    static final String[][] LOOK = {{"right", "left"}, {"vw", "car", "own"}, {"Volkswagen", "VW", "Golf", "GTI", "Car"}, {"maps", "last", "car"}};
-    final int[] look = {-1, -1, -1, -1};'''),
+    /** Port to MU1427: drive=, icon= and icon_name=, read by the guard (g_look), and nav_button=, phone_button= and media_button=, read by Button. No key: the first value. */
+    static final int K_DRIVE = 4, K_ICON = 5, K_NAME = 6, K_NAV = 7, K_PHONE = 8, K_MEDIA = 9, KEYS = 10;
+    static final String[] LOOK_KEYS = {"drive", "icon", "icon_name", "nav_button", "phone_button", "media_button"};
+    static final String[][] LOOK = {{"right", "left"}, {"vw", "car", "own"}, {"Volkswagen", "VW", "Golf", "GTI", "Car"}, {"carplay", "last", "car"}, {"carplay", "last", "car"}, {"carplay", "last", "car"}};
+    final int[] look = {-1, -1, -1, -1, -1, -1};'''),
    ('''            } else if (k.equals("phones")) {''','''            } else if (lookKey(k) >= 0) {
                 int j = lookKey(k);
                 for (int x = 0; x < LOOK[j].length; x++) if (LOOK[j][x].equals(v)) look[j] = x;
@@ -50,30 +51,32 @@ ed(S+'SettingsFile.java',
         return b.append('\\n').toString();'''),
    ('''                case K_PHONES: s.phonesDefault = value == 1; break;
 ''','''                case K_PHONES: s.phonesDefault = value == 1; break;
-                case K_DRIVE: case K_ICON: case K_NAME: case K_NAV: s.look[key - K_DRIVE] = value; break;
+                case K_DRIVE: case K_ICON: case K_NAME: case K_NAV: case K_PHONE: case K_MEDIA: s.look[key - K_DRIVE] = value; break;
 '''))
 ed(S+'AppModel.java',
-   ('VIEW_CONFIRM = 3, VIEW_CONSENT = 4;','VIEW_CONFIRM = 3, VIEW_CONSENT = 4, VIEW_LOOK = 5;'),
+   ('VIEW_CONFIRM = 3, VIEW_CONSENT = 4;','VIEW_CONFIRM = 3, VIEW_CONSENT = 4, VIEW_LOOK = 5, VIEW_BUTTONS = 6;'),
    ('Q_RESTART = -2, Q_OFF = -3;','Q_RESTART = -2, Q_OFF = -3, Q_LOOK = -4;'),
-   ('A_CONSENT = 5, A_CHOICE','A_CONSENT = 5, A_LOOK = 6, A_CHOICE'),
+   ('A_CONSENT = 5, A_CHOICE','A_CONSENT = 5, A_LOOK = 6, A_BUTTONS = 7, A_CHOICE'),
    ('writeFailed = new long[4];','writeFailed = new long[SettingsFile.KEYS];\n        /** icon.png is there: "Own picture" can be chosen. */\n        boolean ownIcon;'),
-   ('final int[] pending = {-1, -1, -1, -1};\n        final long[] pendingId = new long[4];','''final int[] pending = {-1, -1, -1, -1, -1, -1, -1, -1};
+   ('final int[] pending = {-1, -1, -1, -1};\n        final long[] pendingId = new long[4];','''final int[] pending = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
         final long[] pendingId = new long[SettingsFile.KEYS];
         /** VIEW_CONFIRM with Q_LOOK: the choice that waits for the answer. */
         int askKey, askValue;'''),
    ('for (int k = 0; k < 4; k++) {','for (int k = 0; k < SettingsFile.KEYS; k++) {'),
-   (': view == VIEW_CONSENT ? Texts.TITLE_CONSENT',': view == VIEW_LOOK ? Texts.ROW_LOOK : view == VIEW_CONSENT ? Texts.TITLE_CONSENT'),
+   (': view == VIEW_CONSENT ? Texts.TITLE_CONSENT',': view == VIEW_LOOK ? Texts.ROW_LOOK : view == VIEW_BUTTONS ? Texts.ROW_BUTTONS : view == VIEW_CONSENT ? Texts.TITLE_CONSENT'),
    ('''    static String[] choices(int key) {
         return key''','''    static String[] choices(int key, boolean ownIcon) {
         if (key == SettingsFile.K_DRIVE) return Texts.DRIVES;
         if (key == SettingsFile.K_ICON) return ownIcon ? Texts.ICONS : new String[] {Texts.ICONS[0], Texts.ICONS[1]};
-        if (key == SettingsFile.K_NAV) return Texts.NAVS;
+        if (key >= SettingsFile.K_NAV) return Texts.OPENS[key - SettingsFile.K_NAV];
         if (key == SettingsFile.K_NAME) return SettingsFile.LOOK[2];
         return key'''),
    ('        return key == SettingsFile.K_PHONES ? value : value','        return key >= SettingsFile.K_DRIVE || key == SettingsFile.K_PHONES ? value : value'),
    ('        return key == SettingsFile.K_PHONES ? (index','        return key >= SettingsFile.K_DRIVE ? index : key == SettingsFile.K_PHONES ? (index'),
    ('        if (ui.view == VIEW_CONFIRM) return','''        if (ui.view == VIEW_LOOK) return new RowSpec[] {choice(s, ui, SettingsFile.K_DRIVE, Texts.ROW_DRIVE),
             choice(s, ui, SettingsFile.K_ICON, Texts.ROW_ICON), choice(s, ui, SettingsFile.K_NAME, Texts.ROW_NAME)};
+        if (ui.view == VIEW_BUTTONS) return new RowSpec[] {choice(s, ui, SettingsFile.K_NAV, Texts.ROW_NAV),
+            choice(s, ui, SettingsFile.K_PHONE, Texts.ROW_PHONE_B), choice(s, ui, SettingsFile.K_MEDIA, Texts.ROW_MEDIA_B)};
         if (ui.view == VIEW_CONFIRM) return'''),
    ('''        RowSpec[] out = new RowSpec[6];
         out[0] = new RowSpec(BUTTON, Texts.ROW_STATUS, r == null ? st : st.concat(" - ").concat(r), A_STATUS, null, -1);''','''        RowSpec[] out = new RowSpec[6];
@@ -85,7 +88,7 @@ ed(S+'AppModel.java',
         out[4] = choice(s, ui, SettingsFile.K_HOTSPOT, Texts.ROW_HOTSPOT);
         out[5] =''','''        out[2] = choice(s, ui, SettingsFile.K_PHONES, Texts.ROW_PHONES_SET);
         out[3] = new RowSpec(BUTTON, Texts.ROW_LOOK, Texts.CHANGE, A_LOOK, null, -1);
-        out[4] = choice(s, ui, SettingsFile.K_NAV, Texts.ROW_NAV);
+        out[4] = new RowSpec(BUTTON, Texts.ROW_BUTTONS, Texts.CHANGE, A_BUTTONS, null, -1);
         out[5] ='''),
    ('''        String[] items = choices(key);
         int sel = index(key, shown(s, ui, key));''','''        String[] items = choices(key, s.ownIcon);
@@ -154,7 +157,7 @@ ed(S+'AppRuntime.java',
    ('        s.btClientOn = o.btClientOn;\n','        s.btClientOn = o.btClientOn;\n        s.ownIcon = o.ownIcon;\n'),
    ('s.writeFailed, 0, 4)','s.writeFailed, 0, SettingsFile.KEYS)'))
 ed(S+'AppView.java',
-   ('        } else if (action == AppModel.A_CONSENT) {','        } else if (action == AppModel.A_LOOK) {\n            ui.view = AppModel.VIEW_LOOK;\n            show();\n        } else if (action == AppModel.A_CONSENT) {'),
+   ('        } else if (action == AppModel.A_CONSENT) {','        } else if (action == AppModel.A_LOOK || action == AppModel.A_BUTTONS) {\n            ui.view = action == AppModel.A_LOOK ? AppModel.VIEW_LOOK : AppModel.VIEW_BUTTONS;\n            show();\n        } else if (action == AppModel.A_CONSENT) {'),
    ('''            long seq = System.currentTimeMillis() % 999999999L + 1;
             ui.restartSeq = seq;
             ui.restartAt = System.currentTimeMillis();
@@ -176,7 +179,7 @@ ed(S+'AppView.java',
    ('''        setChoice(key, value);
         show();
 ''','''        // the phone is told the look when it connects: the receiver starts again, asked first while CarPlay runs
-        if (key >= SettingsFile.K_DRIVE && key != SettingsFile.K_NAV && s.status.present) {
+        if (key >= SettingsFile.K_DRIVE && key < SettingsFile.K_NAV && s.status.present) {
             if (s.status.state.equals("connected")) {
                 ui.askKey = key;
                 ui.askValue = value;
@@ -201,7 +204,7 @@ ed('test/com/wlcp/hmi/TestApp.java',
             check(m[5].label.equals("Paired phones") && m[5].value.equals("CarPlay 0, Bluetooth ?"), "paired row");''',
     '''            check(m[2].label.equals("Who can connect") && m[2].value.equals("Any paired phone"), "phones default");
             check(m[3].label.equals("CarPlay look") && m[3].kind == AppModel.BUTTON, "look row");
-            check(m[4].label.equals("NAV button opens") && m[4].value.equals("CarPlay maps"), "nav row");
+            check(m[4].label.equals("Buttons") && m[4].kind == AppModel.BUTTON, "buttons row");
             check(m[5].label.equals("Paired phones") && m[5].value.equals("0"), "paired row");'''),
    ('''            check(st.length == 6 && st[5].kind == AppModel.BUTTON && st[5].label.equals("Restart wireless CarPlay"), "restart row");
             check(st[4].kind == AppModel.TEXT && st[4].label.equals("Licence") && st[4].value.equals("GPL-3.0-or-later. Based on LIVI by Lasse Heitgres (github.com/f-io/LIVI)"), "licence row (LIVI 7(b) notice)");
@@ -291,15 +294,15 @@ ed('test/com/wlcp/hmi/TestApp.java',
    ('        p.tap(5);\n        p.goBack();\n        check(p.title.equals("Wireless CarPlay status"), "back','        p.tap(2);\n        p.goBack();\n        check(p.title.equals("Wireless CarPlay status"), "back'),
    ('        p.tap(5);\n        p.okay();\n        check(p.texts().get(2).equals("Reason=Restarting...")','        p.tap(2);\n        p.okay();\n        check(p.texts().get(1).equals("Restarting...=")'),
    ('p.texts().get(2).equals("Reason=-"), "restart answered"','p.texts().get(1).equals("Phone=iPhone"), "restart answered"'),
-   ('        // restart\n        p.tap(0);\n','        // the NAV button: saved, no restart, no question\n        p.tap(4);\n        check(p.items.length == 3, "nav choices");\n        p.pick(2);\n        check(p.note == null && p.rows.get(4).value.equals("Car\'s own map"), "nav: at once");\n        waitFor(() -> rt3.snapshot().writeDone == 6, "nav written");\n        check(get(d[0], "settings").endsWith("nav_button=car\\n") && !new File(d[1], "reset.request").exists(), "nav_button=car, no restart");\n        // restart\n        p.tap(0);\n'))
+   ('        // restart\n        p.tap(0);\n','        // the buttons: saved, no restart, no question\n        p.tap(4);\n        check(p.title.equals("Buttons") && p.texts().equals(List.of("NAV opens=CarPlay maps", "PHONE opens=CarPlay Phone", "MEDIA opens=CarPlay Music")), "buttons page " + p.texts());\n        p.tap(0);\n        p.pick(2);\n        check(p.note == null && p.rows.get(0).value.equals("Car\'s own map"), "at once");\n        p.tap(2);\n        check(p.items.length == 3, "three choices");\n        p.pick(1);\n        waitFor(() -> rt3.snapshot().writeDone == 7, "buttons written");\n        check(get(d[0], "settings").endsWith("nav_button=car\\nmedia_button=last\\n") && !new File(d[1], "reset.request").exists(), "saved, no restart");\n        p.goBack();\n        // restart\n        p.tap(0);\n'))
 
-# ---- the NAV button (wireless/hmi)
-for f in ('NavKey.java','NavUi.java'): shutil.copyfile(os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','hmi',f), root+S+f)
+# ---- the car's buttons (wireless/hmi)
+for f in ('Buttons.java','Button.java','UiOnce.java'): shutil.copyfile(os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','hmi',f), root+S+f)
 ed(S+'WlHook.java', ("""        try {
             Class.forName("cpnav.WirelessRoute")""", """        try {
-            NavKey.start();
+            Buttons.start();
         } catch (Throwable t) {
-            // the button stays the factory's
+            // the buttons stay the factory's
         }
         try {
             Class.forName("cpnav.WirelessRoute")"""))
