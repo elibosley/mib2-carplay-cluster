@@ -19,8 +19,8 @@ LIBS = libwlcp_bthook.so libwlcp_bthook_probe.so libwlcp_bthook_reg.so libwlcp_b
 EMU = log probe arm register bridge old changed
 STAMP = 202612181200
 
-.PHONY: check image fetch firmware hook-host hmi crosscheck thunk $(EMU:%=emu-%) route jar drive card-quick card-full package sim sim-ksh sim-mksh rescue rescue-ksh rescue-mksh mac clean
-check: hook-host hmi crosscheck thunk $(EMU:%=emu-%) route drive card-quick sim rescue mac
+.PHONY: check image fetch firmware hook-host hmi ui page crosscheck thunk $(EMU:%=emu-%) route jar drive card-quick card-full package sim sim-ksh sim-mksh rescue rescue-ksh rescue-mksh mac clean
+check: hook-host hmi ui page crosscheck thunk $(EMU:%=emu-%) route drive card-quick sim rescue mac
 	@echo "WIRELESS CHECKS PASSED"
 
 image:
@@ -69,6 +69,11 @@ hmi: $(OUT)/src.ok $(FW)/lsd.jar
 	$(BASE) -v $(SRC):/src:ro -v $(DL):/dl:ro -v $(OUT):/out -e WL_STAMP=$(STAMP) -e ASM_DIR=/dl/asm -e PMCP_EXT_SRC=/dl/aid/ui/src/com/pmcp/ui/ext \
 		mibwl bash /src/hmi/build.sh /fw/lsd.jar /out/hmi > $(OUT)/hmi.txt 2>&1 && grep -q WL_BUILD_OK $(OUT)/hmi.txt || { tail -8 $(OUT)/hmi.txt; exit 1; }
 	@grep -E "TESTS_PASS|HELPER_PASS" $(OUT)/hmi.txt | sed 's/^/menu package: /'
+# the settings page, built and tested the same way; its own folder, so that both can run at the same time
+ui: $(DL)/ok port/ui.py test/ui.sh $(FW)/lsd.jar
+	rm -rf $(OUT)/ui-src && cp -R $(DL)/aid/ui $(OUT)/ui-src && python3 -I port/ui.py $(OUT)/ui-src
+	$(BASE) -v $(OUT)/ui-src:/ui:ro -v $(DL):/dl:ro -v $(OUT):/out mibwl bash /test/ui.sh > $(OUT)/ui.txt 2>&1 && grep -q UI_BUILD_OK $(OUT)/ui.txt || { tail -8 $(OUT)/ui.txt; exit 1; }
+	@grep -E "^(UI_HOST|UI_NO|MENU_HOOK)" $(OUT)/ui.txt | sed 's/^/settings page: /'
 crosscheck thunk: %: $(OUT)/lib.ok
 	$(BASE) -v $(SRC):/src:ro -v $(LIB):/hook:ro mibdev sh /test/$@.sh > $(OUT)/$@.txt 2>&1 || { tail -8 $(OUT)/$@.txt; exit 1; }
 	@echo "$@: passed"
@@ -90,8 +95,8 @@ route: $(OUT)/src.ok $(OUT)/card.ok $(GAUGE)
 	$(BASE) -v $(ROOT)/libcpnav:/c:ro -v $(SRC):/src:ro -v $(CARD)/card/templates:/conf:ro -v $(CURDIR)/route:/route:ro -v $(GAUGE):/gauge.jar:ro \
 		mibwl sh /test/route.sh > $(OUT)/route.txt 2>&1 && grep -q ROUTE_CHECK_OK $(OUT)/route.txt || { grep -v MIBLogger $(OUT)/route.txt | tail -20; exit 1; }
 	@grep ROUTE_CHECK_OK $(OUT)/route.txt
-# one jar for the unit: the dial arrows' jar, the wireless menu package and the arrows over Wi-Fi
-jar: hmi $(GAUGE)
+# one jar for the unit: the dial arrows' jar, the wireless menu package, its settings page and the arrows over Wi-Fi
+jar: hmi ui $(GAUGE)
 	$(BASE) -v $(OUT):/out -v $(CURDIR)/route:/route:ro -v $(GAUGE):/gauge.jar:ro mibdev sh /test/jar.sh > $(OUT)/jar.txt 2>&1 || { cat $(OUT)/jar.txt; exit 1; }
 	@tail -1 $(OUT)/jar.txt
 # with that jar the dials must behave as with the arrows' own jar (the same two checks, on J9)
@@ -102,6 +107,14 @@ drive: jar
 			-Xbootclasspath/p:/out/cpnav-cluster-wireless.jar -Xbootclasspath/a:/fw/lsd.jar:/b/cluster/test:/out/jartest cpnav.$$c \
 			> $(OUT)/drive.txt 2>&1 || { tail -20 $(OUT)/drive.txt; exit 1; }; echo "combined jar, $$(tail -1 $(OUT)/drive.txt)"; \
 	done
+
+# the settings page from that jar in the unit's own App-Connect settings view, with the unit's memory limit
+$(FW)/setupview.jar $(FW)/widgetfactory.res:
+	@echo "$@ is missing: run make firmware in $(ROOT) again" >&2; exit 1
+page: jar $(FW)/setupview.jar $(FW)/widgetfactory.res
+	$(DOCKER) -v $(OUT):/out:ro -v $(FW):/fw:ro $(J9) java -Xmx46m -Xverify:all -Xbootclasspath/p:/out/cpnav-cluster-wireless.jar \
+		-Xbootclasspath/a:/fw/lsd.jar:/fw/setupview.jar:/out/jartest com.pmcp.ui.SettingsCheck /fw/widgetfactory.res > $(OUT)/page.txt 2>&1 || { tail -20 $(OUT)/page.txt; exit 1; }
+	@echo "settings page in the unit's view, $$(tail -1 $(OUT)/page.txt)"
 
 # the project's installer with our pins and settings
 $(OUT)/card.ok: $(OUT)/lib.ok port/card.py
@@ -142,4 +155,4 @@ mac: package
 	@echo "unit.sh from this Mac: $$(tail -1 $(OUT)/mac.txt)"
 
 clean:
-	rm -rf $(SRC) $(LIB) $(CARD) $(PKG) $(OUT)/wlcp $(OUT)/*.ok $(OUT)/*.txt $(OUT)/hmi $(OUT)/btreal $(OUT)/jartest $(OUT)/*.jar
+	rm -rf $(SRC) $(LIB) $(CARD) $(PKG) $(OUT)/wlcp $(OUT)/*.ok $(OUT)/*.txt $(OUT)/hmi $(OUT)/ui $(OUT)/ui-src $(OUT)/btreal $(OUT)/jartest $(OUT)/*.jar

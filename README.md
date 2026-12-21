@@ -137,7 +137,7 @@ make card CARD=/Volumes/MIB2
 ```
 
 `make firmware` copies `lsd.jxe`, `lsd.sh`, `mm-ipod`, the iAP2 driver, its USB transport and its
-settings (`iap2.cfg`) from the backup and checks their SHA-1s. If `firmware/lsd.jar` is missing, it converts `lsd.jxe` with the jxe2jar
+settings (`iap2.cfg`), and the App-Connect settings view for a check in `wireless/`, from the backup and checks their SHA-1s. If `firmware/lsd.jar` is missing, it converts `lsd.jxe` with the jxe2jar
 submodule, which is about 600 MB.
 
 ## In the car
@@ -227,8 +227,9 @@ GPL-3.0-or-later (`LICENSE`). Third-party parts keep their own licenses, listed 
   (LGPL-2.1-or-later), and the bundled libsodium (ISC), libopus (BSD-3-Clause) and FAAD2
   (GPL-2.0-or-later).
 - [chrzanowy/mhi2-aid-carplay](https://github.com/chrzanowy/mhi2-aid-carplay), GPL-3.0: the companion
-  project. Its settings extension interface (`ui/src/com/pmcp/ui/ext`) is fetched to build the
-  wireless menu part.
+  project. Its settings page (`ui/`), which is based on `IndependentMenuViewBridge` from
+  [omonob/MHI2-Carplay-Maps](https://github.com/omonob/MHI2-Carplay-Maps) (GPL-3.0), is fetched at a
+  pinned commit, changed by `wireless/port/ui.py` and packed with the wireless menu part.
 - [MacsInSpace/mib2-android-auto-vc](https://github.com/MacsInSpace/mib2-android-auto-vc), MIT
   (fork of [adi961/mib2-android-auto-vc](https://github.com/adi961/mib2-android-auto-vc)).
   Submodule; changed at build time by `cluster/fixups.sh` and `cluster/overlay.sh`. The arrows on

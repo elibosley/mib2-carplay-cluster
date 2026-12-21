@@ -117,9 +117,21 @@ wl phones default; ok '[ $rc = 0 ] && [ "$(cat $S)" = "$(printf "v=1\nseq=1\npho
 printf 'v=1\nseq=4\nwireless=off\nphones=default\n' > $S
 wl phones all; ok '[ $rc = 0 ] && [ "$(cat $S)" = "$(printf "v=1\nwireless=off\nseq=5\nphones=all")" ] && [ ! -e $S.new ]' "phones all: seq up, the other settings kept"
 cp $S /tmp/s; wl phones some; ok '[ $rc = 1 ] && cmp -s /tmp/s $S' "an unknown word: refused, unchanged"
+ok '[ ! -e $S.lock ]' "... and no lock left"
+: > $S.lock; wl phones default; ok '[ $rc = 0 ] && grep -qx phones=default $S && [ ! -e $S.lock ]' "a lock left behind by the page on the screen is taken over"
+# the settings page: a switch, and the mark that keeps it off after a failure
+cp /pkg/cpnav-cluster-cable.jar $JAR; wl page on; ok '[ $rc = 1 ] && grep -q "level bridge first" /tmp/out.txt && [ ! -e $P/SETTINGS_PAGE ]' "page on without the menu part: refused"
+cp $U$C/cpnav-cluster-wireless.jar $JAR
+wl status; ok 'grep -q "page on the screen: off" /tmp/out.txt' "the page is off as installed"
+: > $P/SETTINGS_PAGE_TRY; wl page on; ok '[ $rc = 0 ] && [ -s $P/SETTINGS_PAGE ] && [ ! -e $P/SETTINGS_PAGE_TRY ]' "page on: switched on, an earlier failure forgotten"
+wl status; ok 'grep -q "page on the screen: on" /tmp/out.txt' "... status"
+: > $P/SETTINGS_PAGE_TRY; wl status; ok 'grep -q "ended badly" /tmp/out.txt' "... status after a failure"
+wl page off; ok '[ $rc = 0 ] && [ ! -e $P/SETTINGS_PAGE ] && [ ! -e $P/SETTINGS_PAGE_TRY ]' "page off"
+wl page; ok '[ $rc = 1 ]' "page without a word: refused"
+wl page on; cp /pkg/cpnav-cluster-cable.jar $JAR
 # the stand-in is no factory file: remove must refuse rather than leave the car without Bluetooth
 wl remove; ok '[ $rc = 1 ] && grep -q "Bluetooth stack wrapper" $BT' "remove without a good factory copy: refused, the wrapper stays"
 cp /fw/btstack $U/mnt/app/wlcp/bt/real/btstack
-wl remove; ok '[ $rc = 0 ] && [ "$(sha $BT)" = $FACTORY ] && [ ! -e $P/BT_PROVEN ]' "with it: removed"
+wl remove; ok '[ $rc = 0 ] && [ "$(sha $BT)" = $FACTORY ] && [ ! -e $P/BT_PROVEN ] && [ ! -e $P/SETTINGS_PAGE ]' "with it: removed"
 echo "$n checks, $fails failed"
 [ $fails = 0 ]

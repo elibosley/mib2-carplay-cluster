@@ -14,6 +14,7 @@ on MU1161. Nobody was found who runs built-in wireless CarPlay on MU1427.
 | `libwlcp_bthook*.so` | Loaded into the unit's Bluetooth program `btstack`; offers wireless CarPlay to the phone | The project's libraries with the addresses changed to this `btstack` (`port/retarget.py`); no code was recompiled |
 | `wlcpd`, `airplayd`, `wlcp-bonjour` | Talk to the phone over Bluetooth and Wi-Fi, show the picture, play the sound | The project's, unchanged; only the settings differ (screen size, no map between the dials) |
 | Menu part (Java) | Makes the unit's menus treat the wireless phone like one on the cable | The project's, with the changes in `port/hmi.py` |
+| Settings page (Java) | "Wireless CarPlay" under App-Connect > Settings on the screen; off until `unit.sh page on` | The page of [mhi2-aid-carplay](https://github.com/chrzanowy/mhi2-aid-carplay) (GPL-3.0-or-later, commit `9d3c233`), based on omonob's MHI2-Carplay-Maps, with the changes in `port/ui.py` |
 | `route/WirelessRoute.java` | The route arrows during a wireless session | New. It writes the same object as `libcpnav`, so the dials don't know the difference |
 | `unit/wl.sh` | Install, levels, off, remove, status, on the unit | New. The Bluetooth program is replaced and restored by the project's own installer |
 
@@ -36,6 +37,7 @@ make -C wireless card-full        # all of the project's installer tests; about 
 | `hook-host`, `crosscheck`, `thunk` | The project's tests of the library; every address of this `btstack` found twice, in two ways |
 | `emu-*` | The libraries loaded into this unit's real `btstack` file under emulation: they accept it, and refuse a changed one |
 | `hmi`, `drive` | The menu part against this unit's classes; the combined jar on the unit's kind of Java, with the gauge add-on's own tests |
+| `ui`, `page` | The settings page: its project's own tests on a view of this size; the page from the combined jar in this unit's real settings view, on the unit's kind of Java and with its memory limit |
 | `route` | The arrows come out the same over Wi-Fi as over the cable |
 | `card-quick`, `card-full` | The project's installer tests on the ported installer |
 | `sim`, `rescue`, `mac` | `wl.sh`, the installer, the levels and the rescue card on a simulated unit; the Mac commands against one |
@@ -77,6 +79,12 @@ the one before passed.
 What the iPhone calls the car: `wireless/unit.sh name "Golf GTI" Volkswagen Golf` (from the next restart; the addresses the pairing is bound to stay). The receiver is set for right-hand drive in `port/card.py`.
 
 Two iPhones: `wireless/unit.sh phones default` gives wireless CarPlay only to the phone that is on the car's Bluetooth for calls (the first to connect when both are), or to the one already in a session, so neither takes over from the other. `phones all` is the project's default. The menu part chooses the phone (`port/hmi.py`); `wlcpd` holds the start for any other.
+
+**Settings page, not tried in the car yet:** after `level bridge` works, `wireless/unit.sh page on` and a restart add
+"Wireless CarPlay" at the end of App-Connect > Settings: the state, wireless CarPlay on/off, connect automatically (from the next start of
+the Bluetooth program), which phones, hotspot at the start, and the paired phones. It works by touch only, not with the knob. `page off` takes it away, `off` too.
+It changes a class that every screen of the menus uses, but does something only in that one view. While the view opens, a
+mark is in flash; if the menus end or the view fails before it has been shown for five seconds, the page stays off until `page on`.
 
 Set a level with `wireless/unit.sh level NAME`. `arm`, `register` and `bridge` are refused until the one
 before has passed on this unit: the line in the log, and then 90 seconds without the Bluetooth program ending.
@@ -122,7 +130,7 @@ Wait for `OK: wireless CarPlay is OFF from the next restart`, then restart the u
 - The Wi-Fi chip is reported to be 2.4 GHz only.
 - The project's limits apply too: a second iPhone may take over the session, and the first session after a
   short stop of the unit could fail in its earlier versions.
-- The project's settings page in the radio is left out, because it needs the companion project.
+- Tapping the car's icon in CarPlay doesn't open the settings page: the number of that menu event isn't confirmed on MU1427.
 
 ## Licence
 

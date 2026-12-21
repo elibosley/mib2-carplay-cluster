@@ -3,7 +3,8 @@
 #
 #   wireless/unit.sh check            read-only: is everything there that only the unit can tell?
 #   wireless/unit.sh copy             copy the package to /mnt/ota/wlcp-card; nothing starts using it
-#   wireless/unit.sh install          then: install | level NAME | off | on | remove | status, see
+#   wireless/unit.sh install          then: install | level NAME | off | on | remove | status |
+#                                     phones default/all | page on/off, see
 #                                     unit/wl.sh, which runs on the unit
 #   wireless/unit.sh logs             the wireless logs, into build/logs/wireless-<time>/
 #
@@ -45,7 +46,7 @@ copy)
     done
     unit "rm -rf $D.old; [ ! -d $D ] || mv $D $D.old; mv $D.new $D && rm -rf $D.old && sync" || { echo "unit.sh: swapping the folders failed; the old package is in $D or $D.old" >&2; exit 1; }
     echo "unit.sh: copied and checked. Nothing uses it yet; next: wireless/unit.sh install" ;;
-install|level|off|on|remove|status|phones)
+install|level|off|on|remove|status|phones|page)
     unit "/bin/ksh /net/mmx$D/wl.sh $1 ${2:-}" ;;
 name)
     [ $# -ge 3 ] || { echo "usage: wireless/unit.sh name NAME MAKE [MODEL]" >&2; exit 1; }
@@ -62,5 +63,5 @@ logs)
     unit "/bin/pidin -f an" > "$OUT/pidin.txt" 2>&1 || true
     unit "/bin/sloginfo" > "$OUT/sloginfo.txt" 2>&1 || true
     echo "unit.sh: logs in $OUT" ;;
-*) sed -n '2,12p' "$0"; exit 1 ;;
+*) sed -n '2,13p' "$0"; exit 1 ;;
 esac

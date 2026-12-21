@@ -10,6 +10,8 @@
 #   ksh /mnt/ota/wlcp-card/wl.sh name NAME MAKE [MODEL]   what the iPhone calls the car, from the next restart
 #   ksh /mnt/ota/wlcp-card/wl.sh phones default|all   with two iPhones: only the one on the car's Bluetooth for calls
 #                                             (or already in a session) gets wireless CarPlay, or every phone; at once
+#   ksh /mnt/ota/wlcp-card/wl.sh page on|off  "Wireless CarPlay" under App-Connect > Settings on the screen (off as
+#                                             installed); on also forgets an earlier failure. Needs level bridge
 #
 # The levels are steps of getting it going on this firmware. Up to "register" only the Bluetooth
 # program is started with an add-on library that does a little more each time:
@@ -196,7 +198,7 @@ remove)
     rm -rf $LEVELS
     /bin/ksh $PKG/wlcp/wlcp.sh wl-uninstall
     rc=$?
-    [ $rc = 0 ] && rm -f $P/BT_LEVEL $P/BT_PROVEN $P/WL_JAR $P/HMI_DISABLED
+    [ $rc = 0 ] && rm -f $P/BT_LEVEL $P/BT_PROVEN $P/WL_JAR $P/HMI_DISABLED $P/SETTINGS_PAGE $P/SETTINGS_PAGE_TRY
     readonly_again
     [ $rc = 0 ] || { say "STOP: the factory Bluetooth program was not put back, see above."; exit 1; }
     say "Removed. Restart the unit: hold the power button about 10 seconds." ;;
@@ -228,6 +230,8 @@ phones)
     S=$P/settings
     [ -d $P ] || die "not installed; run: wl.sh install"
     seq=0
+    # the page on the screen writes this file too, under this lock; one left behind is taken over after 5 seconds, like there
+    for i in 1 2 3 4 5 6; do mkdir $S.lock 2>/dev/null && break; sleep 1; done
     rm -f $S.new
     { echo v=1
       if [ -f $S ]; then
@@ -239,10 +243,27 @@ phones)
       case "$seq" in ""|*[!0-9]*) seq=0 ;; esac
       echo seq=$((seq + 1))
       echo phones=$2
-    } > $S.new && [ -s $S.new ] && mv -f $S.new $S || { rm -f $S.new; die "the settings could not be written; they are unchanged"; }
+    } > $S.new && [ -s $S.new ] && mv -f $S.new $S || { rm -rf $S.new $S.lock; die "the settings could not be written; they are unchanged"; }
+    rm -rf $S.lock
     flush
     if [ $2 = default ]; then say "Wireless CarPlay goes to the phone on the car's Bluetooth for calls (or the one already in a session)."
     else say "Wireless CarPlay goes to any paired phone (a second one may take over the session)."; fi ;;
+page)
+    # MenuHook (port/ui.py) looks for SETTINGS_PAGE when the view opens, and leaves SETTINGS_PAGE_TRY if that ended badly
+    [ -d $P ] || die "not installed; run: wl.sh install"
+    case "$2" in
+        on)
+            [ -f $PKG/cpnav-cluster-wireless.jar ] && [ "$(sha $JAR)" = "$(sha $PKG/cpnav-cluster-wireless.jar)" ] || die "the unit doesn't run this package's menu part: set level bridge first. Nothing was changed"
+            rm -f $P/SETTINGS_PAGE_TRY && echo on > $P/SETTINGS_PAGE && [ -s $P/SETTINGS_PAGE ] || die "the switch could not be written"
+            flush
+            say "\"Wireless CarPlay\" is under App-Connect > Settings on the screen from the next restart (hold the power button about 10 seconds)." ;;
+        off)
+            rm -f $P/SETTINGS_PAGE $P/SETTINGS_PAGE_TRY
+            [ ! -e $P/SETTINGS_PAGE ] || die "the switch could not be removed"
+            flush
+            say "The page is gone the next time App-Connect > Settings opens." ;;
+        *) die "usage: wl.sh page on|off" ;;
+    esac ;;
 status)
     say "level: $(level_of)"
     case $(proven) in 2) say "passed: probe" ;; 3) say "passed: probe, arm" ;; 4) say "passed: probe, arm, register" ;; *) say "passed: none yet" ;; esac
@@ -253,8 +274,11 @@ status)
     if [ "$s" = "$(sha $PKG/cpnav-cluster-wireless.jar)" ]; then say "cluster jar: with the wireless menu part"
     elif [ "$s" = "$(sha $PKG/cpnav-cluster-cable.jar)" ]; then say "cluster jar: arrows over the cable only"
     else say "cluster jar: another version ($s)"; fi
+    if [ ! -e $P/SETTINGS_PAGE ]; then say "settings page on the screen: off"
+    elif [ -e $P/SETTINGS_PAGE_TRY ]; then say "settings page on the screen: open right now, or it ended badly and stays off (wl.sh page on tries again)"
+    else say "settings page on the screen: on"; fi
     /bin/ksh $PKG/wlcp/wlcp.sh wl-status ;;
 *)
-    say "usage: wl.sh install | level NAME | off | on | remove | status | name NAME MAKE [MODEL] | phones default|all"
+    say "usage: wl.sh install | level NAME | off | on | remove | status | name NAME MAKE [MODEL] | phones default|all | page on|off"
     exit 1 ;;
 esac

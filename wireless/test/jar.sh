@@ -1,5 +1,5 @@
 #!/bin/sh
-# cpnav-cluster-wireless.jar: the three sets of classes, which must not share a single name.
+# cpnav-cluster-wireless.jar: the four sets of classes, which must not share a single name.
 set -e
 C=/tmp/classes O=/out/cpnav-cluster-wireless.jar
 mkdir -p $C
@@ -10,7 +10,7 @@ done
 if (cd $C && javap -c -p $(find . -name '*.class')) | grep -E "java/lang/StringBuilder|String\.split|java/util/regex|java/lang/Integer.valueOf:\(I\)"; then
     echo "WirelessRoute uses classes the unit lacks"; exit 1
 fi
-python3 -I - $C $O /gauge.jar /out/hmi/pmcp-wl.jar <<'P'
+python3 -I - $C $O /gauge.jar /out/hmi/pmcp-wl.jar /out/ui/pmcp-ui.jar <<'P'
 import os, sys, zipfile
 classes, out, jars = sys.argv[1], sys.argv[2], sys.argv[3:]
 have = {}
@@ -28,5 +28,5 @@ with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
     for n in sorted(have): z.writestr(zipfile.ZipInfo(n, (2026, 12, 18, 12, 0, 0)), have[n][0], zipfile.ZIP_DEFLATED)
 P
 rm -rf /out/jartest && mkdir -p /out/jartest
-javac -nowarn -Xlint:-options -source 8 -target 8 -cp $O:/fw/lsd.jar -d /out/jartest /test/JarCheck.java
+javac -nowarn -Xlint:-options -source 8 -target 8 -cp $O:/fw/lsd.jar -d /out/jartest /test/JarCheck.java /test/SettingsCheck.java
 echo "combined jar: $(python3 -I -c 'import sys, zipfile; print(len(zipfile.ZipFile(sys.argv[1]).namelist()))' $O) classes"
