@@ -97,7 +97,7 @@ jar: hmi $(GAUGE)
 # with that jar the dials must behave as with the arrows' own jar (the same two checks, on J9)
 J9 = ibm-semeru-runtimes:open-8-jdk-jammy
 drive: jar
-	for c in "ClusterCheck" "DriveCheck /t/drive.txt /b/drive" "JarCheck"; do \
+	for c in "ClusterCheck" "StartOrderCheck /fw/configurationmanager.res" "DriveCheck /t/drive.txt /b/drive" "JarCheck"; do \
 		$(DOCKER) -v $(ROOT)/build:/b:ro -v $(OUT):/out:ro -v $(FW):/fw:ro -v $(ROOT)/libcpnav/test:/t:ro $(J9) java -Xverify:all \
 			-Xbootclasspath/p:/out/cpnav-cluster-wireless.jar -Xbootclasspath/a:/fw/lsd.jar:/b/cluster/test:/out/jartest cpnav.$$c \
 			> $(OUT)/drive.txt 2>&1 || { tail -20 $(OUT)/drive.txt; exit 1; }; echo "combined jar, $$(tail -1 $(OUT)/drive.txt)"; \

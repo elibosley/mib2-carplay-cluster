@@ -20,6 +20,11 @@
 #                                             start times of both processors (the start-up
 #                                             timeline), over SSH (default address: the hotspot)
 #                                             into build/logs/<time>/
+#   tools/unit-ssh.sh fast-start try|try2|on|off|status [address]
+#                                             CarPlay before the car's navigation at the start of the
+#                                             unit. try: only the next start, as a trial (try2: also
+#                                             the TV tuner later); on: every start, once a trial has
+#                                             passed. See README.md, "Faster start"
 #
 # The unit's firewall drops every incoming connection when the unit has joined another
 # network (for example an iPhone hotspot), so neither works that way.
@@ -49,7 +54,10 @@ case "${1:-}" in
         exec telnet 172.16.250.248 ;;
     wifi) HOST=10.173.189.1 ;;
     logs|push) HOST=${2:-10.173.189.1} ;;
-    ''|-h|--help) sed -n '2,29p' "$0"; exit 0 ;;
+    fast-start)
+        case "${2:-}" in try|try2|on|off|status) ;; *) echo "usage: unit-ssh.sh fast-start try|try2|on|off|status [address]" >&2; exit 1 ;; esac
+        HOST=${3:-10.173.189.1} ;;
+    ''|-h|--help) sed -n '2,34p' "$0"; exit 0 ;;
     *) HOST=$1 ;;
 esac
 [ -f "$KEY" ] || { echo "unit-ssh: no $KEY; run: tools/unit-ssh.sh setup /Volumes/<card>" >&2; exit 1; }
@@ -65,6 +73,10 @@ to_unit() {
 }
 # the list of logs below is on stdin, and ssh would pass it to the unit
 unit() { to_unit "$@" < /dev/null; }
+if [ "$1" = fast-start ]; then
+    { echo "D=/mnt/ota/cpnav; set -- $2"; cat "$(dirname "$0")/fast-start.sh"; } | to_unit /bin/ksh
+    exit $?
+fi
 if [ "$1" = push ]; then
     R=$(cd "$(dirname "$0")/.." && pwd)
     D=/mnt/app/cpnav
@@ -108,6 +120,7 @@ if [ "$1" = logs ]; then
 cluster.log|cat /tmp/VCAndroidAuto.log
 lsd-decision.txt|cat /mnt/ota/cpnav/lsd.log
 hmi-starts.txt|cat /mnt/ota/cpnav/hmi_starts
+fast-start.txt|cat /mnt/ota/cpnav/fast_start
 pps-cpnav-rg.txt|cat /ramdisk/pps/cpnav/rg
 shmem-logs.txt|for f in /dev/shmem/*.log; do echo "=== $f"; cat $f; done
 installed-files.txt|ls -l /mnt/app/eso/bin/apps/mm-ipod /mnt/app/cpnav /mnt/ota/cpnav

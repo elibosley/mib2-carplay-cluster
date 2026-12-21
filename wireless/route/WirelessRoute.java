@@ -64,6 +64,7 @@ public final class WirelessRoute implements Runnable {
     private long timeDest;
     private long eta;
     private int curIndex = -1;
+    private int thenIndex = -1;
     private int distIndex = -1;
     private boolean haveNext;
     private boolean haveDest;
@@ -85,6 +86,7 @@ public final class WirelessRoute implements Runnable {
         int side = -1;
         int angle = NO_ANGLE;
         byte[] road = new byte[0];
+        byte[] exit = new byte[0];
     }
 
     WirelessRoute(File mailbox, File lines, File object) {
@@ -205,7 +207,7 @@ public final class WirelessRoute implements Runnable {
     }
 
     private void forgetRoute() {
-        this.curIndex = this.distIndex = -1;
+        this.curIndex = this.thenIndex = this.distIndex = -1;
         this.haveNext = this.haveDest = this.haveTime = false;
     }
 
@@ -300,7 +302,10 @@ public final class WirelessRoute implements Runnable {
                 case 0x06: if (n >= 8) { this.timeDest = u64(p, v); this.haveTime = true; } break;
                 case 0x07: if (n >= 4) { this.distDest = u32(p, v); this.haveDest = true; } break;
                 case 0x0a: if (n >= 4) { this.distNext = u32(p, v); this.haveNext = newDist = true; } break;
-                case 0x0d: this.curIndex = n >= 2 ? u16(p, v) : -1; break;
+                case 0x0d:
+                    this.curIndex = n >= 2 ? u16(p, v) : -1;
+                    this.thenIndex = n >= 4 ? u16(p, v + 2) : -1;
+                    break;
                 case 0x10: this.laneSel = n >= 2 ? u16(p, v) : -1; break;
                 case 0x12: if (n >= 1) this.laneShow = p[v] != 0; break;
                 case 0x13: this.source = text(p, v, n, 64); break;
@@ -352,6 +357,7 @@ public final class WirelessRoute implements Runnable {
                         }
                     }
                     break;
+                case 0x0d: t.exit = text(p, v, n, 32); break;
                 default: break;
             }
             at += size;
@@ -460,11 +466,15 @@ public final class WirelessRoute implements Runnable {
         return state == 1 || state >= 3;
     }
 
+    /** libcpnav's find_man. */
+    private Turn find(int index) {
+        Turn t = index < 0 ? null : this.turns[index & 15];
+        return t != null && t.index == index ? t : null;
+    }
+
     private void publish(int state) throws IOException {
-        Turn t = this.curIndex < 0 ? null : this.turns[this.curIndex & 15];
-        if (t != null && t.index != this.curIndex) {
-            t = null;
-        }
+        Turn t = this.find(this.curIndex);
+        Turn then = this.find(this.thenIndex);
         ByteArrayOutputStream o = new ByteArrayOutputStream(512);
         this.seq++;
         // pid 0: no process to watch, this class says itself when the session is over
@@ -473,11 +483,17 @@ public final class WirelessRoute implements Runnable {
                 + "\nside:n:" + (t == null ? -1 : t.side) + "\nangle:n:" + (t == null ? NO_ANGLE : t.angle)
                 + "\ndist_next:n:" + (this.haveNext ? this.distNext : -1)
                 + "\ndist_dest:n:" + (this.haveDest ? this.distDest : -1)
-                + "\ntime_dest:n:" + (this.haveTime ? this.timeDest : -1) + "\neta:n:" + this.eta + "\nroad::");
+                + "\ntime_dest:n:" + (this.haveTime ? this.timeDest : -1) + "\neta:n:" + this.eta
+                + "\nthen_type:n:" + (then == null ? -1 : then.type) + "\nthen_angle:n:" + (then == null ? NO_ANGLE : then.angle)
+                + "\nroad::");
         o.write(this.road, 0, this.road.length);
         put(o, "\nnext_road::");
         if (t != null) {
             o.write(t.road, 0, t.road.length);
+        }
+        put(o, "\nexit::");
+        if (t != null) {
+            o.write(t.exit, 0, t.exit.length);
         }
         put(o, "\nsource::");
         o.write(this.source, 0, this.source.length);

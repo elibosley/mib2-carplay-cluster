@@ -36,6 +36,10 @@ public final class DriveCheck {
                 expected++;
                 ClusterCheck.ack();
                 ClusterCheck.eq(line.substring(13), ClusterCheck.laneList(), "drive.txt line " + lineNumber);
+            } else if (line.startsWith("expect signs ")) {
+                expected++;
+                ClusterCheck.eq(line.substring(13), ClusterCheck.turnTo() + " | " + ClusterCheck.signPost() + " | then "
+                        + ClusterCheck.arrow(2), "drive.txt line " + lineNumber);
             } else if (line.startsWith("expect ")) {
                 expected++;
                 ClusterCheck.eq(line.substring(7), !ClusterCheck.sentAny() ? "nothing sent" : ClusterCheck.guidance()

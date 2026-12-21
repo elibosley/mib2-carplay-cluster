@@ -168,7 +168,7 @@ uninstall() {
         say "        If it still has the cpnav lines, they do nothing once gate.sh is gone."
     fi
     rm -f $GATE $GATE.new $JAR $JAR.new $LAUNCHER $LAUNCHER.new $LIBDIR/libcpnav.so $LIBDIR/libcpnav.so.new
-    rm -f $OTA/hmi_starts $OTA/lsd.log
+    rm -f $OTA/hmi_starts $OTA/lsd.log $OTA/fast_start $OTA/fast_start.new
     rmdir $OTA 2>/dev/null
     rmdir $LIBDIR 2>/dev/null
     if [ -e $LAUNCHER ] || [ -e $LIBDIR/libcpnav.so ] || [ -e $JAR ] || [ -e $GATE ]; then

@@ -19,7 +19,7 @@ image:
 firmware:
 	IMAGE=$(IMAGE) sh tools/import-firmware.sh "$(BACKUP)" $(FW)
 
-$(FW)/lsd.jar $(FW)/lsd.sh.stock $(FW)/iap2.cfg $(FW)/bin/ipod-transport-usbdevice.so:
+$(FW)/lsd.jar $(FW)/configurationmanager.res $(FW)/lsd.sh.stock $(FW)/iap2.cfg $(FW)/bin/ipod-transport-usbdevice.so:
 	@echo "$@ is missing: run make firmware BACKUP=<M.I.B. backup folder>" >&2; exit 1
 
 $(FORK)/src:
@@ -38,7 +38,7 @@ real-test: lib $(FW)/iap2.cfg $(FW)/bin/ipod-transport-usbdevice.so
 	$(DOCKER) -v $(CURDIR)/libcpnav:/c:ro -v $(FW):/fw:ro -v $(OUT):/out $(IMAGE) sh /c/test-real.sh
 
 # cluster jars, host tests and the stock-compatibility checks
-cluster: $(FW)/lsd.jar $(FORK)/src
+cluster: $(FW)/lsd.jar $(FW)/configurationmanager.res $(FORK)/src
 	mkdir -p $(OUT)/cluster
 	$(DOCKER) -v $(FORK):/fork:ro -v $(FW):/lsd:ro -v $(CURDIR)/cluster:/c:ro -v $(OUT)/cluster:/out \
 		$(IMAGE) sh /c/build-cluster.sh
@@ -48,7 +48,7 @@ cluster: $(FW)/lsd.jar $(FORK)/src
 J9RUN = $(DOCKER) -v $(OUT):/out:ro -v $(FW):/lsd:ro -v $(CURDIR)/libcpnav/test:/t:ro $(J9) java -Xverify:all \
 	-Xbootclasspath/p:/out/cluster/cpnav-cluster-full.jar -Xbootclasspath/a:/lsd/lsd.jar:/out/cluster/test
 drive: real-test cluster
-	for c in "ClusterCheck" "DriveCheck /t/drive.txt /out/drive"; do \
+	for c in "ClusterCheck" "StartOrderCheck /lsd/configurationmanager.res" "DriveCheck /t/drive.txt /out/drive"; do \
 		$(J9RUN) cpnav.$$c > $(OUT)/j9.txt 2>&1 || { cat $(OUT)/j9.txt; exit 1; }; tail -1 $(OUT)/j9.txt; \
 	done
 
@@ -59,7 +59,7 @@ package: lib cluster $(FW)/lsd.sh.stock
 sim: package
 	for s in dash bash mksh posh; do \
 		$(DOCKER) -v $(OUT)/package:/pkg:ro -v $(FW)/bin:/bins:ro -v $(FW):/lsdsrc:ro \
-			-v $(CURDIR)/installer/sim:/sim:ro $(IMAGE) sh /sim/run.sh $$s > $(OUT)/sim-$$s.txt 2>&1; rc=$$?; \
+			-v $(CURDIR)/installer/sim:/sim:ro -v $(CURDIR)/tools:/tools:ro $(IMAGE) sh /sim/run.sh $$s > $(OUT)/sim-$$s.txt 2>&1; rc=$$?; \
 		grep -E "FAIL|checks" $(OUT)/sim-$$s.txt; [ $$rc = 0 ] || exit 1; \
 	done
 

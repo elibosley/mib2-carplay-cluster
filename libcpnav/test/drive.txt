@@ -7,6 +7,7 @@
 #           (the values in the unit's own cluster messages, written as in ClusterCheck: unit 0 is
 #           0.1 m, unit 1 is 0.1 km, and the unit rounds to whole km from 10 km up), or
 #           "nothing sent" to the cluster since the start
+#   expect signs  street | exit on the signs | then the arrow of the turn after the next one
 #   wait    seconds without a message
 #   unplug  the iPhone is unplugged and mm-ipod exits
 # Fields left out of a message are ones the iPhone did not send. "raw" is a message's parameters
@@ -55,12 +56,14 @@ turn index=3 type=29 to=Wyattville Road side=1 angle=90
 expect 1 | 22/192 | 9000 unit 0 | 450 unit 1, 0:41 type 0
 
 # the motorway: a slip road on the left, then a fork to the right
-turn index=4 type=22 to=M50 side=1
+turn index=4 type=22 to=M50 side=1 exit=5
 turn index=5 type=14 to=M50 Northbound side=1
 route list=4,5 next=30000 dest=30900 time=1500
 expect 1 | 16/64 | 300 unit 1 | 310 unit 1, 0:25 type 0
+expect signs M50 | 5 | then 13/224
 route list=5 next=800 dest=900 time=59
 expect 1 | 13/224 | 8000 unit 0 | 9 unit 1, 0:01 type 0
+expect signs M50 Northbound |  | then 0/0
 
 # the destination on the left, then arrived
 turn index=6 type=24 to=Terminal 1 side=1

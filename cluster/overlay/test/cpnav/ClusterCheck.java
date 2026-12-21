@@ -1,5 +1,9 @@
 package cpnav;
 
+import de.vw.mib.asl.api.system.ASLSystemAPI;
+import de.vw.mib.asl.api.system.ASLSystemFactory;
+import de.vw.mib.asl.api.system.clock.DateTimeService;
+import de.vw.mib.asl.api.system.clock.Time;
 import de.vw.mib.asl.api.navbap.ASLNavBAPAPI;
 import de.vw.mib.asl.api.navbap.ASLNavBAPFactory;
 import de.vw.mib.asl.internal.androidauto.target.ManeuverDescriptorSender;
@@ -47,6 +51,9 @@ public final class ClusterCheck {
     /** The unit's settings and route state by datapool id. */
     private static final Map pool = new HashMap();
     private static int distanceUnit;
+    /** The car's clock: null while the unit does not know the time. */
+    private static Time clock;
+    private static int timeFormat = 1;
     private static final Map sent = new HashMap();
 
     private static Object route;
@@ -149,6 +156,25 @@ public final class ClusterCheck {
                 return Integer.valueOf(distanceUnit);
             }
         });
+        sys.put("getSystemTimeFormat", new InvocationHandler() {
+            public Object invoke(Object self, Method m, Object[] args) {
+                return Integer.valueOf(timeFormat);
+            }
+        });
+        final Map clocks = new HashMap();
+        clocks.put("getTime", new InvocationHandler() {
+            public Object invoke(Object self, Method m, Object[] args) {
+                return clock == null ? new Time() : clock;
+            }
+        });
+        Map system = new HashMap();
+        system.put("isTimeDateValid", new InvocationHandler() {
+            public Object invoke(Object self, Method m, Object[] args) {
+                return Boolean.valueOf(clock != null);
+            }
+        });
+        system.put("getDateTimeService", fake(DateTimeService.class, clocks));
+        setStatic(ASLSystemFactory.class, "systemApiInstance", fake(ASLSystemAPI.class, system));
         Map api = new HashMap();
         Method[] getters = APIFactoryInterface.class.getMethods();
         for (int i = 0; i < getters.length; i++) {
@@ -248,8 +274,13 @@ public final class ClusterCheck {
     }
 
     static String arrow() throws Exception {
+        return arrow(1);
+    }
+
+    /** The unit's n-th arrow; 0/0 if there is none. */
+    static String arrow(int n) throws Exception {
         Object s = sent.get("ManeuverDescriptor");
-        Object m = s.getClass().getField("maneuver_1").get(s);
+        Object m = s.getClass().getField("maneuver_" + n).get(s);
         return m.getClass().getField("mainElement").getInt(m) + "/" + m.getClass().getField("direction").getInt(m);
     }
 
@@ -267,13 +298,19 @@ public final class ClusterCheck {
                 ? d.distanceToDestination.distance + " unit " + d.distanceToDestination.unit : "none") + ", "
                 + (t.validityInformation.timeInfo_HourIsValid && t.validityInformation.timeInfo_MinuteIsValid
                 ? t.timeInfo.hour + ":" + (t.timeInfo.minute < 10 ? "0" : "") + t.timeInfo.minute
-                        + " type " + t.timeInfo.timeInfoType : "none");
+                        + " type " + t.timeInfo.timeInfoType + (t.timeInfo.navigationTimeFormat == 0 ? "" : " 12 h") : "none");
     }
 
     /** The street line under the arrow ("turn to"), or "none" before the unit sent one. */
     static String turnTo() throws Exception {
         Object s = sent.get("TurnToInfo");
         return s == null ? "none" : String.valueOf(s.getClass().getField("turnToInfo").get(s));
+    }
+
+    /** The exit on the signs, next to the street. */
+    static String signPost() throws Exception {
+        Object s = sent.get("TurnToInfo");
+        return s == null ? "none" : String.valueOf(s.getClass().getField("signPost").get(s));
     }
 
     static String guidance() throws Exception {
@@ -310,6 +347,73 @@ public final class ClusterCheck {
         eq("0", guidance(), "route over");
         eq("none, none", left(), "nothing left of the route");
         eq("none", next(), "no distance after the route");
+    }
+
+    /** Exit numbers, the turn after the next one, and the time of arrival. */
+    static void exitThenArrival() throws Exception {
+        String on = "state:n:1\nactive:n:1\nside:n:1\ndist_dest:n:47000\ntime_dest:n:2520\n";
+        String off = "state:n:0\nactive:n:0\nman_index:n:-1\nman_type:n:-1\nside:n:-1\nangle:n:1000\ndist_next:n:-1\n";
+        String ramp = "man_index:n:1\nman_type:n:22\nangle:n:1000\ndist_next:n:1500\nnext_road::M50\n";
+        reading(on + ramp);
+        eq("16/64 0/0 0/0", arrow(1) + " " + arrow(2) + " " + arrow(3), "one turn: one arrow");
+        eq("M50/", turnTo() + "/" + signPost(), "no exit");
+        reading(on + ramp + "exit::14\n");
+        eq("M50/14", turnTo() + "/" + signPost(), "exit 14, for the road already shown");
+        reading(on + ramp + "exit::14\nthen_type:n:29\nthen_angle:n:90\n");
+        eq("16/64 22/192 0/0", arrow(1) + " " + arrow(2) + " " + arrow(3), "then a roundabout, to the right");
+        reading(on + ramp + "exit::14\nthen_type:n:29\nthen_angle:n:0\n");
+        eq("16/64 22/0", arrow(1) + " " + arrow(2), "only the second one changed");
+        reading(on + ramp + "exit::\n");
+        eq("16/64 0/0", arrow(1) + " " + arrow(2), "the second one is gone");
+        eq("M50/", turnTo() + "/" + signPost(), "and so is the exit");
+        // 31 bytes is what the message holds
+        reading(on + ramp + "exit::Sr\u00e1id 1234567890123456789012\n");
+        eq("Sr\u00e1id 1234567890123456789012", signPost(), "a long name");
+        reading(on + "man_index:n:2\nman_type:n:5\nangle:n:1000\ndist_next:n:9000\nexit::15\nthen_type:n:1\n");
+        eq("11/0 0/0", arrow(1) + " " + arrow(2), "following the road: no second arrow");
+        reading(on + ramp + "exit::14\nthen_type:n:1\n");
+        eq("16/64 13/64", arrow(1) + " " + arrow(2), "two again");
+        reading(off);
+        eq("0/0 0/0 /", arrow(1) + " " + arrow(2) + " " + turnTo() + "/" + signPost(), "nothing left after the route");
+
+        // "time of arrival" in the car's navigation settings, 10:00:20 on its clock
+        Integer choice = Integer.valueOf(1110059);
+        pool.put(choice, Integer.valueOf(1));
+        reading(on + ramp);
+        eq("470 unit 1, 0:42 type 0", left(), "the car does not know the time yet: travel time");
+        clock = new Time((byte) 10, (byte) 0, (byte) 20);
+        reading(on + ramp + "eta:n:0\ndist_dest:n:46900\n");
+        timeFormat = 0;
+        reading(off);
+        reading(on + ramp);
+        eq("470 unit 1, 10:42 type 1 12 h", left(), "arrival, on a 12-hour clock");
+        timeFormat = 1;
+        reading(on.replaceAll("2520", "2460") + ramp);
+        eq("470 unit 1, 10:41 type 1", left(), "arrival, 24 hours");
+        // 1800052500 is 22:35:00 UTC
+        clock = new Time((byte) 0, (byte) 3, (byte) 50);
+        reading(on.replaceAll("2520", "1920") + ramp + "eta:n:1800052500\n");
+        eq("470 unit 1, 0:35 type 1", left(), "the iPhone's time, in the car's zone (UTC+2), after midnight");
+        pool.put(choice, Integer.valueOf(0));
+        reading(on + ramp + "eta:n:1800052500\n");
+        eq("470 unit 1, 0:42 type 0", left(), "travel time chosen again");
+        reading(off);
+        pool.remove(choice);
+        clock = null;
+
+        final int h = 3600;
+        eq("642", "" + Arrival.arrival(10 * h, 42 * 60, 0), "without the iPhone's time");
+        eq("1", "" + Arrival.arrival(23 * h + 59 * 60, 120, 0), "past midnight");
+        long eta = 1800052500L; // 22:35:00 UTC
+        for (int zone = -48; zone <= 56; zone++) {
+            int at = (int) ((eta + zone * 900 + 86400) % 86400);
+            for (int slip = -299; slip <= 299; slip += 23) {
+                int now = (at - 600 + slip + 86400) % 86400;
+                eq("" + at / 60, "" + Arrival.arrival(now, 600, eta), "zone " + zone + ", " + slip + " s off");
+            }
+            int now = (at - 600 + 420 + 86400) % 86400;
+            eq("" + (at + 420) % 86400 / 60, "" + Arrival.arrival(now, 600, eta), "zone " + zone + ", clock 7 minutes fast: left as it is");
+        }
     }
 
     /** The lane list LaneGuidance would send now: "on"/"off", then direction:guidance(+side streets) per lane. */
@@ -425,6 +529,7 @@ public final class ClusterCheck {
     public static void main(String[] args) throws Exception {
         setUp();
         drive();
+        exitThenArrival();
         lanes();
         carTakesOver();
         roundabouts();

@@ -9,7 +9,11 @@ turn arrows for CarPlay navigation. This add-on adds:
 - **Turn arrows:** the next turn, its distance (with the bar close to it) and the road name from
   the iPhone's route, in the cluster's navigation view. A roundabout shows the real direction out
   when the iPhone sends the exit angle.
-- **Arrival:** remaining distance and travel time.
+- **Arrival:** remaining distance, and travel time or time of arrival, whichever is chosen in the
+  car's navigation settings.
+- **Exits and the turn after next:** the exit number or name next to the road, and a second arrow
+  when the iPhone lists two turns that follow closely. Built and tested off the car; whether this
+  cluster draws them is not known yet.
 - **Lanes:** the iPhone's lane guidance (Apple Maps, Google Maps) through the unit's own lane
   guidance function, when "lane guidance" is on in the car's navigation settings. Built and tested
   off the car; whether this cluster draws lanes is not known yet.
@@ -26,6 +30,8 @@ Turn data comes from apps that hand their route to iOS: Apple Maps and Google Ma
 turn, remaining distance and time, right-hand drive. Off the car a whole drive passes
 (`make drive`): a pretend iPhone, the unit's own driver with the `libcpnav.so` that goes on the
 unit, and the jar in front of the unit's own cluster classes on IBM's J9.
+
+**Faster start** (off by default, not tried in the car yet): see [Faster start](#faster-start).
 
 The fork this builds on also sends the CarPlay track text to the cluster. On this unit the
 factory already does that, so it adds nothing here.
@@ -51,7 +57,7 @@ iPhone --iAP2--> mm-ipod + libcpnav.so --PPS /ramdisk/pps/cpnav/rg--> HMI (J9) +
    (Android Auto data to the cluster, plus CarPlay track text), adapted to K3342 and extended by
    the `cpnav` overlay (`cluster/overlay/`). The overlay reads the PPS object every 500 ms and
    feeds CarPlay turns into the fork's NavigationHandler. For remaining distance and travel time
-   the build takes two classes out of the unit's `lsd.jar` and adds one call to each
+   the build takes the classes concerned out of the unit's `lsd.jar` and adds one call to each
    (`cluster/hook/ArrivalHook.java`), so no VW code is kept here.
 3. **Installer, `installer/`.** Runs from the M.I.B. custom script. Before it changes anything,
    it checks every package file on the card against `mod/cpnav/SHA1SUMS` and every stock file it
@@ -113,7 +119,7 @@ had become 516301824. Its track text updated only when you re-entered the media 
 | `docs/iap2-route-guidance-spec.md` | iAP2 route guidance reference used for libcpnav |
 | `docs/mm-ipod-hook.md` | where the iPhone part hooks in, and a stock driver bug it has to avoid |
 | `docs/wireless-carplay.md` | wireless CarPlay: what the unit has and what is missing |
-| `wireless/` | wireless CarPlay, a port of chrzanowy's project to MU1427 (GPL-3.0-or-later); separate from the add-on, not tried in the car yet |
+| `wireless/` | wireless CarPlay, a port of chrzanowy's project to MU1427 (GPL-3.0-or-later); separate from the add-on |
 | `third_party/` | submodules pinned to the commits this was built and checked against |
 | `firmware/` | **not in git**: MU1427 files from the M.I.B. backup (`make firmware`) |
 
@@ -150,6 +156,43 @@ tools/unit-ssh.sh push     # library and cluster jar, both checked before either
 tools/unit-ssh.sh logs     # after a drive: every log, into build/logs/<time>/
 ```
 
+## Faster start
+
+After power on, wired CarPlay comes up after about 40 s, although the unit has found the iPhone after
+6. The screen interface starts its 76 parts one after the other, and CarPlay is number 47. From the
+start-up logs of this car (`tools/start-times.py`):
+
+| | seconds after power on |
+| --- | --- |
+| screen, radio | 10 to 13 |
+| wait for the TV tuner | 13 to 18 |
+| phone, car | 18 to 21 |
+| the car's navigation | 21 to 32 |
+| speech | to 39 |
+| CarPlay | from 39 |
+
+CarPlay does not need the car's navigation or speech to start. `cpnav.FastStart` moves its part in
+front of them (level 1: CarPlay's part should then start at about 22 s), and at level 2 also moves the
+TV tuner behind speech. It leaves nothing out, and changes nothing unless it is turned on:
+
+```sh
+tools/unit-ssh.sh fast-start try      # only the next start; the one after it is the factory's again
+tools/unit-ssh.sh fast-start status   # did the trial get to the end of the start-up?
+tools/unit-ssh.sh fast-start on       # every start; only after a trial that did
+tools/unit-ssh.sh fast-start off
+```
+
+During the trial, check that the car's navigation, voice control, radio and phone work, then save the
+logs (`tools/unit-ssh.sh logs`). When on, it goes off by itself after 3 starts in a row that did not
+get to the end of the start-up.
+
+**The risk:** the wireless project's companion tried another order on a MU1161 unit (its cluster video
+ahead of the navigation). It gained 3 s, the car's navigation did not come up, and the digital cluster
+hung until the car went to sleep. Their rule since then is to leave the order alone. This change moves
+a different part, and this car has analogue dials, but only a trial in the car can show that it works.
+Off the car, the unit's own list goes through the unit's own reader with the change in it
+(`StartOrderCheck`): every part starts once, after the part it depends on.
+
 ## Still open
 
 Seen in the car on 2026-12-20: arrows, distance to the turn and remaining distance, over the cable
@@ -158,6 +201,8 @@ roundabouts are drawn clockwise. Not checked yet:
 
 - Whether the road name (sent to the cluster's "turn to" line, checked off the car in
   `ClusterCheck`) shows under the arrow on this cluster.
+- Whether this cluster shows the exit next to the road (the "signpost" of the "turn to" message) and
+  a second arrow (`maneuver_2`). Both go out in the unit's own messages (`ClusterCheck`).
 - Whether this cluster draws lanes. CarPlay lanes (0x5204) now go to the unit's LaneGuidance
   function, the same one the car's own navigation uses (`cpnav.Lanes`, checked off the car in
   `ClusterCheck` and in the real-driver drive). If the car's own navigation shows no lanes between

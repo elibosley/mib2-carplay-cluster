@@ -82,6 +82,7 @@ static void turn(int i)
     if (rnd(5)) num(8, rnd(2), 1);
     if (rnd(3)) num(11, rnd(8) ? (u16)((int)rnd(361) - 180) : 1000, 2);
     if (!rnd(30)) num(9, 7, 1);
+    if (rnd(2)) any_name(13); /* the exit; some names are cut to 31 bytes */
     send(0x5202);
 }
 /* a lane set: up to 20 lanes (16 fit), each with up to 10 angles (8 are kept) */

@@ -133,6 +133,9 @@ public final class CarPlayRoute implements RouteTracker.Sink {
         if (!this.routes) {
             return;
         }
+        if ((this.ticks & 3) == 0) {
+            FastStart.tick();
+        }
         try {
             // the timer is the clock: the system clock jumps when the car sets the time
             long now = this.ticks * TICK_MS;
@@ -194,7 +197,7 @@ public final class CarPlayRoute implements RouteTracker.Sink {
     // ---- RouteTracker.Sink: the cluster
 
     public void started() {
-        Arrival.set(-1, -1);
+        Arrival.set(-1, -1, 0);
         guiding = true; // first, so the cluster functions woken below see it
         boolean ok = false;
         try {
@@ -207,16 +210,16 @@ public final class CarPlayRoute implements RouteTracker.Sink {
         }
     }
 
-    public void turn(String road, TurnMap.Turn t) {
-        this.handler.carPlayTurn(road, t.side, t.event, t.angle, t.number);
+    public void turn(String road, String exit, TurnMap.Turn t, TurnMap.Turn then) {
+        this.handler.carPlayTurn(road, exit, t, then);
     }
 
     public void distance(int meters) {
         this.handler.carPlayDistance(meters);
     }
 
-    public void destination(int meters, int seconds) {
-        Arrival.set(meters, seconds);
+    public void destination(int meters, int seconds, long eta) {
+        Arrival.set(meters, seconds, eta);
         this.handler.carPlayDestinationChanged();
     }
 

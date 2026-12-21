@@ -2,6 +2,7 @@
 -- music
   new   cpnav.Arrival
   new   cpnav.CarPlayRoute
+  new   cpnav.FastStart
   new   cpnav.LaneSet
   new   cpnav.Lanes
   new   cpnav.Lanes$Each
@@ -31,6 +32,7 @@ replaced classes: 5, with differences: 0
 -- full
   new   cpnav.Arrival
   new   cpnav.CarPlayRoute
+  new   cpnav.FastStart
   new   cpnav.LaneSet
   new   cpnav.Lanes
   new   cpnav.Lanes$Each
@@ -45,6 +47,7 @@ replaced classes: 5, with differences: 0
   new   de.macsinspace.vcaa.CarPlayNowPlaying
   new   de.macsinspace.vcaa.PhoneGuiding
   new   de.macsinspace.vcaa.Variant
+  same  de.vw.mib.asl.framework.internal.startupv7r.StartupVariantDefinitionBuilder (30 stock members, all present)
   same  de.vw.mib.asl.internal.androidauto.target.AndroidAutoTarget (60 stock members, all present)
   new   de.vw.mib.asl.internal.androidauto.target.ManeuverDescriptorDirection
   new   de.vw.mib.asl.internal.androidauto.target.ManeuverDescriptorMainElement
@@ -67,8 +70,9 @@ replaced classes: 5, with differences: 0
      mine:  public class de.vw.mib.bap.mqbab2.navsd.functions.RGStatus extends de.vw.mib.bap.mqbab2.common.api.stages.Function implements de.vw.mib.bap.functions.Property,de.vw.mib.bap.mqbab2.navsd.api.ASLNavSDConstants,de.vw.mib.bap.mqbab2.common.api.navigation.NavigationServiceListener,de.vw.mib.bap.mqbab2.common.api.androidauto.AndroidAutoServiceListener
   same  de.vw.mib.bap.mqbab2.navsd.functions.TimeToDestination (26 stock members, all present)
   same  org.dsi.ifc.androidauto2.Constants (139 stock members, all present)
-replaced classes: 14, with differences: 1
+replaced classes: 15, with differences: 1
 == int[] constants (full)
+de.vw.mib.asl.framework.internal.startupv7r.StartupVariantDefinitionBuilder: all int[] constants match stock
 de.vw.mib.asl.internal.androidauto.target.AndroidAutoTarget: all int[] constants match stock
 de.vw.mib.asl.internal.kombipictureserver.usecaces.CoverArt: all int[] constants match stock
 de.vw.mib.bap.mqbab2.audiosd.functions.CurrentStationHandle: all int[] constants match stock

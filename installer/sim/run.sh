@@ -282,5 +282,27 @@ ok '[ "$(sha $LSD)" = $OURS ] && [ -f $M/cpnav/gate.sh ] && grep -q "SSH check s
 rm $PKG/SKIP_SSH_CHECK
 mv /tmp/inetd.conf $INETD
 
+echo "########## 15. fast-start, as tools/unit-ssh.sh sends it"
+fast() { { echo "D=$OTA; set -- $1"; cat /tools/fast-start.sh; } | $RUNSH > /tmp/out.txt 2>&1; rc=$?; }
+state() { cat $OTA/fast_start 2>/dev/null; }
+is() { ok "[ $rc = $1 ] && [ \"\$(state)\" = \"$2\" ]" "$3"; }
+fast status; is 0 "" "off at first"
+fast on; is 1 "" "on: refused without a trial"
+fast try; is 0 "try 1 0" "trial"
+fast on; is 1 "try 1 0" "on: refused before the trial"
+echo "tried 1 0" > $OTA/fast_start
+fast on; is 1 "tried 1 0" "on: refused when the trial did not finish"
+echo "finished 1 0" > $OTA/fast_start
+fast on; is 0 "on 1 0" "on: after a trial that did"
+fast status; is 0 "on 1 0" "status changes nothing"
+fast try2; is 0 "try 2 0" "trial of level 2"
+echo "finished 2 0" > $OTA/fast_start
+fast on; is 0 "on 2 0" "level 2 on"
+echo "gaveup 2 3" > $OTA/fast_start
+fast on; is 1 "gaveup 2 3" "on: refused after it gave up"
+fast off; is 0 "" "off"
+fast try; touch $PKG/UNINSTALL; run; rm -f $PKG/UNINSTALL.done
+ok '[ ! -e $OTA ]' "uninstall takes the switch away too"
+
 echo "== $n checks, $fails failed ($RUNSH)"
 exit $fails

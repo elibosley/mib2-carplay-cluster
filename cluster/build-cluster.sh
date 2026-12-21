@@ -54,12 +54,14 @@ K=/out/test
 rm -rf $K
 mkdir -p $K
 javac -nowarn -d $K -cp /out/cpnav-cluster-full.jar:$L /c/overlay/test/cpnav/ClusterCheck.java \
-    /c/overlay/test/cpnav/DriveCheck.java
+    /c/overlay/test/cpnav/DriveCheck.java /c/overlay/test/cpnav/StartOrderCheck.java
 if ! java -cp /out/cpnav-cluster-full.jar:$L:$K cpnav.ClusterCheck > $O/cluster.txt 2>&1; then
     cat $O/cluster.txt
     exit 1
 fi
 tail -1 $O/cluster.txt
+java -cp /out/cpnav-cluster-full.jar:$L:$K cpnav.StartOrderCheck /lsd/configurationmanager.res > $O/start.txt 2>&1 || { cat $O/start.txt; exit 1; }
+tail -1 $O/start.txt
 
 echo "== TurnMap against the Constants NavTurn reads (the jar's), and the unit's"
 javac -nowarn -d $T -cp $T /c/overlay/test/cpnav/ConstantsCheck.java

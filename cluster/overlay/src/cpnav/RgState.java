@@ -28,8 +28,15 @@ public final class RgState {
     public long distDest = -1;
     /** Seconds to the destination, -1 if not known. */
     public long timeDest = -1;
+    /** Time of arrival by the iPhone, seconds since 1970 UTC, 0 if not sent. */
+    public long eta;
+    /** Type and exit angle of the turn right after the current one, -1 if there is none to show. */
+    public int thenType = -1;
+    public int thenAngle = 1000;
     public String road = "";
     public String nextRoad = "";
+    /** Exit number or name on the signs of the current maneuver, "" none. */
+    public String exit = "";
     public String source = "";
     /** The lanes to show now (LaneSet text), "" none. */
     public String lanes = "";
@@ -58,7 +65,8 @@ public final class RgState {
                 .append(" next=").append(this.distNext).append("m dest=").append(this.distDest)
                 .append("m t=").append(this.timeDest).append("s app='").append(this.source)
                 .append("' road=").append(this.road.length()).append("ch next_road=")
-                .append(this.nextRoad.length()).append("ch");
+                .append(this.nextRoad.length()).append("ch exit='").append(this.exit)
+                .append("' then=").append(this.thenType);
         return b.toString();
     }
 }

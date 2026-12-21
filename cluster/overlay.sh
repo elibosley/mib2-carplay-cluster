@@ -19,9 +19,14 @@ cp "$O"/cpnav/*.java "$S/cpnav/"
 # Auto's focus bookkeeping, and add route start/stop entry points.
 perl -0777 -pi -e '
   s{(    public void handleNextTurnEvent\(String road, int turnSide, int event, int turnAngle, int turnNumber\) \{\n)(        this\.road = road == null.*?\n        \}\n)(\n        // A new route after the dial was handed back)}{    /** cpnav: a CarPlay turn; like handleNextTurnEvent without Android Auto\x27s focus bookkeeping. */
-    public void carPlayTurn(String road, int turnSide, int event, int turnAngle, int turnNumber) {
-        applyTurn(road, turnSide, event, turnAngle, turnNumber);
-        if (event == cpnav.TurnMap.FOLLOW_ROAD) {
+    public void carPlayTurn(String road, String exit, cpnav.TurnMap.Turn t, cpnav.TurnMap.Turn then) {
+        if (!exit.equals(signPost)) {
+            signPost = exit;
+            sentRoad = null;
+        }
+        turnAfter = then == null ? null : new NavTurn(then.side, then.event, then.angle, then.number);
+        applyTurn(road, t.side, t.event, t.angle, t.number);
+        if (t.event == cpnav.TurnMap.FOLLOW_ROAD) {
             nextTurn = null; // sendManeuver then draws "follow the road"
         }
     }
@@ -49,6 +54,8 @@ perl -0777 -pi -e '
      */
     public void carRouteTookOver() {
         nextTurn = null;
+        turnAfter = null;
+        signPost = "";
         road = "";
         sentRoad = null;
         maneuverDescriptorSender.reset();
@@ -60,6 +67,8 @@ perl -0777 -pi -e '
      * cluster functions are woken even if the reset fails, so they see the flag.
      */
     public void phoneRouteStarted() {
+        turnAfter = null;
+        signPost = "";
         try {
             navStarted();
         } catch (Throwable t) {
@@ -73,6 +82,8 @@ perl -0777 -pi -e '
      * while its flag is still on, then clears the flag, then calls this.
      */
     public void phoneRouteStopped() {
+        turnAfter = null;
+        signPost = "";
         try {
             navStopped();
         } catch (Throwable t) {
@@ -88,13 +99,42 @@ $1        applyTurn(road, turnSide, event, turnAngle, turnNumber);
 $3}s;
   # the turn\x27s own arrow at every distance, not only in the last 200 m
   s{(    private void sendManeuver\(int distanceMeters, int timeSeconds\) \{\n)}{$1        if (nextTurn != null && cpnav.CarPlayRoute.guiding()) {\n            sendNextManeuverDescriptor();\n            return;\n        }\n\n};
+  # the exit on the signs next to the road, and the turn after the next one
+  s{(    private NavTurn nextTurn;\n)}{$1    /** cpnav: the turn right after it, null for none, and the exit on the signs. */\n    private NavTurn turnAfter;\n    private String signPost = "";\n};
+  s{updateBapTurnToInfo\(want, ""\)}{updateBapTurnToInfo(want, want.equals(this.road) ? signPost : "")};
+  s{(maneuverDescriptorSender\.send\(nextTurn\.toManeuverDescriptor\(\))\);}{$1, turnAfter == null ? null : turnAfter.toManeuverDescriptor());};
 ' "$NH"
 grep -q "public void carPlayTurn(" "$NH" && grep -q "private void applyTurn(" "$NH" && \
   grep -q "public void phoneRouteStarted()" "$NH" && grep -q "public void phoneRouteStopped()" "$NH" && \
   grep -q "public void carRouteTookOver()" "$NH" && grep -q "nextTurn != null && cpnav.CarPlayRoute.guiding()" "$NH" || \
   { echo "overlay: NavigationHandler not patched" >&2; exit 1; }
-[ "$(grep -c 'applyTurn(road, turnSide, event, turnAngle, turnNumber);' "$NH")" = 2 ] || \
+grep -q "private NavTurn turnAfter;" "$NH" && grep -q 'updateBapTurnToInfo(want, want.equals(this.road) ? signPost : "")' "$NH" && \
+  grep -q "turnAfter == null ? null : turnAfter.toManeuverDescriptor()" "$NH" || \
+  { echo "overlay: NavigationHandler exit and second turn not patched" >&2; exit 1; }
+[ "$(grep -c 'applyTurn(road, turnSide, event, turnAngle, turnNumber);' "$NH")" = 1 ] && \
+  [ "$(grep -c 'applyTurn(road, t.side, t.event, t.angle, t.number);' "$NH")" = 1 ] || \
   { echo "overlay: NavigationHandler applyTurn calls" >&2; exit 1; }
+
+# ManeuverDescriptorSender: a second row for the turn after the next one. "Same as before"
+# then means both rows.
+perl -0777 -pi -e '
+  s~    public void send\(BapManeuverDescriptor bapManeuverDescriptor\) \{\n        if \(lastManeuverDescriptor != null && ~    private String lastSecond = "null";
+
+    public void send(BapManeuverDescriptor bapManeuverDescriptor) {
+        send(bapManeuverDescriptor, null);
+    }
+
+    /** cpnav: second is the turn right after it, null for none. */
+    public void send(BapManeuverDescriptor bapManeuverDescriptor, BapManeuverDescriptor second) {
+        if (lastManeuverDescriptor != null && String.valueOf(second).equals(lastSecond) && ~;
+  s~sendBapManeuverDescriptor\(new BapManeuverDescriptor\[\]\{bapManeuverDescriptor\}\);~lastSecond = String.valueOf(second);
+        sendBapManeuverDescriptor(second == null ? new BapManeuverDescriptor[]{bapManeuverDescriptor}
+                : new BapManeuverDescriptor[]{bapManeuverDescriptor, second});~;
+' "$T/ManeuverDescriptorSender.java"
+grep -q "send(bapManeuverDescriptor, null);" "$T/ManeuverDescriptorSender.java" && \
+  grep -q "String.valueOf(second).equals(lastSecond)" "$T/ManeuverDescriptorSender.java" && \
+  grep -q "new BapManeuverDescriptor\[\]{bapManeuverDescriptor, second}" "$T/ManeuverDescriptorSender.java" || \
+  { echo "overlay: ManeuverDescriptorSender not patched" >&2; exit 1; }
 
 # DistanceToNextManeuver (full jar only): the unit hides distances over 20 km (12.5 miles).
 DN=$S/de/vw/mib/bap/mqbab2/navsd/functions/DistanceToNextManeuver.java

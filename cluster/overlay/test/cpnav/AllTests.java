@@ -28,6 +28,7 @@ public final class AllTests {
         trackerAngles();
         laneSets();
         trackerLanes();
+        trackerExitThenArrival();
         System.out.println(checks + " checks, " + failures + " failed");
         System.exit(failures == 0 ? 0 : 1);
     }
@@ -59,7 +60,7 @@ public final class AllTests {
         // exactly what libcpnav's publish() writes, as PPS hands it back
         RgState s = parse("@rg\nseq:n:12\npid:n:4567\nstate:n:1\nactive:n:1\nman_index:n:7\nman_type:n:33\n"
                 + "side:n:1\nangle:n:-90\ndist_next:n:350\ndist_dest:n:12000\ntime_dest:n:900\neta:n:1766000000\n"
-                + "road::N11\nnext_road::Sr\u00e1id an R\u00ed\nsource::Maps\n");
+                + "then_type:n:29\nthen_angle:n:45\nroad::N11\nnext_road::Sr\u00e1id an R\u00ed\nexit::14A\nsource::Maps\n");
         check(s != null, "full object parses");
         eq(Long.valueOf(12), Long.valueOf(s.seq), "seq");
         eq(Integer.valueOf(4567), Integer.valueOf(s.pid), "pid");
@@ -74,6 +75,12 @@ public final class AllTests {
         eq("N11", s.road, "road");
         eq("Sr\u00e1id an R\u00ed", s.nextRoad, "next_road with Irish fadas");
         eq("Maps", s.source, "source");
+        eq("14A", s.exit, "exit");
+        eq(Long.valueOf(1766000000L), Long.valueOf(s.eta), "eta");
+        eq("29 45", s.thenType + " " + s.thenAngle, "the turn after it");
+        s = parse("seq:n:1\nstate:n:1\n");
+        eq("-1 1000 0", s.thenType + " " + s.thenAngle + " " + s.eta + s.exit, "an older libcpnav sends none of them");
+        s = parse("seq:n:12\nstate:n:1\nroad::N11\nnext_road::Sr\u00e1id an R\u00ed\n");
         eq("Sr\u00e1id an R\u00ed", s.displayRoad(), "display road prefers next_road");
         check(s.routeActive() && !s.routeEnded(), "state 1 is active");
 
@@ -262,10 +269,12 @@ public final class AllTests {
             this.calls.add("start");
         }
 
-        public void turn(String road, TurnMap.Turn t) {
+        public void turn(String road, String exit, TurnMap.Turn t, TurnMap.Turn then) {
             this.maybeFail("turn");
             this.calls.add("turn " + t.event + "/" + t.side + "/" + t.number
-                    + (t.angle == 0 ? "" : "@" + t.angle) + " '" + road + "'");
+                    + (t.angle == 0 ? "" : "@" + t.angle) + " '" + road + "'"
+                    + (exit.length() == 0 ? "" : " exit '" + exit + "'")
+                    + (then == null ? "" : " then " + then.event + "/" + then.side));
         }
 
         public void distance(int meters) {
@@ -273,9 +282,9 @@ public final class AllTests {
             this.calls.add("dist " + meters);
         }
 
-        public void destination(int meters, int seconds) {
+        public void destination(int meters, int seconds, long eta) {
             this.maybeFail("dest");
-            this.calls.add("dest " + meters + "m " + seconds + "s");
+            this.calls.add("dest " + meters + "m " + seconds + "s" + (eta == 0 ? "" : " at " + eta));
         }
 
         /** Lane calls go here, not into calls, so the other tests need not list them. */
@@ -351,6 +360,49 @@ public final class AllTests {
         eq(new Integer(16), new Integer(LaneSet.parse(many.toString().substring(0, many.toString().lastIndexOf(';'))).size()), "16 lanes");
         eq("2,2,90,0", parse("seq:n:1\nlanes::2,2,90,0\n").lanes, "lanes read from the object");
         eq("", parse("seq:n:1\n").lanes, "no lanes in the object");
+    }
+
+    static void trackerExitThenArrival() {
+        Rec r = new Rec();
+        RouteTracker t = primed(r);
+        RgState s = st(1, 1, 3, 22, 1, 500, "", "M50");
+        s.exit = "14";
+        t.update(s, true, false, 1000);
+        eq("start | turn 8/1/0 'M50' exit '14' | dist 500", r.take(), "exit 14, nothing after it yet");
+        s = st(2, 1, 3, 22, 1, 500, "", "M50");
+        s.exit = "14";
+        s.thenType = 29;
+        s.thenAngle = 90;
+        t.update(s, true, false, 1500);
+        eq("turn 8/1/0 'M50' exit '14' then 13/1 | dist 500", r.take(), "then a roundabout");
+        s.seq = 3;
+        t.update(s, true, false, 2000);
+        eq("", r.take(), "the same again: no call");
+        s.seq = 4;
+        s.thenAngle = -90;
+        t.update(s, true, false, 2500);
+        eq("turn 8/1/0 'M50' exit '14' then 13/1 | dist 500", r.take(), "the second turn changed");
+        s = st(5, 1, 3, 22, 1, 500, "", "M50");
+        s.thenType = 5; // follow the road
+        t.update(s, true, false, 3000);
+        eq("turn 8/1/0 'M50' | dist 500", r.take(), "exit gone; following the road is no second turn");
+        s.seq = 6;
+        s.thenType = 99;
+        t.update(s, true, false, 3500);
+        eq("", r.take(), "nor is a type without an arrow");
+        s.seq = 7;
+        s.timeDest = 600;
+        s.eta = 1800052500L;
+        t.update(s, true, false, 4000);
+        eq("dest -1m 600s at 1800052500", r.take(), "time of arrival");
+        s.seq = 8;
+        s.eta += 60;
+        t.update(s, true, false, 4500);
+        eq("dest -1m 600s at 1800052560", r.take(), "a minute later");
+        s = st(9, 1, 4, -1, 1, -1, "", "");
+        s.thenType = 1;
+        t.update(s, true, false, 5000);
+        eq("turn 0/3/0 '' | dist -1 | dest -1m -1s", r.take(), "no details of the next turn: no second one either");
     }
 
     static void trackerLanes() {

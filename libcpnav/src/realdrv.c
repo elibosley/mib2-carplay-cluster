@@ -480,9 +480,9 @@ static u32 number(u8 *b, u32 at, u32 id, long long v, u32 size)
 static u32 fields(char *t, int turn, u8 *b)
 {
     static const struct { const char *name; int turn, id, size; } known[] = {
-        {"state", 0, 1, 1}, {"road", 0, 3, 0}, {"time", 0, 6, 8}, {"dest", 0, 7, 4}, {"next", 0, 10, 4},
+        {"state", 0, 1, 1}, {"road", 0, 3, 0}, {"eta", 0, 5, 8}, {"time", 0, 6, 8}, {"dest", 0, 7, 4}, {"next", 0, 10, 4},
         {"list", 0, 13, -2}, {"app", 0, 19, 0},
-        {"index", 1, 1, 2}, {"type", 1, 3, 1}, {"to", 1, 4, 0}, {"side", 1, 8, 1}, {"angle", 1, 11, 2}};
+        {"index", 1, 1, 2}, {"type", 1, 3, 1}, {"to", 1, 4, 0}, {"side", 1, 8, 1}, {"angle", 1, 11, 2}, {"exit", 1, 13, 0}};
     u32 at = param(b, 0, 0, "\0\x10", 2);
     while (*t) {
         char *v = strchr(t, '='), *e, *n;
@@ -510,7 +510,7 @@ static u32 fields(char *t, int turn, u8 *b)
 
 static void keep_object(int n)
 {
-    char fn[64], b[800] = "@rg\n"; /* PPS puts the object's name first */
+    char fn[64], b[1300] = "@rg\n"; /* PPS puts the object's name first */
     size_t k;
     FILE *f = fopen("/ramdisk/pps/cpnav/rg", "r");
     if (!f) { EXPECT(0, "nothing published after message %d", n); return; }

@@ -373,6 +373,7 @@ struct maneuver {
     int side;  /* 0 right-hand traffic, 1 left-hand, -1 not sent */
     int angle; /* exit angle: 0 straight on, 90 right, -90 left, +-180 back; NO_ANGLE not sent */
     char road[96];
+    char exit[32]; /* exit number or name on the signs */
 };
 #define NO_ANGLE 1000
 static struct maneuver g_man[16];
@@ -420,17 +421,18 @@ static struct {
     u64 time_dest;   /* seconds to destination */
     u64 eta;         /* unix seconds */
     int cur_index;   /* first entry of current maneuver list, -1 none */
+    int then_index;  /* second entry: the turn right after it, -1 none */
     char road[96];   /* current road */
     char source[64]; /* navigation app */
     u32 seq;
     int have_next, have_dest, have_time; /* dist_next, dist_dest, time_dest were sent */
     int dist_index;  /* maneuver that dist_next belongs to, -1 none yet */
-} g_rg = {-1, 0, 0, 0, 0, -1, "", "", 0, 0, 0, 0, -1};
+} g_rg = {-1, 0, 0, 0, 0, -1, -1, "", "", 0, 0, 0, 0, -1};
 
 /* nothing of a finished route may show when the next one starts */
 static void forget_route(void)
 {
-    g_rg.cur_index = -1;
+    g_rg.cur_index = g_rg.then_index = -1;
     g_rg.dist_index = -1;
     g_rg.have_next = g_rg.have_dest = g_rg.have_time = 0;
 }
@@ -446,22 +448,25 @@ static struct maneuver *find_man(u32 index)
 
 static void publish(void)
 {
-    char buf[1024];
+    char buf[1200];
     struct maneuver *m = g_rg.cur_index >= 0 ? find_man((u32)g_rg.cur_index) : 0;
+    struct maneuver *t = g_rg.then_index >= 0 ? find_man((u32)g_rg.then_index) : 0;
     int fd, n;
     g_rg.seq++;
     g_owner_pid = getpid();
     n = snprintf(buf, sizeof(buf),
                  "seq:n:%u\npid:n:%d\nstate:n:%d\nactive:n:%d\nman_index:n:%d\nman_type:n:%d\nside:n:%d\n"
                  "angle:n:%d\ndist_next:n:%lld\ndist_dest:n:%lld\ntime_dest:n:%lld\neta:n:%llu\n"
-                 "road::%s\nnext_road::%s\nsource::%s\nlanes::%s\n",
+                 "then_type:n:%d\nthen_angle:n:%d\n"
+                 "road::%s\nnext_road::%s\nexit::%s\nsource::%s\nlanes::%s\n",
                  g_rg.seq, g_owner_pid, g_rg.state,
                  (g_rg.state == 1 || g_rg.state >= 3) ? 1 : 0,
                  g_rg.cur_index, m ? (int)m->type : -1, m ? m->side : -1, m ? m->angle : NO_ANGLE,
                  g_rg.have_next ? (long long)g_rg.dist_next : -1LL,
                  g_rg.have_dest ? (long long)g_rg.dist_dest : -1LL,
                  g_rg.have_time ? (long long)g_rg.time_dest : -1LL, g_rg.eta,
-                 g_rg.road, m ? m->road : "", g_rg.source, lanes_shown());
+                 t ? (int)t->type : -1, t ? t->angle : NO_ANGLE,
+                 g_rg.road, m ? m->road : "", m ? m->exit : "", g_rg.source, lanes_shown());
     if (n <= 0)
         return;
     if (n >= (int)sizeof(buf))
@@ -494,7 +499,10 @@ static void on_rg_update(const u8 *p, u32 len)
         case 0x06: if (n >= 8) { g_rg.time_dest = be64(v); g_rg.have_time = 1; } break;
         case 0x07: if (n >= 4) { g_rg.dist_dest = be32(v); g_rg.have_dest = 1; } break;
         case 0x0a: if (n >= 4) { g_rg.dist_next = be32(v); g_rg.have_next = new_dist = 1; } break;
-        case 0x0d: g_rg.cur_index = n >= 2 ? (int)be16(v) : -1; break;
+        case 0x0d:
+            g_rg.cur_index = n >= 2 ? (int)be16(v) : -1;
+            g_rg.then_index = n >= 4 ? (int)be16(v + 2) : -1;
+            break;
         case 0x10: g_lane_sel = n >= 2 ? (int)be16(v) : -1; break;
         case 0x12: if (n >= 1) g_lane_show = v[0] != 0; break;
         case 0x13: getstr(g_rg.source, sizeof(g_rg.source), v, n); break;
@@ -519,8 +527,8 @@ static void on_rg_update(const u8 *p, u32 len)
             forget_lanes();
         }
     }
-    (g_rg_updates <= SD_RG_LINES ? cplog_sd : cplog)("rx 5201 RG state=%d next=%um dest=%um t=%llus man=%d road='%s' app='%s' other:%s",
-         g_rg.state, g_rg.dist_next, g_rg.dist_dest, g_rg.time_dest, g_rg.cur_index,
+    (g_rg_updates <= SD_RG_LINES ? cplog_sd : cplog)("rx 5201 RG state=%d next=%um dest=%um t=%llus man=%d,%d road='%s' app='%s' other:%s",
+         g_rg.state, g_rg.dist_next, g_rg.dist_dest, g_rg.time_dest, g_rg.cur_index, g_rg.then_index,
          g_rg.road, g_rg.source, extra);
     if (g_rg_updates <= 40)
         hexdump(g_rg_updates <= SD_RG_LINES, "    5201 raw", p, len);
@@ -557,14 +565,15 @@ static void on_maneuver(const u8 *p, u32 len)
                     m.angle = a; /* 1000 and -1000 mean none */
             }
             break;
+        case 0x0d: getstr(m.exit, sizeof(m.exit), v, n); break;
         default:
             if (xe < (int)sizeof(extra) - 16)
                 xe += snprintf(extra + xe, sizeof(extra) - xe, " %x:%u", pid, n);
         }
         off += plen;
     }
-    (g_man_updates <= SD_RG_LINES ? cplog_sd : cplog)("rx 5202 maneuver idx=%u type=%u side=%d angle=%d road='%s' other:%s",
-         m.index, m.type, m.side, m.angle, m.road, extra);
+    (g_man_updates <= SD_RG_LINES ? cplog_sd : cplog)("rx 5202 maneuver idx=%u type=%u side=%d angle=%d road='%s' exit='%s' other:%s",
+         m.index, m.type, m.side, m.angle, m.road, m.exit, extra);
     if (g_man_updates <= 40)
         hexdump(g_man_updates <= SD_RG_LINES, "    5202 raw", p, len);
     if (have_index && have_type) {

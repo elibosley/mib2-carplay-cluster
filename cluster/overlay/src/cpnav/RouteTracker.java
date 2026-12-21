@@ -36,14 +36,20 @@ public final class RouteTracker {
         /** A route started; called before any turn or distance. */
         void started();
 
-        /** The next turn changed. road may be "". */
-        void turn(String road, TurnMap.Turn turn);
+        /**
+         * The next turn changed. road and exit (the exit number or name on the signs) may be "";
+         * then is the turn right after it, null if there is none to show.
+         */
+        void turn(String road, String exit, TurnMap.Turn turn, TurnMap.Turn then);
 
         /** Metres to the next turn, -1 if not known: on every change, and again after each turn(). */
         void distance(int meters);
 
-        /** Metres and seconds to the destination, each -1 if not known, on every change. */
-        void destination(int meters, int seconds);
+        /**
+         * Metres and seconds to the destination, each -1 if not known, and the iPhone's time of
+         * arrival (seconds since 1970 UTC, 0 not sent), on every change.
+         */
+        void destination(int meters, int seconds, long eta);
 
         /** The lanes to show changed (LaneSet text, "" none); also "" after started(). */
         void lanes(String lanes);
@@ -64,6 +70,8 @@ public final class RouteTracker {
     private int knownLht = -1;
     private TurnMap.Turn turn;
     private String turnRoad;
+    private String turnExit;
+    private TurnMap.Turn turnThen;
     private int turnIndex = -1;
     private int turnType = -1;
     private long emptySinceMs = -1;
@@ -71,6 +79,7 @@ public final class RouteTracker {
     private boolean distanceDue;
     private int sentDestMeters = -1;
     private int sentDestSeconds = -1;
+    private long sentEta;
     private String sentLanes;
     /** Why a route is not shown, without the numbers that change every reading. */
     private String waitCode = "";
@@ -165,6 +174,8 @@ public final class RouteTracker {
     private void clearTurn() {
         this.turn = null;
         this.turnRoad = null;
+        this.turnExit = null;
+        this.turnThen = null;
         this.turnIndex = -1;
         this.turnType = -1;
         this.emptySinceMs = -1;
@@ -172,6 +183,7 @@ public final class RouteTracker {
         this.distanceDue = false;
         this.sentDestMeters = -1;
         this.sentDestSeconds = -1;
+        this.sentEta = 0;
         this.sentLanes = null;
     }
 
@@ -186,18 +198,23 @@ public final class RouteTracker {
         if (s.manIndex >= 0 && s.manType >= 0) {
             this.emptySinceMs = -1;
             TurnMap.Turn t = TurnMap.map(s.manType, lht, s.angle);
+            TurnMap.Turn then = then(s, lht);
             String road = s.displayRoad();
             if (this.turn == null || !t.equals(this.turn) || !road.equals(this.turnRoad)
+                    || !s.exit.equals(this.turnExit) || !(then == null ? this.turnThen == null : then.equals(this.turnThen))
                     || s.manIndex != this.turnIndex) {
                 boolean newTurn = s.manIndex != this.turnIndex || s.manType != this.turnType;
-                this.sink.turn(road, t);
+                this.sink.turn(road, s.exit, t, then);
                 this.turn = t;
                 this.turnRoad = road;
+                this.turnExit = s.exit;
+                this.turnThen = then;
                 this.turnIndex = s.manIndex;
                 this.turnType = s.manType;
                 this.distanceDue = true;
                 if (newTurn) {
                     this.logTurn("turn " + s.manIndex + ": iAP2 type " + s.manType + " angle " + s.angle + " -> " + t
+                            + (then == null ? "" : ", then " + then) + (s.exit.length() == 0 ? "" : ", exit '" + s.exit + "'")
                             + (s.side < 0 ? " (driving side not sent, using " + (lht ? "left" : "right") + ")" : ""));
                 }
             }
@@ -208,9 +225,11 @@ public final class RouteTracker {
             if (s.manIndex != this.turnIndex) {
                 if (this.turn != null && this.turn.event != TurnMap.EV_UNKNOWN) {
                     TurnMap.Turn none = TurnMap.none();
-                    this.sink.turn("", none);
+                    this.sink.turn("", "", none, null);
                     this.turn = none;
                     this.turnRoad = "";
+                    this.turnExit = "";
+                    this.turnThen = null;
                     this.distanceDue = true;
                     this.logTurn("turn " + s.manIndex + ": details not received yet, arrow hidden");
                 }
@@ -223,9 +242,11 @@ public final class RouteTracker {
                 this.emptySinceMs = nowMs;
             } else if (nowMs - this.emptySinceMs >= EMPTY_HIDE_MS) {
                 TurnMap.Turn none = TurnMap.none();
-                this.sink.turn("", none);
+                this.sink.turn("", "", none, null);
                 this.turn = none;
                 this.turnRoad = "";
+                this.turnExit = "";
+                this.turnThen = null;
                 this.turnIndex = -1;
                 this.turnType = -1;
                 this.distanceDue = true;
@@ -243,8 +264,9 @@ public final class RouteTracker {
 
         int destMeters = known(s.distDest);
         int destSeconds = known(s.timeDest);
-        if (destMeters != this.sentDestMeters || destSeconds != this.sentDestSeconds) {
-            this.sink.destination(destMeters, destSeconds);
+        if (destMeters != this.sentDestMeters || destSeconds != this.sentDestSeconds || s.eta != this.sentEta) {
+            this.sink.destination(destMeters, destSeconds, s.eta);
+            this.sentEta = s.eta;
             this.sentDestMeters = destMeters;
             this.sentDestSeconds = destSeconds;
         }
@@ -253,6 +275,18 @@ public final class RouteTracker {
             this.sink.lanes(s.lanes);
             this.sentLanes = s.lanes;
         }
+    }
+
+    /**
+     * The second arrow: the iPhone lists the turn after the next one when the two follow closely.
+     * Nothing for "follow the road" and for types without an arrow.
+     */
+    private static TurnMap.Turn then(RgState s, boolean lht) {
+        if (s.thenType < 0) {
+            return null;
+        }
+        TurnMap.Turn t = TurnMap.map(s.thenType, lht, s.thenAngle);
+        return t.event == TurnMap.EV_UNKNOWN || t.event == TurnMap.FOLLOW_ROAD ? null : t;
     }
 
     private static int known(long n) {

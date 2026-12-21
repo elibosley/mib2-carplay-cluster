@@ -12,7 +12,8 @@ import jdk.internal.org.objectweb.asm.Opcodes;
 /**
  * Build step: takes the unit's DistanceToDestination and TimeToDestination out of lsd.jar and
  * adds one call to each, so that cpnav.Arrival sees every status before it is sent; and sends
- * the four NavigationService calls of LaneGuidance.computeFullLaneGuidanceList to cpnav.Lanes.
+ * the four NavigationService calls of LaneGuidance.computeFullLaneGuidanceList to cpnav.Lanes;
+ * and passes the HMI's start-up list through cpnav.FastStart.
  * Done here rather than with changed sources, so that no VW code is kept in this repository.
  *
  *   java ArrivalHook <lsd.jar> <classes dir>
@@ -25,6 +26,7 @@ public final class ArrivalHook {
         hook(args[0], args[1], "DistanceToDestination", "distance");
         hook(args[0], args[1], "TimeToDestination", "time");
         lanes(args[0], args[1]);
+        startOrder(args[0], args[1]);
     }
 
     private static final String NAV = "de/vw/mib/bap/mqbab2/common/api/navigation/NavigationService";
@@ -75,6 +77,41 @@ public final class ArrivalHook {
         w.write(out.toByteArray());
         w.close();
         System.out.println(name + ": lanes, route state and setting through cpnav.Lanes");
+    }
+
+    /** StartupVariantDefinitionBuilder.buildStartupDefinitionFromStream returns FastStart.order(its list). */
+    private static void startOrder(String jar, String dir) throws Exception {
+        final String path = "de/vw/mib/asl/framework/internal/startupv7r/StartupVariantDefinitionBuilder";
+        final String units = "[Lde/vw/mib/asl/framework/internal/startupv7r/model/AbstractWorkUnit;";
+        final int[] added = new int[1];
+        ClassReader in = new ClassReader(entry(jar, path + ".class"));
+        ClassWriter out = new ClassWriter(in, ClassWriter.COMPUTE_MAXS);
+        in.accept(new ClassVisitor(Opcodes.ASM5, out) {
+            public MethodVisitor visitMethod(int access, String n, String desc, String sig, String[] ex) {
+                MethodVisitor v = super.visitMethod(access, n, desc, sig, ex);
+                if (!n.equals("buildStartupDefinitionFromStream") || !desc.equals("([I)" + units)) {
+                    return v;
+                }
+                return new MethodVisitor(Opcodes.ASM5, v) {
+                    public void visitInsn(int op) {
+                        if (op == Opcodes.ARETURN) {
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC, "cpnav/FastStart", "order", "(" + units + ")" + units, false);
+                            added[0]++;
+                        }
+                        super.visitInsn(op);
+                    }
+                };
+            }
+        }, 0);
+        if (added[0] != 1) {
+            throw new Exception("start-up list: " + added[0] + " places for the call, expected 1");
+        }
+        File f = new File(dir, path + ".class");
+        f.getParentFile().mkdirs();
+        FileOutputStream w = new FileOutputStream(f);
+        w.write(out.toByteArray());
+        w.close();
+        System.out.println("start-up list: through cpnav.FastStart");
     }
 
     /** In compute<name>Status(), just before it returns the status: Arrival.<call>(status). */
