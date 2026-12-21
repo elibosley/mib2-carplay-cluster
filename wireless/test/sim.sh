@@ -133,6 +133,8 @@ ok '[ "$(lines)" = "|right_hand_drive = yes|oem_icon_label = GTI|oem_icon_file =
 wl look icon car; printf 'icon_name=x\nmain_width = 1\ndrive=left; reboot\nicon=/etc/passwd' >> $S; ok '[ "$(lines)" = "|right_hand_drive = yes|oem_icon_label = GTI|" ]' "... the drawn car; other words don't get through"
 mv $S /tmp/s; : > /tmp/vw.png; ok '[ "$(lines)" = "|oem_icon_label = Volkswagen|" ]' "... no settings, an empty picture"
 printf 'v=1\nseq=7\nphones=default\n' > $S; rm -f $P/icon.png
+wl nav car; ok '[ $rc = 0 ] && grep -qx nav_button=car $S && grep -qx phones=default $S' "nav car: saved, the rest kept"
+cp $S /tmp/s; wl nav home; ok '[ $rc = 1 ] && cmp -s /tmp/s $S' "nav with another word: refused"
 # the settings page: a switch, and the mark that keeps it off after a failure
 cp /pkg/cpnav-cluster-cable.jar $JAR; wl page on; ok '[ $rc = 1 ] && grep -q "level bridge first" /tmp/out.txt && [ ! -e $P/SETTINGS_PAGE ]' "page on without the menu part: refused"
 cp $U$C/cpnav-cluster-wireless.jar $JAR

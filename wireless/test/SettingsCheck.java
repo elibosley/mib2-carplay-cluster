@@ -143,10 +143,10 @@ public final class SettingsCheck {
             if (round == 1) System.out.println("memory for the page: " + (used() - before) / 1024 + " KB");
             Thread.sleep(1500);         // the page's data comes from a thread
             p.action(SettingsPage.ACTION_EXT_OPEN);
-            String[] rows = {"Status", "Wireless CarPlay", "Who can connect", "CarPlay look", "Paired phones"};
+            String[] rows = {"Status", "Wireless CarPlay", "Who can connect", "CarPlay look", "NAV button opens", "Paired phones"};
             ok(p.isPageVisible() && "Wireless CarPlay".equals(p.titleText()), r + "opens");
             for (int i = 0; i < rows.length; i++) ok(p.rowVisible(i) && rows[i].equals(p.rowName(i)), r + "row " + i + " is " + p.rowName(i));
-            ok(!p.rowVisible(5), r + "five rows");
+            ok(!p.rowVisible(6), r + "six rows");
             drawn(p, r + "main ");
             String want = round % 2 == 1 ? "all" : "default";
             p.action(SettingsPage.ACTION_ROW + 2);

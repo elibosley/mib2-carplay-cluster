@@ -19,8 +19,8 @@ LIBS = libwlcp_bthook.so libwlcp_bthook_probe.so libwlcp_bthook_reg.so libwlcp_b
 EMU = log probe arm register bridge old changed
 STAMP = 202612181200
 
-.PHONY: check image fetch firmware hook-host hmi ui page crosscheck thunk $(EMU:%=emu-%) route look jar drive card-quick card-full package sim sim-ksh sim-mksh rescue rescue-ksh rescue-mksh mac clean
-check: hook-host hmi ui page crosscheck thunk $(EMU:%=emu-%) route look drive card-quick sim rescue mac
+.PHONY: check image fetch firmware hook-host hmi ui page navkey crosscheck thunk $(EMU:%=emu-%) route look jar drive card-quick card-full package sim sim-ksh sim-mksh rescue rescue-ksh rescue-mksh mac clean
+check: hook-host hmi ui page navkey crosscheck thunk $(EMU:%=emu-%) route look drive card-quick sim rescue mac
 	@echo "WIRELESS CHECKS PASSED"
 
 image:
@@ -40,7 +40,7 @@ $(DL)/ok:
 	@echo "the sources are missing: run make -C wireless fetch" >&2; exit 1
 
 # the sources with our addresses and names; the identity tables come from the unit's own btstack
-$(OUT)/src.ok: $(DL)/ok port/bthook.py port/hmi.py port/page.py $(FW)/btstack
+$(OUT)/src.ok: $(DL)/ok port/bthook.py port/hmi.py port/page.py hmi/NavKey.java hmi/NavUi.java $(FW)/btstack
 	rm -rf $(SRC) && mkdir -p $(SRC) $(LIB) && cp -R $(DL)/wireless/. $(SRC)/ && rm -rf $(SRC)/.git
 	python3 -I port/bthook.py $(SRC) > $(OUT)/addresses.txt
 	python3 -I port/hmi.py $(SRC)
@@ -120,6 +120,12 @@ page: jar $(FW)/setupview.jar $(FW)/widgetfactory.res
 	$(DOCKER) -v $(OUT):/out:ro -v $(FW):/fw:ro $(J9) java -Xmx46m -Xverify:all -Xbootclasspath/p:/out/cpnav-cluster-wireless.jar \
 		-Xbootclasspath/a:/fw/lsd.jar:/fw/setupview.jar:/out/jartest com.pmcp.ui.SettingsCheck /fw/widgetfactory.res > $(OUT)/page.txt 2>&1 || { tail -20 $(OUT)/page.txt; exit 1; }
 	@echo "settings page in the unit's view, $$(tail -1 $(OUT)/page.txt)"
+
+# the NAV button from that jar, with the unit's own key table, key code and CarPlay state
+navkey: jar
+	$(DOCKER) -v $(OUT):/out:ro -v $(FW):/fw:ro $(J9) java -Xverify:all -Xbootclasspath/p:/out/cpnav-cluster-wireless.jar -Xbootclasspath/a:/fw/lsd.jar:/out/jartest \
+		com.wlcp.hmi.NavKeyCheck /fw/configurationmanager.res > $(OUT)/navkey.txt 2>&1 || { tail -20 $(OUT)/navkey.txt; exit 1; }
+	@tail -1 $(OUT)/navkey.txt
 
 # the project's installer with our pins and settings
 $(OUT)/card.ok: $(OUT)/lib.ok port/card.py

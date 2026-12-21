@@ -28,5 +28,5 @@ with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
     for n in sorted(have): z.writestr(zipfile.ZipInfo(n, (2026, 12, 18, 12, 0, 0)), have[n][0], zipfile.ZIP_DEFLATED)
 P
 rm -rf /out/jartest && mkdir -p /out/jartest
-javac -nowarn -Xlint:-options -source 8 -target 8 -cp $O:/fw/lsd.jar -d /out/jartest /test/JarCheck.java /test/SettingsCheck.java
+javac -nowarn -Xlint:-options -source 8 -target 8 -cp $O:/fw/lsd.jar -d /out/jartest /test/JarCheck.java /test/SettingsCheck.java /test/NavKeyCheck.java
 echo "combined jar: $(python3 -I -c 'import sys, zipfile; print(len(zipfile.ZipFile(sys.argv[1]).namelist()))' $O) classes"
