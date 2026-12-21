@@ -114,6 +114,8 @@ public final class SettingsCheck {
         h.activate(); h.deactivate(); h.deinit();
     }
 
+    static String doomText() throws Exception { Method m = Class.forName("com.wlcp.hmi.Doom").getDeclaredMethod("text"); m.setAccessible(true); return (String) m.invoke(null); }
+
     public static void main(String[] a) throws Exception {
         for (String d : new String[] {P, "/ramdisk/wlcp", "/mnt/ota/wlcp/logs"}) new File(d).mkdirs();
         Files.write(Paths.get(P + "settings"), "v=1\nseq=4\nphones=default\n".getBytes());
@@ -130,6 +132,9 @@ public final class SettingsCheck {
         long before = used();
         for (int round = 1; round <= 3; round++) {
             String r = "round " + round + ": ";
+            boolean doom = round == 2;              // the game is on the unit
+            File game = new File("/mnt/persist/wlcp/doom"); game.mkdirs();
+            for (String f : new String[] {"run.sh", "doom"}) if (doom) new File(game, f).createNewFile(); else new File(game, f).delete();
             h.init(false);
             SettingsPage p = MenuHook.pageOf(h);
             ok(p != null && there("SETTINGS_PAGE_TRY"), r + "the page is in, and marked as tried");
@@ -146,8 +151,12 @@ public final class SettingsCheck {
             String[] rows = {"Status", "Wireless CarPlay", "Who can connect", "CarPlay look", "Buttons", "Paired phones"};
             ok(p.isPageVisible() && "Wireless CarPlay".equals(p.titleText()), r + "opens");
             for (int i = 0; i < rows.length; i++) ok(p.rowVisible(i) && rows[i].equals(p.rowName(i)), r + "row " + i + " is " + p.rowName(i));
-            ok(!p.rowVisible(6), r + "six rows");
+            ok(p.rowVisible(6) == doom && !p.rowVisible(7) && (!doom || "Doom".equals(p.rowName(6))), r + (doom ? "seven rows, the last is Doom" : "six rows"));
             drawn(p, r + "main ");
+            if (doom) {
+                p.action(SettingsPage.ACTION_ROW + 6); Thread.sleep(300);
+                ok(p.isPageVisible() && "Wireless CarPlay".equals(p.titleText()) && doomText().equals("Could not start"), r + "Doom tapped without a car around: " + doomText());
+            }
             String want = round % 2 == 1 ? "all" : "default";
             p.action(SettingsPage.ACTION_ROW + 2);
             ok(p.isPopupVisible() && p.choiceText(0) != null && p.choiceText(1) != null && p.choiceText(2) == null, r + "phones: two choices");

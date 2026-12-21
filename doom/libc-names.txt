@@ -1,0 +1,5 @@
+_init_libc __get_errno_ptr =_Stdin =_Stdout =_Stderr
+fopen fclose fflush fseek ftell fread fwrite puts putchar fputc fputs printf fprintf sprintf snprintf sscanf fscanf vfprintf vsnprintf remove rename
+malloc calloc realloc free exit _exit atoi atof atexit strtol getenv qsort
+memcpy memset memmove memcmp strlen strcmp strncmp strcasecmp strncasecmp strcpy strncpy strcat strdup strchr strrchr strstr
+clock_gettime nanosleep raise mkdir select pthread_create

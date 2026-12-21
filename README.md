@@ -120,6 +120,7 @@ had become 516301824. Its track text updated only when you re-entered the media 
 | `docs/mm-ipod-hook.md` | where the iPhone part hooks in, and a stock driver bug it has to avoid |
 | `docs/wireless-carplay.md` | wireless CarPlay: what the unit has and what is missing |
 | `wireless/` | wireless CarPlay, a port of chrzanowy's project to MU1427 (GPL-3.0-or-later); separate from the add-on |
+| `doom/` | Doom on the centre screen while parked; a program of its own, not tried in the car yet |
 | `third_party/` | submodules pinned to the commits this was built and checked against |
 | `firmware/` | **not in git**: MU1427 files from the M.I.B. backup (`make firmware`) |
 
@@ -230,6 +231,8 @@ GPL-3.0-or-later (`LICENSE`). Third-party parts keep their own licenses, listed 
   project. Its settings page (`ui/`), which is based on `IndependentMenuViewBridge` from
   [omonob/MHI2-Carplay-Maps](https://github.com/omonob/MHI2-Carplay-Maps) (GPL-3.0), is fetched at a
   pinned commit, changed by `wireless/port/ui.py` and packed with the wireless menu part.
+- [ozkl/doomgeneric](https://github.com/ozkl/doomgeneric), GPL-2.0-or-later (Doom by id Software, Chocolate Doom by Simon Howard), and
+  the game data of [Freedoom](https://freedoom.github.io), BSD-3-Clause: fetched at pinned versions by `doom/fetch.sh`, not stored here.
 - [MacsInSpace/mib2-android-auto-vc](https://github.com/MacsInSpace/mib2-android-auto-vc), MIT
   (fork of [adi961/mib2-android-auto-vc](https://github.com/adi961/mib2-android-auto-vc)).
   Submodule; changed at build time by `cluster/fixups.sh` and `cluster/overlay.sh`. The arrows on

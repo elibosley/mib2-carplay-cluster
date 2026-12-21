@@ -10,6 +10,8 @@
 #   installed, Bluetooth failed    switches wireless CarPlay off, like the rescue card
 #   installed, switched off        switches it on again
 #
+# Doom, if it is on the card too (mod/wlcp-update/doom), is copied to the unit in the first two cases; nothing else depends on it.
+#
 # Logs go to rescue-logs/ on the card every time (rescue.sh). Everything on the card is checked first.
 # No awk here, and every path and command names the processor it means.
 SD=/net/mmx/fs/sda0
@@ -56,6 +58,26 @@ installed() {
         same $SRC/wlcp/payload/bt/airplayd $N/mnt/app/wlcp/bt/airplayd &&
         same $SRC/wlcp/payload/bt/wlcp-guard.sh $N/mnt/app/wlcp/bt/wlcp-guard.sh &&
         { [ -e $P/ENABLED ] || [ -e $P/BT_DISABLED ]; }
+}
+
+# the game: a new copy is tried out before it is used, and the unit does without it if anything is wrong
+doom() {
+    G=$P/doom
+    [ -f $CARD/doom/doom ] && [ -f $CARD/doom/run.sh ] || return 0
+    if [ ! -f $G/doom ] || [ ! -f $G/run.sh ] || ! same $CARD/doom/doom $G/doom || ! same $CARD/doom/run.sh $G/run.sh; then
+        mkdir -p $G 2> /dev/null
+        rm -f $G/doom $G/run.sh
+        # run.sh last: without it the menus do not show the game
+        if cp $CARD/doom/doom $G/doom && chmod 755 $G/doom && cp $CARD/doom/run.sh $G/run.new && same $CARD/doom/doom $G/doom && same $CARD/doom/run.sh $G/run.new &&
+            on -f mmx /bin/ksh $G/run.new check; then
+            mv -f $G/run.new $G/run.sh
+        else
+            rm -f $G/doom $G/run.new
+        fi
+        flush
+    fi
+    if [ -f $G/run.sh ]; then say "Doom is on the unit. It plays with this card in the slot."
+    else say "NOTE: Doom could not be put on the unit. CarPlay is not affected."; fi
 }
 
 say "CarPlay update card"
@@ -109,6 +131,7 @@ if ! installed; then
         say "Run this again. If it stays like this, take a photo of the screen."
         finish 1
     fi
+    doom
     mkdir -p $RAM 2> /dev/null; echo wait > $WAIT
     say "OK: everything is installed, at level $(level)."
     say "Now restart: hold the power button about 10 seconds."
@@ -140,6 +163,7 @@ if [ -z "$starts" ] || [ -e $RAM/bt-pending ]; then
     finish 0
 fi
 say "Bluetooth has been running well since the last start."
+doom
 logs
 if [ "$(level)" = bridge ] && [ ! -e $P/SETTINGS_PAGE ]; then
     wl page on

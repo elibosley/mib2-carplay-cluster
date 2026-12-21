@@ -64,6 +64,14 @@ ok '[ $rc = 0 ] && grep -q "nothing left to do" /tmp/out.txt && [ ! -s /tmp/diff
 echo 2 > $U/ramdisk/wlcp/bt-count; run; ok '[ $rc = 0 ] && [ -e $P/BT_DISABLED ] && [ -e $P/HMI_DISABLED ] && grep -q "is OFF from the next restart" /tmp/out.txt' "Bluetooth started twice: switched off"
 restart; run; ok '[ $rc = 0 ] && [ ! -e $P/BT_DISABLED ] && [ ! -e $P/HMI_DISABLED ] && grep -q "ON again" /tmp/out.txt' "the next run: on again"
 
+echo "[$1] with Doom on the card"
+game() { mkdir -p $K/doom; printf '#!/bin/sh\n# %s\nexit %s\n' "$1" $2 > $K/doom/doom; cp /doom/unit/run.sh $K/doom/; }
+there() { cmp $K/doom/doom $P/doom/doom && cmp $K/doom/run.sh $P/doom/run.sh && [ -x $P/doom/doom ]; }
+car; game one 2; run; ok '[ $rc = 0 ] && there && grep -q "Doom is on the unit" /tmp/out.txt && tail -4 /tmp/out.txt | grep -q "OK: everything"' "the first run puts it on the unit too"
+restart; echo keep > $P/doom/doom.cfg; game two 2; run; ok '[ $rc = 0 ] && there && [ -e $P/doom/doom.cfg ] && grep -q "program starts here" /tmp/out.txt' "a newer one with a later run, saved games stay"
+run; ok '[ $rc = 0 ] && there && ! grep -q "program starts here" /tmp/out.txt' "the same again: left alone"
+game three 127; run; ok '[ $rc = 0 ] && [ ! -e $P/doom/run.sh ] && [ ! -e $P/doom/doom ] && [ ! -e $P/doom/run.new ] && grep -q "NOTE: Doom could not" /tmp/out.txt && ! grep -q "^FAILED" /tmp/out.txt' "one that does not start there: taken away, CarPlay goes on"
+
 echo "[$1] when something is wrong"
 refused() { tree > /tmp/before.txt; run; tree | diff /tmp/before.txt - > /tmp/diff.txt; ok '[ $rc = 1 ] && grep -q "Nothing on the unit was changed" /tmp/out.txt && [ ! -s /tmp/diff.txt ]' "$1"; }
 car; echo x >> $K/pkg/wlcp/payload/bt/wlcpd; refused "a damaged file on the card: refused, nothing changed"

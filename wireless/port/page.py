@@ -19,6 +19,8 @@ ed(S+'Texts.java',
     static final String ROW_DRIVE = "Steering wheel", ROW_ICON = "Car icon", ROW_NAME = "Name under the icon";
     static final String[] DRIVES = {"Right", "Left"}, ICONS = {"Volkswagen", "Car", "Own picture"};
     static final String ROW_BUTTONS = "Buttons", ROW_NAV = "NAV opens", ROW_PHONE_B = "PHONE opens", ROW_MEDIA_B = "MEDIA opens";
+    static final String ROW_DOOM = "Doom", DOOM_PLAY = "Play", DOOM_STARTING = "Starting...", DOOM_PARK = "Handbrake on first",
+            DOOM_NO_CAR = "Car data missing", DOOM_NO_GAME = "Game card not found", DOOM_FAILED = "Could not start";
     static final String[][] OPENS = {{"CarPlay maps", "CarPlay, last app", "Car's own map"},
         {"CarPlay Phone", "CarPlay, last app", "Car's own phone"}, {"CarPlay Music", "CarPlay, last app", "Car's own media"}};
     static final String CONFIRM_LOOK = "CarPlay restarts to show this.";
@@ -56,8 +58,8 @@ ed(S+'SettingsFile.java',
 ed(S+'AppModel.java',
    ('VIEW_CONFIRM = 3, VIEW_CONSENT = 4;','VIEW_CONFIRM = 3, VIEW_CONSENT = 4, VIEW_LOOK = 5, VIEW_BUTTONS = 6;'),
    ('Q_RESTART = -2, Q_OFF = -3;','Q_RESTART = -2, Q_OFF = -3, Q_LOOK = -4;'),
-   ('A_CONSENT = 5, A_CHOICE','A_CONSENT = 5, A_LOOK = 6, A_BUTTONS = 7, A_CHOICE'),
-   ('writeFailed = new long[4];','writeFailed = new long[SettingsFile.KEYS];\n        /** icon.png is there: "Own picture" can be chosen. */\n        boolean ownIcon;'),
+   ('A_CONSENT = 5, A_CHOICE','A_CONSENT = 5, A_LOOK = 6, A_BUTTONS = 7, A_DOOM = 8, A_CHOICE'),
+   ('writeFailed = new long[4];','writeFailed = new long[SettingsFile.KEYS];\n        /** icon.png is there: "Own picture" can be chosen. */\n        boolean ownIcon;\n        /** The game is on the unit (doom/). */\n        boolean doom;'),
    ('final int[] pending = {-1, -1, -1, -1};\n        final long[] pendingId = new long[4];','''final int[] pending = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
         final long[] pendingId = new long[SettingsFile.KEYS];
         /** VIEW_CONFIRM with Q_LOOK: the choice that waits for the answer. */
@@ -79,7 +81,8 @@ ed(S+'AppModel.java',
             choice(s, ui, SettingsFile.K_PHONE, Texts.ROW_PHONE_B), choice(s, ui, SettingsFile.K_MEDIA, Texts.ROW_MEDIA_B)};
         if (ui.view == VIEW_CONFIRM) return'''),
    ('''        RowSpec[] out = new RowSpec[6];
-        out[0] = new RowSpec(BUTTON, Texts.ROW_STATUS, r == null ? st : st.concat(" - ").concat(r), A_STATUS, null, -1);''','''        RowSpec[] out = new RowSpec[6];
+        out[0] = new RowSpec(BUTTON, Texts.ROW_STATUS, r == null ? st : st.concat(" - ").concat(r), A_STATUS, null, -1);''','''        RowSpec[] out = new RowSpec[s.doom ? 7 : 6];
+        if (s.doom) out[6] = new RowSpec(BUTTON, Texts.ROW_DOOM, Doom.text(), A_DOOM, null, -1);
         // half a row wide: the reason itself is on the status page
         String v = r == null || !s.status.present ? st : r == Texts.RESTARTING ? r : st.concat(Texts.SEE_WHY);
         out[0] = new RowSpec(BUTTON, Texts.ROW_STATUS, v, A_STATUS, null, -1);'''),
@@ -153,11 +156,11 @@ ed(S+'AppModel.java',
    ('            hint = "connected";\n        } else if (p.del[j]) {\n            hint = "forget now";\n        } else if (p.miss[j] > 0 && p.miss[j] < 3) {\n            hint = "forget ".concat(String.valueOf(p.miss[j])).concat("/3");\n        }\n        if (hint != null) b.append("  ").append(hint);\n        return b.toString();',
     '            return Texts.P_CONNECTED;\n        }\n        if (p.del[j] || p.miss[j] > 0 && p.miss[j] < 3) return Texts.P_GOING;\n        if (!cp) return Texts.P_BT_ONLY;\n        return s.trusted != null && !PhonesFile.listed(s.trusted, p.bt[j]) ? Texts.P_NO_BT : Texts.P_READY;'))
 ed(S+'AppRuntime.java',
-   ('        s.btClientOn = new File(pdir, "BT_CLIENT_ON").exists();\n','        s.btClientOn = new File(pdir, "BT_CLIENT_ON").exists();\n        s.ownIcon = new File(pdir, "icon.png").exists();\n'),
-   ('        s.btClientOn = o.btClientOn;\n','        s.btClientOn = o.btClientOn;\n        s.ownIcon = o.ownIcon;\n'),
+   ('        s.btClientOn = new File(pdir, "BT_CLIENT_ON").exists();\n','        s.btClientOn = new File(pdir, "BT_CLIENT_ON").exists();\n        s.ownIcon = new File(pdir, "icon.png").exists();\n        s.doom = Doom.installed(pdir);\n'),
+   ('        s.btClientOn = o.btClientOn;\n','        s.btClientOn = o.btClientOn;\n        s.ownIcon = o.ownIcon;\n        s.doom = o.doom;\n'),
    ('s.writeFailed, 0, 4)','s.writeFailed, 0, SettingsFile.KEYS)'))
 ed(S+'AppView.java',
-   ('        } else if (action == AppModel.A_CONSENT) {','        } else if (action == AppModel.A_LOOK || action == AppModel.A_BUTTONS) {\n            ui.view = action == AppModel.A_LOOK ? AppModel.VIEW_LOOK : AppModel.VIEW_BUTTONS;\n            show();\n        } else if (action == AppModel.A_CONSENT) {'),
+   ('        } else if (action == AppModel.A_CONSENT) {','        } else if (action == AppModel.A_LOOK || action == AppModel.A_BUTTONS) {\n            ui.view = action == AppModel.A_LOOK ? AppModel.VIEW_LOOK : AppModel.VIEW_BUTTONS;\n            show();\n        } else if (action == AppModel.A_DOOM) {\n            Doom.start();\n            show();\n        } else if (action == AppModel.A_CONSENT) {'),
    ('''            long seq = System.currentTimeMillis() % 999999999L + 1;
             ui.restartSeq = seq;
             ui.restartAt = System.currentTimeMillis();
@@ -297,7 +300,7 @@ ed('test/com/wlcp/hmi/TestApp.java',
    ('        // restart\n        p.tap(0);\n','        // the buttons: saved, no restart, no question\n        p.tap(4);\n        check(p.title.equals("Buttons") && p.texts().equals(List.of("NAV opens=CarPlay maps", "PHONE opens=CarPlay Phone", "MEDIA opens=CarPlay Music")), "buttons page " + p.texts());\n        p.tap(0);\n        p.pick(2);\n        check(p.note == null && p.rows.get(0).value.equals("Car\'s own map"), "at once");\n        p.tap(2);\n        check(p.items.length == 3, "three choices");\n        p.pick(1);\n        waitFor(() -> rt3.snapshot().writeDone == 7, "buttons written");\n        check(get(d[0], "settings").endsWith("nav_button=car\\nmedia_button=last\\n") && !new File(d[1], "reset.request").exists(), "saved, no restart");\n        p.goBack();\n        // restart\n        p.tap(0);\n'))
 
 # ---- the car's buttons (wireless/hmi)
-for f in ('Buttons.java','Button.java','UiOnce.java'): shutil.copyfile(os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','hmi',f), root+S+f)
+for f in ('Doom.java','Buttons.java','Button.java','UiOnce.java'): shutil.copyfile(os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','hmi',f), root+S+f)
 ed(S+'WlHook.java', ("""        try {
             Class.forName("cpnav.WirelessRoute")""", """        try {
             Buttons.start();

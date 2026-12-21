@@ -40,6 +40,7 @@ make -C wireless card-full        # all of the project's installer tests; about 
 | `ui`, `page` | The settings page: its project's own tests on a view of this size; the page from the combined jar in this unit's real settings view, on the unit's kind of Java and with its memory limit |
 | `look` | The steering wheel's side, icon and name: written by the guard's own code, read back by the receiver's own code |
 | `buttons` | The NAV, PHONE and MEDIA buttons with the unit's own button table, button code and CarPlay state, on its kind of Java |
+| `doom` | The menus' side of Doom with the unit's own touch panel, input and key lock code |
 | `route` | The arrows come out the same over Wi-Fi as over the cable |
 | `card-quick`, `card-full` | The project's installer tests on the ported installer |
 | `sim`, `rescue`, `update`, `mac` | `wl.sh`, the installer, the levels, the rescue card and the update card on a simulated unit; the Mac commands against one |
@@ -95,7 +96,7 @@ If anything about a button looks different from this firmware, or fails, it stay
 
 **Settings page, not tried in the car yet:** after `level bridge` works, `wireless/unit.sh page on` and a restart add
 "Wireless CarPlay" at the end of App-Connect > Settings: the state (with the reason if something is wrong, and a restart button), wireless CarPlay on/off, who can connect
-(any paired phone, or the one used for calls), CarPlay look, Buttons, and the paired phones. Which rows there are is in `port/page.py`; connecting by itself and the hotspot at the start stay on and have no row. It works by touch only, not with the knob. `page off` takes it away, `off` too.
+(any paired phone, or the one used for calls), CarPlay look, Buttons, the paired phones, and Doom if it is on the unit (`doom/`). Which rows there are is in `port/page.py`; connecting by itself and the hotspot at the start stay on and have no row. It works by touch only, not with the knob. `page off` takes it away, `off` too.
 It changes a class that every screen of the menus uses, but does something only in that one view. While the view opens, a
 mark is in flash; if the menus end or the view fails before it has been shown for five seconds, the page stays off until `page on`.
 
@@ -123,6 +124,8 @@ In the car, parked: card in slot 1, M.I.B. menu, Advanced Settings, Run Custom S
 1. First run: checks the card, then installs. Don't touch anything until the last line says `OK` or `FAILED`; then restart.
 2. After two minutes, and once CarPlay works: run it again. It switches the settings page on; restart.
 3. Any run after that saves the logs to `rescue-logs/` on the card.
+
+If Doom has been built (`make -C doom`), it goes on the card and, in the first two cases, to the unit as well: see `doom/README.md`.
 
 If Bluetooth failed since the last start, a run switches wireless CarPlay off, like the rescue card; the run after that switches it on again.
 To switch wireless off while Bluetooth is fine, use the settings page or a rescue card; keep that as a second card.

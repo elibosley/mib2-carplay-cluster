@@ -91,3 +91,18 @@ g_look() {
 }
 # g_compose C: run/<name>.conf ='''),
    ('( umask 077; cat $_c_t $IDD/$_c_n.conf > $_c_r.new )', '( umask 077; cat $_c_t $IDD/$_c_n.conf > $_c_r.new && { test $1 != ap || g_look >> $_c_r.new; } )'))
+
+# Doom (doom/ in the repository, wireless/hmi/Doom.java): the menus ask for it with a file, like for a restart of the receiver. Not
+# there, or not installed: nothing happens
+ed('unit/wlcp-guard.sh',
+   ('# g_orphan: run by the orphan watch', '''# g_doom: doom.request starts the game, once, as a program of its own that this guard then forgets
+g_doom() {
+    rm -f $R/doom.request 2>/dev/null
+    test -e $R/doom.request && return 0
+    test -r $P/doom/run.sh || return 0
+    glog "Doom is asked for by the menus"
+    ( LD_PRELOAD=; unset LD_PRELOAD WLCP_BTHOOK; exec /bin/ksh $P/doom/run.sh ) </dev/null >/dev/null 2>&1 &
+}
+
+# g_orphan: run by the orphan watch'''),
+   ('    test -e $RESETF && g_reset\n', '    test -e $RESETF && g_reset\n    test -e $R/doom.request && g_doom\n'))

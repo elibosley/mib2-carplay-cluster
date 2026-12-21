@@ -19,8 +19,8 @@ LIBS = libwlcp_bthook.so libwlcp_bthook_probe.so libwlcp_bthook_reg.so libwlcp_b
 EMU = log probe arm register bridge old changed
 STAMP = 202612181200
 
-.PHONY: check image fetch firmware hook-host hmi ui page buttons crosscheck thunk $(EMU:%=emu-%) route look jar drive card-quick card-full package sim sim-ksh sim-mksh rescue rescue-ksh rescue-mksh update update-ksh update-mksh mac clean
-check: hook-host hmi ui page buttons crosscheck thunk $(EMU:%=emu-%) route look drive card-quick sim rescue update mac
+.PHONY: check image fetch firmware hook-host hmi ui page buttons doom crosscheck thunk $(EMU:%=emu-%) route look jar drive card-quick card-full package sim sim-ksh sim-mksh rescue rescue-ksh rescue-mksh update update-ksh update-mksh mac clean
+check: hook-host hmi ui page buttons doom crosscheck thunk $(EMU:%=emu-%) route look drive card-quick sim rescue update mac
 	@echo "WIRELESS CHECKS PASSED"
 
 image:
@@ -40,7 +40,7 @@ $(DL)/ok:
 	@echo "the sources are missing: run make -C wireless fetch" >&2; exit 1
 
 # the sources with our addresses and names; the identity tables come from the unit's own btstack
-$(OUT)/src.ok: $(DL)/ok port/bthook.py port/hmi.py port/page.py hmi/Buttons.java hmi/Button.java hmi/UiOnce.java $(FW)/btstack
+$(OUT)/src.ok: $(DL)/ok port/bthook.py port/hmi.py port/page.py hmi/Buttons.java hmi/Button.java hmi/UiOnce.java hmi/Doom.java $(FW)/btstack
 	rm -rf $(SRC) && mkdir -p $(SRC) $(LIB) && cp -R $(DL)/wireless/. $(SRC)/ && rm -rf $(SRC)/.git
 	python3 -I port/bthook.py $(SRC) > $(OUT)/addresses.txt
 	python3 -I port/hmi.py $(SRC)
@@ -127,6 +127,12 @@ buttons: jar
 		com.wlcp.hmi.ButtonsCheck /fw/configurationmanager.res > $(OUT)/buttons.txt 2>&1 || { tail -20 $(OUT)/buttons.txt; exit 1; }
 	@tail -1 $(OUT)/buttons.txt
 
+# the menu's side of Doom from that jar, with the unit's own touch panel, input manager and key lock
+doom: jar test/DoomCheck.java
+	$(DOCKER) -v $(OUT):/out:ro -v $(FW):/fw:ro $(J9) java -Xverify:all -Xbootclasspath/p:/out/cpnav-cluster-wireless.jar -Xbootclasspath/a:/fw/lsd.jar:/out/jartest \
+		com.wlcp.hmi.DoomCheck > $(OUT)/doom.txt 2>&1 || { tail -20 $(OUT)/doom.txt; exit 1; }
+	@tail -1 $(OUT)/doom.txt
+
 # the project's installer with our pins and settings
 $(OUT)/card.ok: $(OUT)/lib.ok port/card.py
 	rm -rf $(CARD) $(OUT)/wlcp && cp -R $(SRC) $(CARD)
@@ -164,7 +170,7 @@ rescue-ksh rescue-mksh: rescue-%: package rescue/custom.sh
 # the update SD card (wireless/update-card.sh) on the same simulated unit, with the real arrows installer
 update: update-ksh update-mksh
 update-ksh update-mksh: update-%: package update/custom.sh rescue/custom.sh
-	$(BASE) -v $(PKG):/pkg:ro -v $(CURDIR)/rescue:/rescue:ro -v $(CURDIR)/update:/update:ro -v $(ROOT)/build/package/mod:/mod:ro mibwl sh /test/update.sh $* > $(OUT)/update-$*.txt 2>&1 || { grep -A15 FAIL $(OUT)/update-$*.txt | head -60; tail -3 $(OUT)/update-$*.txt; exit 1; }
+	$(BASE) -v $(PKG):/pkg:ro -v $(CURDIR)/rescue:/rescue:ro -v $(CURDIR)/update:/update:ro -v $(ROOT)/build/package/mod:/mod:ro -v $(ROOT)/doom:/doom:ro mibwl sh /test/update.sh $* > $(OUT)/update-$*.txt 2>&1 || { grep -A15 FAIL $(OUT)/update-$*.txt | head -60; tail -3 $(OUT)/update-$*.txt; exit 1; }
 	@echo "update card, $*: $$(tail -1 $(OUT)/update-$*.txt)"
 
 mac: package

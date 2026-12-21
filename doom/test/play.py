@@ -1,0 +1,89 @@
+"""play.py NAME PROGRAM...: plays Doom through the messages the menus send, and checks what comes of it. The pictures go to
+/out/NAME-*.ppm. All plays use the same port, so each needs its own network (container)."""
+import sys, os, time, socket, subprocess, glob, shutil
+name, prog = sys.argv[1], sys.argv[2:]
+W, H = 800, 480
+n = bad = 0
+def ok(c, what):
+    global n, bad
+    n += 1
+    if not c: bad += 1; print('FAIL', name, what)
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+def send(t): s.sendto(t.encode(), ('127.0.0.1', 47321))
+work = '/tmp/play'; frames = work + '/frames'
+def start(wad='/wad/freedoom1.wad', *more):
+    shutil.rmtree(frames, ignore_errors=True); os.makedirs(frames, exist_ok=True)
+    if os.path.exists(work + '/ready'): os.remove(work + '/ready')
+    log = open(work + '/log', 'w')
+    p = subprocess.Popen(prog + [work + '/ready', '-iwad', wad, '-config', work + '/doom.cfg', *more], stdout=log, stderr=log, cwd=work,
+                         env=dict(os.environ, FRAMES=frames + ' 5', UBSAN_OPTIONS='halt_on_error=1:print_stacktrace=1', ASAN_OPTIONS='detect_leaks=0'))
+    t = time.time()
+    while time.time() - t < 60 and p.poll() is None and not os.path.exists(work + '/ready'): send('P'); time.sleep(.1)
+    return p
+def beat(sec):
+    t = time.time() + sec
+    while time.time() < t: send('P'); time.sleep(min(.2, max(0, t - time.time())))
+def tap(x, y): send('D %d %d' % (x, y)); beat(.15); send('U %d %d' % (x, y)); beat(.4)
+def drag(x, y, dx, dy, sec): 
+    send('D %d %d' % (x, y)); beat(.1)
+    for i in range(1, 6): send('M %d %d' % (x + dx * i // 5, y + dy * i // 5)); time.sleep(.03)
+    beat(sec); send('U %d %d' % (x + dx, y + dy)); beat(.2)
+def shot(what):          # two kept pictures later, so that everything sent before is in it
+    old = len(glob.glob(frames + '/*.ppm')); t = time.time()
+    beat(.4)
+    while len(glob.glob(frames + '/*.ppm')) < old + 3 and time.time() - t < 20: beat(.1)
+    l = sorted(glob.glob(frames + '/*.ppm'))
+    if len(l) < 2: print('no pictures; the log:', log()[-1500:]); sys.exit(1)
+    shutil.copy(l[-2], '/out/%s-%s.ppm' % (name, what)); return open(l[-2], 'rb').read()[-W * H * 3:]
+def differ(a, b): return sum(a[i] != b[i] for i in range(0, len(a), 997)) / (len(a) / 997)
+def ammo(a): return b''.join(a[(y * W + 82) * 3:(y * W + 184) * 3] for y in range(412, 456))    # the number on the status bar
+def log(): return open(work + '/log').read()
+def ended(p, sec):
+    try: return p.wait(sec)
+    except subprocess.TimeoutExpired: p.kill(); p.wait(); return None
+
+shutil.rmtree(work, ignore_errors=True); os.makedirs(work)
+if name == 'demos':         # the game's own recorded games on several levels, as fast as they go
+    for d in sys.argv[3:]:
+        prog = sys.argv[2:3]
+        p = start('/wad/freedoom1.wad', '-timedemo', d)
+        t = time.time()
+        while p.poll() is None and time.time() - t < 50: send('P'); time.sleep(.3)
+        ok('timed' in log() and 'ERROR' not in log() and 'runtime error' not in log(), d + ': ' + log()[-700:])
+        ended(p, 1)
+    print('%s: %d checks, %d failed' % (name, n, bad)); sys.exit(bad != 0)
+p = start()
+ok(p.poll() is None, 'starts')
+if bad: print(log()[-1500:]); sys.exit(1)
+title = shot('1-title')
+tap(400, 240); menu = shot('2-menu'); ok(differ(title, menu) > .01, 'a tap opens the menu')
+for i in range(3): tap(400, 240)            # new game, first episode, the skill it offers
+beat(1.5); a = shot('3-game'); ok(differ(menu, a) > .2, 'three taps start a game')
+drag(400, 240, 0, -100, 1.5); b = shot('4-walked'); ok(differ(a, b) > .1, 'pulled up: walks')
+drag(400, 240, 100, 0, .6); c = shot('5-turned'); ok(differ(b, c) > .1, 'pulled right: turns')
+c = shot('5-turned')        # standing still again
+send('K 1'); beat(.25); send('K 0'); beat(.5); f1 = shot('6-fired'); ok(ammo(c) != ammo(f1), 'the knob fires: the ammo goes down')
+beat(.5); ok(ammo(shot('6-stopped')) == ammo(f1), 'the knob let go: stops firing')
+send('D 760 400'); beat(.1); g = shot('7-fire-button'); send('U 760 400'); beat(.6)
+ok(g[(400 * W + 725) * 3] == 110 and c[(400 * W + 725) * 3] == 45, 'the button on the screen lights up')
+tap(40, 240); m = shot('8-map'); ok(differ(c, m) > .2, 'the map'); tap(40, 240)
+send('R 1'); beat(.8); send('R -1'); beat(.8)
+tap(760, 60); r = ended(p, 5)
+ok(r == 0 and 'the button on the screen' in log(), 'EXIT ends it: %s %s' % (r, log()[-300:]))
+ok('fake: closed' in log(), 'the window is closed: ' + log()[-600:])
+saves = glob.glob(work + '/.savegame/*') + glob.glob(work + '/*.dsg')
+ok(len(saves) == 1, 'the game is kept: %s' % saves)
+
+p = start('/wad/freedoom1.wad', '-loadgame', '5'); beat(1); shot('9-again'); ok(p.poll() is None, 'the kept game loads: ' + log()[-200:])
+t = time.time(); send('Q'); r = ended(p, 3); ok(r == 0 and time.time() - t < 1, 'the menus end it at once: %s, %.1f s' % (r, time.time() - t))
+p = start(); beat(.5); t = time.time(); r = ended(p, 6); d = time.time() - t
+ok(r == 0 and 2 < d < 4, 'without the menus it ends by itself: %s, %.1f s' % (r, d))
+p = start(); os.kill(p.pid, 0); beat(.3)
+r = ended(subprocess.Popen(prog + ['/nowhere', '-iwad', '/wad/freedoom1.wad'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd=work), 5)
+ok(r == 2, 'a second one refuses: %s' % r); send('Q'); ended(p, 3)
+open(work + '/broken.wad', 'wb').write(b'IWAD' + b'\xff' * 64)
+r = ended(subprocess.Popen(prog + [work + '/ready2', '-iwad', work + '/broken.wad'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd=work), 8)
+ok(r not in (None, 0) and not os.path.exists(work + '/ready2'), 'a damaged game file: ends, never ready: %s' % r)
+bads = [l for l in log().splitlines() if 'BAD CALL' in l or 'runtime error' in l or 'NOT FOUND' in l]
+ok(not bads, str(bads[:3]))
+print('%s: %d checks, %d failed' % (name, n, bad)); sys.exit(bad != 0)

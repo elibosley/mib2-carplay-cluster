@@ -12,6 +12,7 @@ ARROWS=$R/build/package/mod/cpnav
 TO=$CARD/mod/custom.sh
 KEEP=$TO.before-update
 OURS=$CARD/mod/wlcp-update
+GAME=$R/build/doom
 export COPYFILE_DISABLE=1
 die() { echo "update-card: $*" >&2; exit 1; }
 ours() { [ -f "$TO" ] && grep -q "^# Update card for CarPlay" "$TO"; }
@@ -21,6 +22,7 @@ undo)
     ours || die "this is not an update card; nothing was changed"
     if [ -f "$KEEP" ]; then mv -f "$KEEP" "$TO"; else rm "$TO"; fi
     rm -rf "$OURS"
+    [ ! -f "$CARD/doom/from-update-card" ] || (cd "$CARD/doom" && rm -f freedoom1.wad COPYING.txt CREDITS.txt from-update-card; cd "$CARD" && rmdir doom 2> /dev/null) || true
     sync
     echo "update-card: the card's own custom.sh is back"
     exit 0 ;;
@@ -44,6 +46,17 @@ cp -RX "$PKG/." "$OURS/pkg/"
 cp -X "$HERE/rescue/custom.sh" "$OURS/rescue.sh"
 (cd "$ARROWS" && find . -type d) | while read -r d; do mkdir -p "$CARD/mod/cpnav/$d"; done
 (cd "$ARROWS" && find . -type f) | while read -r f; do cp -X "$ARROWS/$f" "$CARD/mod/cpnav/$f"; done
+# Doom, if it has been built (make -C doom): the program for the unit, and the free game data that stays on the card
+if [ -f "$GAME/doom" ] && [ -f "$GAME/dl/freedoom1.wad" ]; then
+    mkdir -p "$OURS/doom" "$CARD/doom"
+    cp -X "$GAME/doom" "$R/doom/unit/run.sh" "$OURS/doom/"
+    cp -X "$GAME/dl/freedoom1.wad" "$GAME/dl/COPYING.txt" "$GAME/dl/CREDITS.txt" "$CARD/doom/"
+    echo "put here by wireless/update-card.sh" > "$CARD/doom/from-update-card"
+    cmp -s "$GAME/doom" "$OURS/doom/doom" && cmp -s "$R/doom/unit/run.sh" "$OURS/doom/run.sh" && cmp -s "$GAME/dl/freedoom1.wad" "$CARD/doom/freedoom1.wad" ||
+        die "Doom did not copy well; run this again"
+    rm -f "$CARD"/doom/._*
+    echo "update-card: with Doom"
+fi
 cp -X "$HERE/update/custom.sh" "$TO.new"
 find "$OURS" "$CARD/mod/cpnav" -name '._*' -delete
 sync

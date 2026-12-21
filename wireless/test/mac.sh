@@ -64,6 +64,7 @@ up "$K" undo; ok '[ $rc = 1 ] && grep -q arrows "$K/mod/custom.sh"' "... undo on
 : > "$K/mod/cpnav/UNINSTALL"; up "$K"; ok '[ $rc = 1 ] && grep -q arrows "$K/mod/custom.sh"' "... UNINSTALL on the card: refused"; rm "$K/mod/cpnav/UNINSTALL"
 up "$K"; ok '[ $rc = 0 ] && cmp "$R/wireless/update/custom.sh" "$K/mod/custom.sh" && diff -r "$R/build/wireless/package" "$K/mod/wlcp-update/pkg" && cmp "$R/build/package/mod/cpnav/bin/libcpnav.so" "$K/mod/cpnav/bin/libcpnav.so" && grep -q arrows "$K/mod/custom.sh.before-update"' "... made, both parts are on it, the old custom.sh is kept"
 up "$K"; ok '[ $rc = 0 ] && grep -q arrows "$K/mod/custom.sh.before-update"' "... made again: the old one is still kept"
-up "$K" undo; ok '[ $rc = 0 ] && grep -q arrows "$K/mod/custom.sh" && [ ! -e "$K/mod/wlcp-update" ]' "... undo: the old custom.sh is back"
+if [ -f "$R/build/doom/doom" ]; then ok 'cmp "$R/build/doom/doom" "$K/mod/wlcp-update/doom/doom" && cmp "$R/doom/unit/run.sh" "$K/mod/wlcp-update/doom/run.sh" && [ "$(/bin/ls "$K/doom" | tr "\n" " ")" = "COPYING.txt CREDITS.txt freedoom1.wad from-update-card " ]' "... with Doom and its data"; fi
+up "$K" undo; ok '[ $rc = 0 ] && grep -q arrows "$K/mod/custom.sh" && [ ! -e "$K/mod/wlcp-update" ] && [ ! -e "$K/doom" ]' "... undo: the old custom.sh is back"
 echo "$n checks, $fails failed"
 [ $fails = 0 ]
