@@ -29,7 +29,7 @@
 
 struct color { uint32_t b:8, g:8, r:8, a:8; };      /* as in i_video.h */
 extern struct color colors[256];
-extern int key_nextweapon, key_prevweapon, usemouse, saveStringEnter;
+extern int maketic, key_nextweapon, usemouse, saveStringEnter;
 extern void G_KeepGame(void);
 
 static const char *ready;
@@ -43,7 +43,7 @@ uint32_t DG_GetTicksMs(void) {
 }
 
 /* ---- from the menus: one thread reads, the game takes what's there once a tic */
-struct in { char what; int a, b; };
+struct in { char what; int a, b; uint32_t at; };
 #define RING 64
 static struct in ring[RING];
 static volatile unsigned head, tail;
@@ -67,12 +67,13 @@ static void *listen_thread(void *arg) {
         FD_SET(s, &f);
         if (select(s + 1, &f, NULL, NULL, &t) > 0) {
             int n = recv(s, m, sizeof m - 1, 0);
-            struct in i = {0, 0, 0};
+            struct in i = {0, 0, 0, 0};
             if (n > 0) {
                 m[n] = 0;
                 if (m[0] == 'P') alive = DG_GetTicksMs();
                 else if (m[0] == 'Q') end_now("asked by the menus");
                 else if (sscanf(m, "%c %d %d", &i.what, &i.a, &i.b) >= 2 && head - tail < RING) {
+                    i.at = DG_GetTicksMs();         /* now, not when the game gets to it: it tells a tap from a hold */
                     ring[head % RING] = i;
                     __sync_synchronize();
                     head++;
@@ -227,11 +228,12 @@ static void bars_draw(int down) {
 }
 
 /* ---- touching: a button, or a stick that starts where the finger lands; a short tap on the picture fires, or chooses in the
- * menu. The menu knob: press to fire or choose, turn for the next weapon or line. */
+ * menu. The menu knob: press to fire or choose, turn to turn around, or for the next line. */
 static struct { int pressed; unsigned char key; } keys[64];
 static unsigned keys_in, keys_out;
 static int held = -1, stick, sx, sy, dx, dy, moved, step, drawn = -2, knob;
-static uint32_t since, last_tic;
+static uint32_t since, last_tic, last_click;
+static int spin;           /* what the knob still has to turn, in mouse steps: 8192 are a full turn */
 
 static void key(int pressed, int k) {
     if (keys_in - keys_out >= 64) return;
@@ -247,7 +249,7 @@ static void leave(void) {
     exit(0);
 }
 
-static void touch_down(int x, int y) {
+static void touch_down(int x, int y, uint32_t at) {
     int i;
     for (i = 0; i < BUTTONS; i++) {
         const struct button *b = &buttons[i];
@@ -258,12 +260,12 @@ static void touch_down(int x, int y) {
         else key(1, b->key);
         return;
     }
-    stick = 1; sx = x; sy = y; dx = dy = moved = step = 0; since = DG_GetTicksMs();
+    stick = 1; sx = x; sy = y; dx = dy = moved = step = 0; since = at;
 }
 
-static void touch_up(void) {
+static void touch_up(uint32_t at) {
     if (held >= 0 && buttons[held].key > 0) key(0, buttons[held].key);
-    if (stick && !moved && DG_GetTicksMs() - since < 400) choose();
+    if (stick && !moved && at - since < 400) choose();
     held = -1;
     stick = dx = dy = 0;
 }
@@ -288,48 +290,71 @@ static int part(int d, int full) {          /* nothing for the first pixels, the
     return d < 0 ? -a : a;
 }
 
+/* one slow click is 5 degrees, to aim; the faster it's turned, the more each click does */
+static void knob_turn(int clicks, uint32_t now) {
+    uint32_t gap = (now - last_click) / abs(clicks);
+    int degrees = gap < 80 ? 16 : gap < 200 ? 10 : 5;
+    last_click = now;
+    if ((spin < 0) != (clicks < 0)) spin = 0;       /* the other way: at once */
+    spin += clicks * degrees * 8192 / 360;
+}
+
 static void take_input(void) {
+    uint32_t passed;
     while (tail != head) {
         struct in i;
         __sync_synchronize();
         i = ring[tail % RING];
         tail++;
         switch (i.what) {
-            case 'D': touch_up(); touch_down(i.a, i.b); break;
+            case 'D': touch_up(i.at); touch_down(i.a, i.b, i.at); break;
             case 'M': touch_move(i.a, i.b); break;
-            case 'U': touch_move(i.a, i.b); touch_up(); break;
+            case 'U': touch_move(i.a, i.b); touch_up(i.at); break;
             case 'K':
                 if (i.a && menuactive) tap(KEY_ENTER);
                 else if (i.a && (gamestate != GS_LEVEL || demoplayback)) tap(KEY_ENTER);
                 else if (i.a) { knob = 1; key(1, KEY_FIRE); }
                 else if (knob) { knob = 0; key(0, KEY_FIRE); }
                 break;
-            case 'R': tap(menuactive ? (i.a > 0 ? KEY_DOWNARROW : KEY_UPARROW) : i.a > 0 ? ']' : '['); break;
+            case 'R':
+                if (i.a < -8 || i.a > 8 || !i.a) break;
+                if (menuactive) for (; i.a; i.a += i.a > 0 ? -1 : 1) tap(i.a > 0 ? KEY_DOWNARROW : KEY_UPARROW);
+                else if (gamestate == GS_LEVEL && !demoplayback) knob_turn(i.a, i.at);
+                break;
         }
     }
+    if (menuactive || gamestate != GS_LEVEL) spin = 0;
     if (menuactive) return;
-    if (stick && DG_GetTicksMs() - last_tic >= 28) {        /* the stick acts like a mouse: as fast as it's pulled */
+    passed = DG_GetTicksMs() - last_tic;
+    if (passed < 28) return;
+    last_tic += passed;
+    if (stick || spin) {        /* the stick acts like a mouse: as fast as it's pulled */
         event_t e;
+        int i;
         memset(&e, 0, sizeof e);
-        last_tic = DG_GetTicksMs();
         e.type = ev_mouse;
-        e.data2 = part(dx, 130);
+        i = abs(spin) > 24 && passed < 60 ? spin / 2 : spin;    /* over a few pictures, to be seen as a turn; at once if they're slow */
+        spin -= i;
+        e.data2 = part(dx, 130) + i;
         e.data3 = -part(dy, 50);
         if (e.data2 || e.data3) D_PostEvent(&e);
     }
 }
 
 int DG_GetKey(int *pressed, unsigned char *k) {
+    static int down_at[256];        /* the step of the game in which each key went down */
     if (keys_out == keys_in) take_input();
     if (keys_out == keys_in) return 0;
     *pressed = keys[keys_out % 64].pressed;
-    *k = keys[keys_out++ % 64].key;
+    *k = keys[keys_out % 64].key;
+    if (*pressed) down_at[*k] = maketic + 1;
+    else if (down_at[*k] == maketic + 1) return 0;      /* let go in the same step: the game wouldn't see it, so in the next one */
+    keys_out++;
     return 1;
 }
 
 void DG_Init(void) {
     key_nextweapon = ']';
-    key_prevweapon = '[';
     listen_start();
     window_open();
 }

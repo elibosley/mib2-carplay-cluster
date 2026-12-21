@@ -17,6 +17,10 @@ ed('i_system.c', ('#if ORIGCODE\n    SDL_Quit();\n\n    exit(0);\n#endif', '    
 ed('m_menu.c', ('\tsavegamestrings[choice][0] = 0;', '\tM_snprintf(savegamestrings[choice], SAVESTRINGSIZE, "SAVED GAME %d", choice + 1);'))
 # a wall seen from its very edge reads past the end of a table (in the original too)
 ed('r_segs.c', ('finetangent[angle]', 'finetangent[angle & (FINEANGLES / 2 - 1)]'))
+# two turns between two steps of the game add up; the original keeps only the last, and a click of the knob would get lost
+ed('g_game.c', ('mousex = ev->data2*(mouseSensitivity+5)/10;', 'mousex += ev->data2*(mouseSensitivity+5)/10;'))
+# src/unit.c wants to know which step of the game it is
+ed('d_loop.c', ('static int maketic;', 'int maketic;'))
 # leaving the game, for whatever reason, keeps it as the last of the saved games
 t = open(os.path.join(root, 'g_game.c'), encoding='latin-1').read()
 open(os.path.join(root, 'g_game.c'), 'w', encoding='latin-1').write(t + '''

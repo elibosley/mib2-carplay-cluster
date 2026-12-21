@@ -9,9 +9,9 @@ It isn't needed by, and doesn't change, the arrows or wireless CarPlay. **Not tr
 
 | | |
 |---|---|
-| Move and turn | put a finger on the picture and pull; the further, the faster |
+| Move and turn | put a finger on the picture and pull; the further, the faster. The menu knob turns too: 5 degrees for a slow click, up to 16 when it's spun |
 | Fire | short tap on the picture, FIRE, or press the menu knob |
-| Other weapon | GUN, or turn the menu knob |
+| Other weapon | GUN |
 | Doors and switches | OPEN |
 | Menus | MENU; pull up or down to move, tap to choose. The knob works too |
 | Stop | EXIT, or any button of the car except the volume. The game is kept: Load Game, last line |

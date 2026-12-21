@@ -1,6 +1,6 @@
 """play.py NAME PROGRAM...: plays Doom through the messages the menus send, and checks what comes of it. The pictures go to
 /out/NAME-*.ppm. All plays use the same port, so each needs its own network (container)."""
-import sys, os, time, socket, subprocess, glob, shutil
+import sys, os, math, time, socket, subprocess, glob, shutil
 name, prog = sys.argv[1], sys.argv[2:]
 W, H = 800, 480
 n = bad = 0
@@ -37,6 +37,14 @@ def shot(what):          # two kept pictures later, so that everything sent befo
     shutil.copy(l[-2], '/out/%s-%s.ppm' % (name, what)); return open(l[-2], 'rb').read()[-W * H * 3:]
 def differ(a, b): return sum(a[i] != b[i] for i in range(0, len(a), 997)) / (len(a) / 997)
 def ammo(a): return b''.join(a[(y * W + 82) * 3:(y * W + 184) * 3] for y in range(412, 456))    # the number on the status bar
+def view(a): return [a[y * W * 3 + 100 * 3:y * W * 3 + 700 * 3:3] for y in range(150, 330, 6)]
+def turned(a, b):           # by how many degrees the view turned right from a to b; the picture is 90 degrees wide
+    a, b = view(a), view(b); best = {}
+    for d in range(-40, 41):
+        at = [(x, round(300 + 320 * math.tan(math.atan((x - 300) / 320) - math.radians(d)))) for x in range(20, 580, 4)]
+        at = [(x, y) for x, y in at if 0 <= y < 600]
+        best[d] = sum(abs(p[x] - q[y]) for p, q in zip(a, b) for x, y in at) / len(at)
+    return min(best, key=best.get)
 def log(): return open(work + '/log').read()
 def ended(p, sec):
     try: return p.wait(sec)
@@ -59,15 +67,20 @@ title = shot('1-title')
 tap(400, 240); menu = shot('2-menu'); ok(differ(title, menu) > .01, 'a tap opens the menu')
 for i in range(3): tap(400, 240)            # new game, first episode, the skill it offers
 beat(1.5); a = shot('3-game'); ok(differ(menu, a) > .2, 'three taps start a game')
+send('R 1'); beat(.6); r1 = shot('3-right'); send('R -1'); beat(.6); r2 = shot('3-back'); d = turned(a, r1), turned(a, r2)
+ok(4 <= d[0] <= 6 and d[1] == 0, 'a click of the knob turns right by 5 degrees, one back turns back: %s' % (d,))
+for i in range(2): send('R 1'); time.sleep(.03)
+beat(.6); r3 = shot('3-spun'); d = turned(a, r3); ok(14 <= d <= 22, 'turned fast, two clicks go further: %s' % d)
+ok(ammo(a) == ammo(r3), 'the weapon stays the same')
 drag(400, 240, 0, -100, 1.5); b = shot('4-walked'); ok(differ(a, b) > .1, 'pulled up: walks')
 drag(400, 240, 100, 0, .6); c = shot('5-turned'); ok(differ(b, c) > .1, 'pulled right: turns')
 c = shot('5-turned')        # standing still again
 send('K 1'); beat(.25); send('K 0'); beat(.5); f1 = shot('6-fired'); ok(ammo(c) != ammo(f1), 'the knob fires: the ammo goes down')
 beat(.5); ok(ammo(shot('6-stopped')) == ammo(f1), 'the knob let go: stops firing')
+f1 = shot('6-stopped'); tap(400, 240); beat(.4); f2 = shot('6-tapped'); ok(ammo(f1) != ammo(f2), 'a tap on the picture fires')
 send('D 760 400'); beat(.1); g = shot('7-fire-button'); send('U 760 400'); beat(.6)
 ok(g[(400 * W + 725) * 3] == 110 and c[(400 * W + 725) * 3] == 45, 'the button on the screen lights up')
 tap(40, 240); m = shot('8-map'); ok(differ(c, m) > .2, 'the map'); tap(40, 240)
-send('R 1'); beat(.8); send('R -1'); beat(.8)
 tap(760, 60); r = ended(p, 5)
 ok(r == 0 and 'the button on the screen' in log(), 'EXIT ends it: %s %s' % (r, log()[-300:]))
 ok('fake: closed' in log(), 'the window is closed: ' + log()[-600:])

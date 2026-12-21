@@ -286,7 +286,7 @@ final class Doom extends VehicleStatesListenerAdapter implements Runnable, Touch
         }
 
         public void updateEncoder2(int keyboard, int key, int steps, int time, int valid) {
-            if (d.running && valid == 1 && key == KNOB && steps != 0) d.tell("R", steps > 0 ? 1 : -1, 0);
+            if (d.running && valid == 1 && key == KNOB && steps != 0) d.tell("R", Math.max(-8, Math.min(8, steps)), 0);
         }
     }
 }

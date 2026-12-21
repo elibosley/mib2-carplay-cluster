@@ -99,7 +99,7 @@ public final class DoomCheck {
         touch(4, 760, 300); sent(); touch(6, 1, 1); touch(1, 760, 300); ok("U 760 300".equals(sent()), "tap");
         ok(menus.isEmpty(), "the menus behind see none of it");
         key(16, 1); ok("K 1 0".equals(sent()), "knob pressed"); key(16, 3); key(16, 0); ok("K 0 0".equals(sent()), "knob released");
-        turn(2); ok("R 1 0".equals(sent()), "knob turned right"); turn(-1); ok("R -1 0".equals(sent()), "knob turned left"); turn(0);
+        turn(2); ok("R 2 0".equals(sent()), "knob turned right, two clicks at once"); turn(99); ok("R 8 0".equals(sent()), "never more than 8"); turn(-1); ok("R -1 0".equals(sent()), "knob turned left"); turn(0);
         ok(lock.isLocked(13, 16) && !lock.isLocked(13, 17) && !lock.isLocked(13, 4), "the knob, and only that, is taken from the menus");
         for (int k : new int[] {17, 42, 43}) { key(k, 1); key(k, 0); } ok("null".equals(sent()), "volume keys don't end it");
         Doom.start(); ok(!request.exists(), "tapped again while it runs: nothing");
