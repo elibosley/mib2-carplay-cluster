@@ -42,7 +42,7 @@ make -C wireless card-full        # all of the project's installer tests; about 
 | `buttons` | The NAV, PHONE and MEDIA buttons with the unit's own button table, button code and CarPlay state, on its kind of Java |
 | `route` | The arrows come out the same over Wi-Fi as over the cable |
 | `card-quick`, `card-full` | The project's installer tests on the ported installer |
-| `sim`, `rescue`, `mac` | `wl.sh`, the installer, the levels and the rescue card on a simulated unit; the Mac commands against one |
+| `sim`, `rescue`, `update`, `mac` | `wl.sh`, the installer, the levels, the rescue card and the update card on a simulated unit; the Mac commands against one |
 
 `test/card.sh` runs the project's installer tests as a normal user and changes one line of their stand-in
 `airplayd`, which otherwise exits at once in any POSIX shell (the comment there says why). Nothing that goes to
@@ -106,6 +106,26 @@ before has passed on this unit: the line in the log, and then 90 seconds without
 After `tools/unit-ssh.sh push` (an update of the arrows add-on), the unit has the cluster jar without the
 menu part again. Run `make -C wireless package`, then `unit.sh copy` and `unit.sh level bridge`. With the
 old package, `level bridge` refuses, so the update isn't undone.
+
+### Update card: no Mac in the car
+
+For a unit that already has the arrows and wireless CarPlay. Both parts go in from the unit's own menu, in one run and with one restart
+(not tried in the car yet; the rescue card, which runs the same way, was).
+
+```sh
+make check && make -C wireless -j6 check
+wireless/update-card.sh /Volumes/<card>         # an M.I.B. card; keeps its mod/custom.sh
+wireless/update-card.sh /Volumes/<card> undo    # that custom.sh back
+```
+
+In the car, parked: card in slot 1, M.I.B. menu, Advanced Settings, Run Custom Script, "Run /mod/custom.sh from m.i.b. SD".
+
+1. First run: checks the card, then installs. Don't touch anything until the last line says `OK` or `FAILED`; then restart.
+2. After two minutes, and once CarPlay works: run it again. It switches the settings page on; restart.
+3. Any run after that saves the logs to `rescue-logs/` on the card.
+
+If Bluetooth failed since the last start, a run switches wireless CarPlay off, like the rescue card; the run after that switches it on again.
+To switch wireless off while Bluetooth is fine, use the settings page or a rescue card; keep that as a second card.
 
 ## Ways back
 

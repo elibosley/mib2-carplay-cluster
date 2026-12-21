@@ -8,6 +8,8 @@
 # 2. Keeps the logs of this start on the unit, and copies them all to the card if the unit lets it write there.
 # If wireless CarPlay is not on the unit, only the logs are copied: that is the dry run.
 #
+# The update card calls this too: with "logs" it only does step 2.
+#
 # No awk here, and every path and command names the processor it means.
 SD=/net/mmx/fs/sda0
 N=/net/mmx
@@ -22,13 +24,16 @@ flush() { on -f mmx /bin/sync > /dev/null 2>&1; }
 sha() { set -- $(on -f rcc /usr/bin/sha1sum "$1" 2> /dev/null); echo "$1"; }    # the unit has no cmp
 MSG=
 
-say "Wireless CarPlay rescue"
+only=no; [ "$1" = logs ] && only=yes
+[ $only = yes ] || say "Wireless CarPlay rescue"
 here=no; was=on; rc=0
 [ -e $P/ENABLED ] || [ -e $P/WL_JAR ] || [ -d $W/bt ] && here=yes
 [ -e $P/BT_DISABLED ] && was=off
 
 # the switches first: nothing below may keep them from being set
-if [ $here = yes ]; then
+if [ $only = yes ]; then
+    :
+elif [ $here = yes ]; then
     mkdir -p $P 2> /dev/null
     { echo off > $P/BT_DISABLED; echo off > $P/HMI_DISABLED; } 2> /dev/null
     if [ ! -e $P/BT_DISABLED ] || [ ! -e $P/HMI_DISABLED ]; then
@@ -91,6 +96,7 @@ if mkdir -p $D 2> /dev/null && { echo test > $D/result.txt; } 2> /dev/null && [ 
         cp "$f" $D/ 2> /dev/null && [ "$(sha "$f")" = "$(sha "$D/${f##*/}")" ] || bad=1
     done
     collect $D now- 2> /dev/null
+    for f in $N/dev/shmem/*.log $N/mnt/ota/cpnav/lsd.log; do [ -f "$f" ] && cp "$f" "$D/now-${f##*/}" 2> /dev/null; done
     [ $bad = 0 ] && say "Logs are on the card: rescue-logs/$i" || say "Not all logs fit or copied: rescue-logs/$i"
     { echo "$MSG" > $D/result.txt; } 2> /dev/null
     flush
@@ -99,7 +105,7 @@ elif [ $here = yes ]; then
 else
     say "The card can't be written to here: no logs copied. The switch works without that."
 fi
-if [ $here = yes ] && [ $rc = 0 ]; then
+if [ $only = no ] && [ $here = yes ] && [ $rc = 0 ]; then
     say "Now restart: hold the power button about 10 seconds."
     say "To use it again, from the Mac: $again"
 fi

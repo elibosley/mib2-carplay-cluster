@@ -56,5 +56,14 @@ card "$K" undo; ok '[ $rc = 1 ] && grep -q arrows "$K/mod/custom.sh"' "... undo 
 card "$K"; ok '[ $rc = 0 ] && cmp "$R/wireless/rescue/custom.sh" "$K/mod/custom.sh" && grep -q arrows "$K/mod/custom.sh.before-rescue"' "... made, the old custom.sh is kept"
 card "$K"; ok '[ $rc = 0 ] && grep -q arrows "$K/mod/custom.sh.before-rescue"' "... made again: the old one is still kept"
 card "$K" undo; ok '[ $rc = 0 ] && grep -q arrows "$K/mod/custom.sh" && [ "$(/bin/ls -A "$K/mod" | tr "\n" " ")" = "cpnav custom.sh " ]' "... undo: as before"
+
+# the update card, on the same folder
+up() { rc=0; sh "$R/wireless/update-card.sh" "$@" > "$T/out" 2>&1 || rc=$?; }
+up "$T"; ok '[ $rc = 1 ] && grep -q "not an M.I.B. card" "$T/out"' "update card: not an M.I.B. card, refused"
+up "$K" undo; ok '[ $rc = 1 ] && grep -q arrows "$K/mod/custom.sh"' "... undo on another card: refused"
+: > "$K/mod/cpnav/UNINSTALL"; up "$K"; ok '[ $rc = 1 ] && grep -q arrows "$K/mod/custom.sh"' "... UNINSTALL on the card: refused"; rm "$K/mod/cpnav/UNINSTALL"
+up "$K"; ok '[ $rc = 0 ] && cmp "$R/wireless/update/custom.sh" "$K/mod/custom.sh" && diff -r "$R/build/wireless/package" "$K/mod/wlcp-update/pkg" && cmp "$R/build/package/mod/cpnav/bin/libcpnav.so" "$K/mod/cpnav/bin/libcpnav.so" && grep -q arrows "$K/mod/custom.sh.before-update"' "... made, both parts are on it, the old custom.sh is kept"
+up "$K"; ok '[ $rc = 0 ] && grep -q arrows "$K/mod/custom.sh.before-update"' "... made again: the old one is still kept"
+up "$K" undo; ok '[ $rc = 0 ] && grep -q arrows "$K/mod/custom.sh" && [ ! -e "$K/mod/wlcp-update" ]' "... undo: the old custom.sh is back"
 echo "$n checks, $fails failed"
 [ $fails = 0 ]

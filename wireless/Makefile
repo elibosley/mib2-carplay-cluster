@@ -19,8 +19,8 @@ LIBS = libwlcp_bthook.so libwlcp_bthook_probe.so libwlcp_bthook_reg.so libwlcp_b
 EMU = log probe arm register bridge old changed
 STAMP = 202612181200
 
-.PHONY: check image fetch firmware hook-host hmi ui page buttons crosscheck thunk $(EMU:%=emu-%) route look jar drive card-quick card-full package sim sim-ksh sim-mksh rescue rescue-ksh rescue-mksh mac clean
-check: hook-host hmi ui page buttons crosscheck thunk $(EMU:%=emu-%) route look drive card-quick sim rescue mac
+.PHONY: check image fetch firmware hook-host hmi ui page buttons crosscheck thunk $(EMU:%=emu-%) route look jar drive card-quick card-full package sim sim-ksh sim-mksh rescue rescue-ksh rescue-mksh update update-ksh update-mksh mac clean
+check: hook-host hmi ui page buttons crosscheck thunk $(EMU:%=emu-%) route look drive card-quick sim rescue update mac
 	@echo "WIRELESS CHECKS PASSED"
 
 image:
@@ -160,6 +160,12 @@ rescue: rescue-ksh rescue-mksh
 rescue-ksh rescue-mksh: rescue-%: package rescue/custom.sh
 	$(BASE) -v $(PKG):/pkg:ro -v $(CURDIR)/rescue:/rescue:ro mibwl sh /test/rescue.sh $* > $(OUT)/rescue-$*.txt 2>&1 || { grep -A15 FAIL $(OUT)/rescue-$*.txt | head -40; tail -3 $(OUT)/rescue-$*.txt; exit 1; }
 	@echo "rescue card, $*: $$(tail -1 $(OUT)/rescue-$*.txt)"
+
+# the update SD card (wireless/update-card.sh) on the same simulated unit, with the real arrows installer
+update: update-ksh update-mksh
+update-ksh update-mksh: update-%: package update/custom.sh rescue/custom.sh
+	$(BASE) -v $(PKG):/pkg:ro -v $(CURDIR)/rescue:/rescue:ro -v $(CURDIR)/update:/update:ro -v $(ROOT)/build/package/mod:/mod:ro mibwl sh /test/update.sh $* > $(OUT)/update-$*.txt 2>&1 || { grep -A15 FAIL $(OUT)/update-$*.txt | head -60; tail -3 $(OUT)/update-$*.txt; exit 1; }
+	@echo "update card, $*: $$(tail -1 $(OUT)/update-$*.txt)"
 
 mac: package
 	sh test/mac.sh > $(OUT)/mac.txt 2>&1 || { grep -A15 FAIL $(OUT)/mac.txt | head -40; tail -3 $(OUT)/mac.txt; exit 1; }
