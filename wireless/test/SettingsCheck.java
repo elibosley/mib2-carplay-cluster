@@ -96,6 +96,11 @@ public final class SettingsCheck {
         int x = w.getAbsX(), y = w.getAbsY();
         ok(x >= 0 && y >= 0 && x + w.get_width() <= 800 && y + w.get_height() <= 480, what + ": " + w.get_name() + " at " + x + "," + y + " " + w.get_width() + "x" + w.get_height());
     }
+    static void drawn(SettingsPage p, String r) {
+        WidgetModel l = p.rowList();
+        for (WidgetModel w : kids(l)) if (w.is_visible()) { inside(w, r + "row"); for (WidgetModel k : kids(w)) for (WidgetModel t : kids(k)) if (t.get_width() > 0) inside(t, r + "in a row"); }
+        inside(l, r + "list");
+    }
     static boolean there(String f) { return new File(P + f).exists(); }
     static void touch(String f) throws Exception { Files.write(Paths.get(P + f), new byte[0]); }
     static void rm(String f) { new File(P + f).delete(); }
@@ -138,20 +143,40 @@ public final class SettingsCheck {
             if (round == 1) System.out.println("memory for the page: " + (used() - before) / 1024 + " KB");
             Thread.sleep(1500);         // the page's data comes from a thread
             p.action(SettingsPage.ACTION_EXT_OPEN);
-            String[] rows = {"Status", "Wireless CarPlay", "Connect automatically", "Phones", "Wi-Fi hotspot on at start", "Paired phones"};
+            String[] rows = {"Status", "Wireless CarPlay", "Who can connect", "CarPlay look", "Paired phones"};
             ok(p.isPageVisible() && "Wireless CarPlay".equals(p.titleText()), r + "opens");
             for (int i = 0; i < rows.length; i++) ok(p.rowVisible(i) && rows[i].equals(p.rowName(i)), r + "row " + i + " is " + p.rowName(i));
-            ok(!p.rowVisible(6), r + "six rows");
-            WidgetModel l = p.rowList();
-            for (WidgetModel w : kids(l)) if (w.is_visible()) { inside(w, r + "row"); for (WidgetModel k : kids(w)) for (WidgetModel t : kids(k)) if (t.get_width() > 0) inside(t, r + "in a row"); }
-            inside(l, r + "list");
+            ok(!p.rowVisible(5), r + "five rows");
+            drawn(p, r + "main ");
             String want = round % 2 == 1 ? "all" : "default";
-            p.action(SettingsPage.ACTION_ROW + 3);
+            p.action(SettingsPage.ACTION_ROW + 2);
             ok(p.isPopupVisible() && p.choiceText(0) != null && p.choiceText(1) != null && p.choiceText(2) == null, r + "phones: two choices");
             inside(p.choiceList(), r + "choices");
             p.action(SettingsPage.ACTION_CHOICE + (round % 2 == 1 ? 0 : 1));
             for (int i = 0; i < 40 && !settings().contains("phones=" + want + "\n"); i++) Thread.sleep(100);
             ok(settings().contains("phones=" + want + "\n"), r + "phones=" + want + " is in the settings file");
+            // the look: one more page, a choice there is saved
+            p.action(SettingsPage.ACTION_ROW + 3);
+            String[] look = {"Steering wheel", "Car icon", "Name under the icon"};
+            ok("CarPlay look".equals(p.titleText()) && !p.rowVisible(3), r + "look page");
+            for (int i = 0; i < look.length; i++) ok(p.rowVisible(i) && look[i].equals(p.rowName(i)), r + "look row " + i + " is " + p.rowName(i));
+            drawn(p, r + "look ");
+            p.action(SettingsPage.ACTION_ROW + 2);
+            ok(p.isPopupVisible() && "GTI".equals(p.choiceText(3)) && p.choiceText(4) != null && p.choiceText(5) == null, r + "five names");
+            inside(p.choiceList(), r + "names");
+            p.action(SettingsPage.ACTION_CHOICE + round);
+            String name = "icon_name=" + new String[] {"", "VW", "Golf", "GTI"}[round] + "\n";
+            for (int i = 0; i < 40 && !settings().contains(name); i++) Thread.sleep(100);
+            ok(settings().contains(name) && settings().contains("phones=" + want + "\n"), r + name.trim() + " is in the settings file");
+            p.action(SettingsPage.ACTION_BACK);
+            // the status page: the reason is a text over the whole width (no service here, so there is one)
+            p.action(SettingsPage.ACTION_ROW);
+            ok("Wireless CarPlay status".equals(p.titleText()) && "State".equals(p.rowName(0)), r + "status page");
+            drawn(p, r + "status ");
+            WidgetModel one = SettingsPage.find(kids(p.rowList())[1], "Separator"), two = SettingsPage.find(kids(p.rowList())[0], "Separator");
+            ok(one != null && !one.is_visible() && two.is_visible(), r + "the reason has its row to itself: " + p.rowName(1));
+            p.action(SettingsPage.ACTION_BACK);
+            ok("Wireless CarPlay".equals(p.titleText()), r + "back to the main page");
             p.action(SettingsPage.ACTION_BACK);
             ok(!p.isPageVisible(), r + "back closes it");
             h.deactivate(); h.deinit();

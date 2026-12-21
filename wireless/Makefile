@@ -19,8 +19,8 @@ LIBS = libwlcp_bthook.so libwlcp_bthook_probe.so libwlcp_bthook_reg.so libwlcp_b
 EMU = log probe arm register bridge old changed
 STAMP = 202612181200
 
-.PHONY: check image fetch firmware hook-host hmi ui page crosscheck thunk $(EMU:%=emu-%) route jar drive card-quick card-full package sim sim-ksh sim-mksh rescue rescue-ksh rescue-mksh mac clean
-check: hook-host hmi ui page crosscheck thunk $(EMU:%=emu-%) route drive card-quick sim rescue mac
+.PHONY: check image fetch firmware hook-host hmi ui page crosscheck thunk $(EMU:%=emu-%) route look jar drive card-quick card-full package sim sim-ksh sim-mksh rescue rescue-ksh rescue-mksh mac clean
+check: hook-host hmi ui page crosscheck thunk $(EMU:%=emu-%) route look drive card-quick sim rescue mac
 	@echo "WIRELESS CHECKS PASSED"
 
 image:
@@ -40,10 +40,11 @@ $(DL)/ok:
 	@echo "the sources are missing: run make -C wireless fetch" >&2; exit 1
 
 # the sources with our addresses and names; the identity tables come from the unit's own btstack
-$(OUT)/src.ok: $(DL)/ok port/bthook.py port/hmi.py $(FW)/btstack
+$(OUT)/src.ok: $(DL)/ok port/bthook.py port/hmi.py port/page.py $(FW)/btstack
 	rm -rf $(SRC) && mkdir -p $(SRC) $(LIB) && cp -R $(DL)/wireless/. $(SRC)/ && rm -rf $(SRC)/.git
 	python3 -I port/bthook.py $(SRC) > $(OUT)/addresses.txt
 	python3 -I port/hmi.py $(SRC)
+	python3 -I port/page.py $(SRC)
 	for s in base:bthook_ids reg:bthook_ids_reg client:bthook_ids_client text:bthook_text; do \
 		python3 -I $(SRC)/bthook/gen_ids.py $(FW)/btstack --set $${s%%:*} > $(OUT)/ids.tmp && \
 		mv $(OUT)/ids.tmp $(SRC)/bthook/$${s#*:}.h || exit 1; done
@@ -95,6 +96,10 @@ route: $(OUT)/src.ok $(OUT)/card.ok $(GAUGE)
 	$(BASE) -v $(ROOT)/libcpnav:/c:ro -v $(SRC):/src:ro -v $(CARD)/card/templates:/conf:ro -v $(CURDIR)/route:/route:ro -v $(GAUGE):/gauge.jar:ro \
 		mibwl sh /test/route.sh > $(OUT)/route.txt 2>&1 && grep -q ROUTE_CHECK_OK $(OUT)/route.txt || { grep -v MIBLogger $(OUT)/route.txt | tail -20; exit 1; }
 	@grep ROUTE_CHECK_OK $(OUT)/route.txt
+# the car's look: the guard's settings for the receiver, read by the receiver's own code
+look: $(OUT)/card.ok
+	$(BASE) -v $(CARD):/card:ro -v $(OUT)/wlcp/payload/bt:/bt:ro mibwl sh /test/look.sh > $(OUT)/look.txt 2>&1 && grep -q LOOK_OK $(OUT)/look.txt || { tail -20 $(OUT)/look.txt; exit 1; }
+	@grep LOOK_OK $(OUT)/look.txt
 # one jar for the unit: the dial arrows' jar, the wireless menu package, its settings page and the arrows over Wi-Fi
 jar: hmi ui $(GAUGE)
 	$(BASE) -v $(OUT):/out -v $(CURDIR)/route:/route:ro -v $(GAUGE):/gauge.jar:ro mibdev sh /test/jar.sh > $(OUT)/jar.txt 2>&1 || { cat $(OUT)/jar.txt; exit 1; }

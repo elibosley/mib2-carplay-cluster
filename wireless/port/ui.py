@@ -196,3 +196,17 @@ open(f,'w').write(t)
 ed(TST+'HostRuntime.java', ('"speller",\n            "widgets.speller"}','"speller"}'),
    ('    static void call(Object handler, String name) throws Exception {\n','    static void call(Object handler, String name) throws Exception {\n        if (name.equals("setup")) return;\n'),
    ('        life.setInt(handler, value);','        life.setInt(handler, value > 1 ? value - 1 : value);   // no state "set up" either'))
+# a text alone in its row gets the whole width (the status page's reasons and the licence)
+ed(SRC+'SettingsPage.java',
+   ('                separator.set_x(367);\n','''                separator.set_x(367);
+                separator.set_visible(!alone(i, shown, extMode));
+'''),
+   ('            WidgetModel separator = find(rows[i], "Separator");\n','''            if (alone(i, shown, extMode)) names[i].set_width(width - 48);
+            WidgetModel separator = find(rows[i], "Separator");
+'''),
+   ('    private void fill() {\n','''    private boolean alone(int i, int shown, boolean extMode) {
+        return extMode && i < shown && ext.kinds[i] == com.pmcp.ui.ext.Page.TEXT && (ext.values[i] == null || ext.values[i].length() == 0);
+    }
+
+    private void fill() {
+'''))

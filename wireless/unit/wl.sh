@@ -10,6 +10,9 @@
 #   ksh /mnt/ota/wlcp-card/wl.sh name NAME MAKE [MODEL]   what the iPhone calls the car, from the next restart
 #   ksh /mnt/ota/wlcp-card/wl.sh phones default|all   with two iPhones: only the one on the car's Bluetooth for calls
 #                                             (or already in a session) gets wireless CarPlay, or every phone; at once
+#   ksh /mnt/ota/wlcp-card/wl.sh look drive left|right     the steering wheel's side,
+#                      look icon vw|car|own   the car's icon in CarPlay (own: $P/icon.png, see wireless/unit.sh icon),
+#                      look name NAME         and the name under it; from the next start of wireless CarPlay
 #   ksh /mnt/ota/wlcp-card/wl.sh page on|off  "Wireless CarPlay" under App-Connect > Settings on the screen (off as
 #                                             installed); on also forgets an earlier failure. Needs level bridge
 #
@@ -154,6 +157,30 @@ set_level() {
     say "Level $1 from the next restart (hold the power button about 10 seconds)."
 }
 
+# setting KEY VALUE
+setting() {
+    # the project's settings file, read by wlcpd within a second; its other lines are kept, seq goes up by one
+    S=$P/settings
+    [ -d $P ] || die "not installed; run: wl.sh install"
+    seq=0
+    # the page on the screen writes this file too, under this lock; one left behind is taken over after 5 seconds, like there
+    for i in 1 2 3 4 5 6; do mkdir $S.lock 2>/dev/null && break; sleep 1; done
+    rm -f $S.new
+    { echo v=1
+      if [ -f $S ]; then
+          while IFS= read -r l; do
+              case "$l" in v=*|seq=*|"$1="*|"") ;; *) echo "$l" ;; esac
+          done < $S
+          while IFS= read -r l; do case "$l" in seq=*) seq=${l#seq=} ;; esac; done < $S
+      fi
+      case "$seq" in ""|*[!0-9]*) seq=0 ;; esac
+      echo seq=$((seq + 1))
+      echo "$1=$2"
+    } > $S.new && [ -s $S.new ] && mv -f $S.new $S || { rm -rf $S.new $S.lock; die "the settings could not be written; they are unchanged"; }
+    rm -rf $S.lock
+    flush
+}
+
 case "$1" in
 install)
     check_package
@@ -225,29 +252,20 @@ name)
     flush
     say "The car is \"$2\" by $3 from the next restart (hold the power button about 10 seconds)." ;;
 phones)
-    # the project's settings file, read by wlcpd within a second; its other lines are kept, seq goes up by one
     case "$2" in default|all) ;; *) die "usage: wl.sh phones default|all" ;; esac
-    S=$P/settings
-    [ -d $P ] || die "not installed; run: wl.sh install"
-    seq=0
-    # the page on the screen writes this file too, under this lock; one left behind is taken over after 5 seconds, like there
-    for i in 1 2 3 4 5 6; do mkdir $S.lock 2>/dev/null && break; sleep 1; done
-    rm -f $S.new
-    { echo v=1
-      if [ -f $S ]; then
-          while IFS= read -r l; do
-              case "$l" in v=*|seq=*|phones=*|"") ;; *) echo "$l" ;; esac
-          done < $S
-          while IFS= read -r l; do case "$l" in seq=*) seq=${l#seq=} ;; esac; done < $S
-      fi
-      case "$seq" in ""|*[!0-9]*) seq=0 ;; esac
-      echo seq=$((seq + 1))
-      echo phones=$2
-    } > $S.new && [ -s $S.new ] && mv -f $S.new $S || { rm -rf $S.new $S.lock; die "the settings could not be written; they are unchanged"; }
-    rm -rf $S.lock
-    flush
+    setting phones $2
     if [ $2 = default ]; then say "Wireless CarPlay goes to the phone on the car's Bluetooth for calls (or the one already in a session)."
     else say "Wireless CarPlay goes to any paired phone (a second one may take over the session)."; fi ;;
+look)
+    # read by g_look of the guard (port/card.py), which knows the same words
+    case "$2 $3" in
+        "drive left"|"drive right"|"icon vw"|"icon car") key=$2 ;;
+        "icon own") key=icon; [ -s $P/icon.png ] || die "no picture on the unit yet: on the Mac run wireless/unit.sh icon PICTURE" ;;
+        "name Volkswagen"|"name VW"|"name Golf"|"name GTI"|"name Car") key=icon_name ;;
+        *) die "usage: wl.sh look drive left|right, look icon vw|car|own, look name Volkswagen|VW|Golf|GTI|Car" ;;
+    esac
+    setting $key $3
+    say "Saved. It shows from the next restart of the unit, or of wireless CarPlay (Status page on the screen)." ;;
 page)
     # MenuHook (port/ui.py) looks for SETTINGS_PAGE when the view opens, and leaves SETTINGS_PAGE_TRY if that ended badly
     [ -d $P ] || die "not installed; run: wl.sh install"
@@ -279,6 +297,6 @@ status)
     else say "settings page on the screen: on"; fi
     /bin/ksh $PKG/wlcp/wlcp.sh wl-status ;;
 *)
-    say "usage: wl.sh install | level NAME | off | on | remove | status | name NAME MAKE [MODEL] | phones default|all | page on|off"
+    say "usage: wl.sh install | level NAME | off | on | remove | status | name NAME MAKE [MODEL] | phones default|all | look drive|icon|name VALUE | page on|off"
     exit 1 ;;
 esac

@@ -119,6 +119,20 @@ wl phones all; ok '[ $rc = 0 ] && [ "$(cat $S)" = "$(printf "v=1\nwireless=off\n
 cp $S /tmp/s; wl phones some; ok '[ $rc = 1 ] && cmp -s /tmp/s $S' "an unknown word: refused, unchanged"
 ok '[ ! -e $S.lock ]' "... and no lock left"
 : > $S.lock; wl phones default; ok '[ $rc = 0 ] && grep -qx phones=default $S && [ ! -e $S.lock ]' "a lock left behind by the page on the screen is taken over"
+# the look of the car: the same file, and what the installed guard makes of it for the receiver
+wl look drive left; ok '[ $rc = 0 ] && grep -qx drive=left $S && grep -qx phones=default $S && [ ! -e $S.lock ]' "look drive left: saved, the rest kept"
+cp $S /tmp/s; for w in "drive up" "icon own" "icon ../x" "name a=b" "name" ""; do wl look $w; ok '[ $rc = 1 ] && cmp -s /tmp/s $S' "look $w: refused, unchanged"; done
+{ echo "P=$P; SETF=$S"; sed -n '/^LOOK_VW=/p; /^g_look() {/,/^}/p' /pkg/wlcp/payload/bt/wlcp-guard.sh; echo "LOOK_VW=/tmp/vw.png; g_look"; } > /tmp/look.sh
+lines() { $X /tmp/look.sh 2>&1 | tr '\n' '|' | tee /tmp/out.txt; }
+head -c 5000 /dev/zero > /tmp/vw.png
+ok '[ "$(lines)" = "|right_hand_drive = no|oem_icon_label = Volkswagen|oem_icon_file = /tmp/vw.png|" ]' "the guard: left, the unit's Volkswagen picture"
+head -c 9000 /dev/zero > /tmp/vw.png; ok '[ "$(lines)" = "|right_hand_drive = no|oem_icon_label = Volkswagen|" ]' "... a picture that is too large: the drawn car"
+rm /tmp/vw.png; ok '[ "$(lines)" = "|right_hand_drive = no|oem_icon_label = Volkswagen|" ]' "... no picture: the drawn car"
+head -c 8192 /dev/zero > $P/icon.png; wl look icon own; wl look name GTI; wl look drive right
+ok '[ "$(lines)" = "|right_hand_drive = yes|oem_icon_label = GTI|oem_icon_file = $P/icon.png|" ]' "... own picture, GTI, right"
+wl look icon car; printf 'icon_name=x\nmain_width = 1\ndrive=left; reboot\nicon=/etc/passwd' >> $S; ok '[ "$(lines)" = "|right_hand_drive = yes|oem_icon_label = GTI|" ]' "... the drawn car; other words don't get through"
+mv $S /tmp/s; : > /tmp/vw.png; ok '[ "$(lines)" = "|oem_icon_label = Volkswagen|" ]' "... no settings, an empty picture"
+printf 'v=1\nseq=7\nphones=default\n' > $S; rm -f $P/icon.png
 # the settings page: a switch, and the mark that keeps it off after a failure
 cp /pkg/cpnav-cluster-cable.jar $JAR; wl page on; ok '[ $rc = 1 ] && grep -q "level bridge first" /tmp/out.txt && [ ! -e $P/SETTINGS_PAGE ]' "page on without the menu part: refused"
 cp $U$C/cpnav-cluster-wireless.jar $JAR

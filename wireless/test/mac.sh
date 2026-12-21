@@ -37,6 +37,11 @@ unit level bridge; ok '[ $rc = 0 ] && on_unit "cmp /pkg/cpnav-cluster-wireless.j
 unit off; ok '[ $rc = 0 ] && on_unit "[ -e /net/mmx/mnt/persist/wlcp/BT_DISABLED ]"' "off"
 unit on; ok '[ $rc = 0 ] && on_unit "[ ! -e /net/mmx/mnt/persist/wlcp/BT_DISABLED ]"' "on"
 unit status; ok '[ $rc = 0 ] && grep -q "level: bridge" "$T/out"' "status"
+PIC="$R/build/wireless/package/wlcp/payload/bt/oem-icon.png"
+sips -s format jpeg -z 900 1400 "$PIC" --out "$T/my car.jpg" > /dev/null 2>&1
+unit icon "$T/my car.jpg"; ok '[ $rc = 0 ] && on_unit "cd /net/mmx/mnt/persist/wlcp && grep -qx icon=own settings && [ \$(wc -c < icon.png) -le 8192 ] && head -c 4 icon.png | grep -q PNG && [ ! -e icon.png.new ]"' "icon: a large photo, made small, on the unit and chosen"
+echo text > "$T/no.png"; unit icon "$T/no.png"; ok '[ $rc = 1 ] && grep -q "not a picture" "$T/out"' "icon: not a picture, refused"
+unit look drive left; ok '[ $rc = 0 ] && on_unit "grep -qx drive=left /net/mmx/mnt/persist/wlcp/settings && grep -qx icon=own /net/mmx/mnt/persist/wlcp/settings"' "look drive"
 on_unit 'echo "a test line" > /net/mmx/mnt/ota/wlcp/logs/bt-wrapper.log'
 unit logs; D=$(sed -n 's/^unit.sh: logs in //p' "$T/out"); ok '[ $rc = 0 ] && grep -q "a test line" "$D/bt-wrapper.log" && grep -q "level 2b done" "$D/bthook-ramdisk.log"' "logs, the one in memory too"
 case "$D" in "$R"/build/logs/wireless-*) rm -rf "$D" ;; esac

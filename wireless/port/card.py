@@ -59,3 +59,35 @@ if test ! -d $R; then mkdir -p $R 2>/dev/null; fi
 '''),
    ('    if test ! -r $GD; then\n', '    if test $LV != bridge; then\n        logline "wlcp-bt: level $LV: btstack starts with ${LIB##*/}, no guard and no daemons"\n    elif test ! -r $GD; then\n'),
    ('        export WLCP_BTHOOK=bridge\n', '        export WLCP_BTHOOK=$LV\n'))
+
+# the look of the car in CarPlay, chosen on the settings page (port/page.py) or with wl.sh look: added to airplayd's settings at each
+# start, where the last value of a key counts. The files must be small: airplayd's answer to the phone has room for 8 KB of icon
+ed('unit/wlcp-guard.sh',
+   ('# g_compose C: run/<name>.conf =', '''# g_look: drive=, icon= and icon_name= of the settings file as lines for airplayd; only the words below, so nothing else gets into
+# its settings. No key: the unit's own Volkswagen picture, its name, and the side in the template. No usable picture: the template's
+LOOK_VW=/etc/eso/media/carplay_oemicon.png
+g_look() {
+    _k_d=; _k_i=$LOOK_VW; _k_n=Volkswagen
+    if test -r $SETF; then
+        while IFS= read -r _k_l || test -n "$_k_l"; do
+            case "$_k_l" in
+                drive=right) _k_d=yes ;;
+                drive=left) _k_d=no ;;
+                icon=vw) _k_i=$LOOK_VW ;;
+                icon=car) _k_i= ;;
+                icon=own) _k_i=$P/icon.png ;;
+                icon_name=Volkswagen|icon_name=VW|icon_name=Golf|icon_name=GTI|icon_name=Car) _k_n=${_k_l#icon_name=} ;;
+            esac
+        done < $SETF
+    fi
+    echo
+    test -n "$_k_d" && echo "right_hand_drive = $_k_d"
+    echo "oem_icon_label = $_k_n"
+    if test -n "$_k_i" && test -f $_k_i && test -r $_k_i; then
+        set -- `ls -lnL $_k_i 2>/dev/null`
+        case "$5" in ""|*[!0-9]*) ;; *) test $5 -gt 0 && test $5 -le 8192 && echo "oem_icon_file = $_k_i" ;; esac
+    fi
+    return 0
+}
+# g_compose C: run/<name>.conf ='''),
+   ('( umask 077; cat $_c_t $IDD/$_c_n.conf > $_c_r.new )', '( umask 077; cat $_c_t $IDD/$_c_n.conf > $_c_r.new && { test $1 != ap || g_look >> $_c_r.new; } )'))

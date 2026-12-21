@@ -38,6 +38,7 @@ make -C wireless card-full        # all of the project's installer tests; about 
 | `emu-*` | The libraries loaded into this unit's real `btstack` file under emulation: they accept it, and refuse a changed one |
 | `hmi`, `drive` | The menu part against this unit's classes; the combined jar on the unit's kind of Java, with the gauge add-on's own tests |
 | `ui`, `page` | The settings page: its project's own tests on a view of this size; the page from the combined jar in this unit's real settings view, on the unit's kind of Java and with its memory limit |
+| `look` | The steering wheel's side, icon and name: written by the guard's own code, read back by the receiver's own code |
 | `route` | The arrows come out the same over Wi-Fi as over the cable |
 | `card-quick`, `card-full` | The project's installer tests on the ported installer |
 | `sim`, `rescue`, `mac` | `wl.sh`, the installer, the levels and the rescue card on a simulated unit; the Mac commands against one |
@@ -76,13 +77,18 @@ the one before passed.
 | `register` | The car offers wireless CarPlay; a phone that tries is refused | `level 2b done` | as above |
 | `bridge` | Everything. Switch on the car's WLAN hotspot and unplug the cable | CarPlay appears | `unit.sh logs` |
 
-What the iPhone calls the car: `wireless/unit.sh name "Golf GTI" Volkswagen Golf` (from the next restart; the addresses the pairing is bound to stay). The receiver is set for right-hand drive in `port/card.py`.
+What the iPhone calls the car: `wireless/unit.sh name "Golf GTI" Volkswagen Golf` (from the next restart; the addresses the pairing is bound to stay).
+
+How the car looks in CarPlay is set on the settings page ("CarPlay look") or with `wireless/unit.sh look`: `look drive left|right` (the steering wheel's side; right as installed),
+`look icon vw|car|own` and `look name Volkswagen|VW|Golf|GTI|Car`. `vw` is the picture that is already on the unit (`/etc/eso/media/carplay_oemicon.png`; it isn't in this repository),
+`car` the drawn one, and `wireless/unit.sh icon PICTURE` makes a picture of yours small enough, copies it and chooses it. The guard hands these to the receiver when it starts (`g_look` in `port/card.py`),
+so a change needs a restart of wireless CarPlay; the page does that itself and asks first while CarPlay runs.
 
 Two iPhones: `wireless/unit.sh phones default` gives wireless CarPlay only to the phone that is on the car's Bluetooth for calls (the first to connect when both are), or to the one already in a session, so neither takes over from the other. `phones all` is the project's default. The menu part chooses the phone (`port/hmi.py`); `wlcpd` holds the start for any other.
 
 **Settings page, not tried in the car yet:** after `level bridge` works, `wireless/unit.sh page on` and a restart add
-"Wireless CarPlay" at the end of App-Connect > Settings: the state, wireless CarPlay on/off, connect automatically (from the next start of
-the Bluetooth program), which phones, hotspot at the start, and the paired phones. It works by touch only, not with the knob. `page off` takes it away, `off` too.
+"Wireless CarPlay" at the end of App-Connect > Settings: the state (with the reason if something is wrong, and a restart button), wireless CarPlay on/off, who can connect
+(any paired phone, or the one used for calls), CarPlay look, and the paired phones. Which rows there are is in `port/page.py`; connecting by itself and the hotspot at the start stay on and have no row. It works by touch only, not with the knob. `page off` takes it away, `off` too.
 It changes a class that every screen of the menus uses, but does something only in that one view. While the view opens, a
 mark is in flash; if the menus end or the view fails before it has been shown for five seconds, the page stays off until `page on`.
 

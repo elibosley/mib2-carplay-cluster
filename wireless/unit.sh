@@ -4,8 +4,9 @@
 #   wireless/unit.sh check            read-only: is everything there that only the unit can tell?
 #   wireless/unit.sh copy             copy the package to /mnt/ota/wlcp-card; nothing starts using it
 #   wireless/unit.sh install          then: install | level NAME | off | on | remove | status |
-#                                     phones default/all | page on/off, see
-#                                     unit/wl.sh, which runs on the unit
+#                                     phones default/all | page on/off | look drive/icon/name VALUE,
+#                                     see unit/wl.sh, which runs on the unit
+#   wireless/unit.sh icon PICTURE     your own picture as the car's icon in CarPlay (made small enough here)
 #   wireless/unit.sh logs             the wireless logs, into build/logs/wireless-<time>/
 #
 # Join the car's hotspot first. UNIT=<address> for another address.
@@ -46,8 +47,23 @@ copy)
     done
     unit "rm -rf $D.old; [ ! -d $D ] || mv $D $D.old; mv $D.new $D && rm -rf $D.old && sync" || { echo "unit.sh: swapping the folders failed; the old package is in $D or $D.old" >&2; exit 1; }
     echo "unit.sh: copied and checked. Nothing uses it yet; next: wireless/unit.sh install" ;;
-install|level|off|on|remove|status|phones|page)
-    unit "/bin/ksh /net/mmx$D/wl.sh $1 ${2:-}" ;;
+install|level|off|on|remove|status|phones|page|look)
+    unit "/bin/ksh /net/mmx$D/wl.sh $1 ${2:-} ${3:-}" ;;
+icon)
+    [ -f "${2:-}" ] || { echo "usage: wireless/unit.sh icon PICTURE" >&2; exit 1; }
+    T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+    # the receiver has room for 8 KB: smaller until it fits
+    for px in 104 88 72 60 48 0; do
+        [ $px != 0 ] || { echo "unit.sh: this picture stays over 8 KB even at 48 pixels; take a simpler one" >&2; exit 1; }
+        sips -s format png -Z $px "$2" --out "$T/icon.png" > /dev/null 2>&1 && [ -s "$T/icon.png" ] || { echo "unit.sh: $2 is not a picture this Mac can read" >&2; exit 1; }
+        [ "$(wc -c < "$T/icon.png")" -gt 8192 ] || break
+    done
+    I=/mnt/persist/wlcp/icon.png
+    unit "[ -d ${I%/*} ]" || { echo "unit.sh: wireless CarPlay is not installed on the unit, or it can't be reached" >&2; exit 1; }
+    to_unit "cat > $I.new" < "$T/icon.png"
+    got=$(unit "on -f rcc /usr/bin/sha1sum /net/mmx$I.new" | cut -d' ' -f1)
+    [ "$got" = "$(shasum "$T/icon.png" | cut -d' ' -f1)" ] || { unit "rm -f $I.new"; echo "unit.sh: the picture did not copy; nothing was changed" >&2; exit 1; }
+    unit "mv -f $I.new $I && /bin/ksh /net/mmx$D/wl.sh look icon own" ;;
 name)
     [ $# -ge 3 ] || { echo "usage: wireless/unit.sh name NAME MAKE [MODEL]" >&2; exit 1; }
     unit "/bin/ksh /net/mmx$D/wl.sh name '$2' '$3' '${4:-$2}'" ;;
@@ -63,5 +79,5 @@ logs)
     unit "/bin/pidin -f an" > "$OUT/pidin.txt" 2>&1 || true
     unit "/bin/sloginfo" > "$OUT/sloginfo.txt" 2>&1 || true
     echo "unit.sh: logs in $OUT" ;;
-*) sed -n '2,13p' "$0"; exit 1 ;;
+*) sed -n '2,14p' "$0"; exit 1 ;;
 esac
