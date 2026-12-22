@@ -1,0 +1,50 @@
+# Next car session: everything new, over the hotspot
+
+For a unit that already has the arrows and wireless CarPlay (as since 2026-12-20). From the Mac on the car's hotspot,
+in the repo folder. The update card (`wireless/update-card.sh`) does the same without a Mac.
+
+What is new on the unit after this: lanes, exit number, the turn after next and arrival time on the cluster; wireless
+CarPlay on upstream v2.2.2; the settings page (App-Connect > Settings > Wireless CarPlay) with CarPlay look and Buttons;
+NAV, PHONE and MEDIA open CarPlay; Doom. None of it has run in the car yet.
+
+## Before the car
+
+```sh
+make check && make -C wireless -j6 check && make -C doom check   # everything built and checked
+```
+
+Keep the rescue card in the car.
+
+## In the car
+
+Parked, engine running (a long session on the battery alone can make the unit switch off). CarPlay not in use: no
+cable in, and the phone's Wi-Fi off or CarPlay disconnected. Any card in slot 1 (Doom's game data goes onto it).
+
+1. **Connect.** Mac on the car's hotspot. `wireless/unit.sh status` must show `level: bridge`.
+2. **Logs from before** (the cold start, for the start-time comparison): `tools/unit-ssh.sh logs`.
+3. **Install:** `wireless/unit.sh update`. It takes a few minutes (Freedoom is 28 MB) and ends with
+   "Restart the unit". If it stops part way, run it again before restarting.
+4. **Restart:** hold the power button about 10 seconds. The Mac drops off the hotspot; join again after the start.
+5. **Wait two minutes**, then check CarPlay: cable first, then wireless. Then `wireless/unit.sh status`.
+   If Bluetooth or CarPlay misbehave: `wireless/unit.sh off` and restart, or the rescue card.
+6. **Drive a route** with Apple or Google Maps: arrows, distance, street name, lanes (if the car's own lane guidance
+   setting is on), exit number on a motorway, arrival time, the turn after next.
+7. **Settings page:** `wireless/unit.sh page on`, restart. App-Connect > Settings > "Wireless CarPlay" at the end.
+   Try CarPlay look (side, icon, name: from the next connection) and Buttons.
+8. **Buttons**, phone connected: NAV, PHONE, MEDIA open CarPlay's maps, Phone, Music; held 2 seconds, the car's own.
+9. **Doom**, parked, handbrake on: the "Doom" row on the settings page. Release the handbrake: it ends by itself.
+   Knob: turn to turn, press to fire.
+10. **Logs after:** `wireless/unit.sh logs` and `tools/unit-ssh.sh logs`.
+
+## Later, on its own: faster start
+
+Only on a day with time to restart a few times, and after the above works:
+`tools/unit-ssh.sh fast-start try`, restart, check navigation, voice, radio and phone, then
+`tools/unit-ssh.sh fast-start status` and `tools/unit-ssh.sh logs`. `fast-start on` only if the trial got to the end.
+
+## Ways back
+
+- `wireless/unit.sh off` (and restart): the factory Bluetooth, no menu part. `on` undoes it.
+- `wireless/unit.sh page off`: no settings page.
+- Doom: `tools/unit-ssh.sh wifi rm -r /mnt/persist/wlcp/doom` removes it; nothing else uses it.
+- Without the Mac: the rescue card (M.I.B. > Run Custom Script).

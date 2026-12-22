@@ -108,6 +108,14 @@ After `tools/unit-ssh.sh push` (an update of the arrows add-on), the unit has th
 menu part again. Run `make -C wireless package`, then `unit.sh copy` and `unit.sh level bridge`. With the
 old package, `level bridge` refuses, so the update isn't undone.
 
+### Update over the hotspot
+
+For a unit that already has both parts, with the Mac on the car's hotspot: `wireless/unit.sh update` does what the update card
+does, in the same order: the package to the unit, the arrows (`tools/unit-ssh.sh push`), `install`, `level bridge` again if the
+unit was at bridge, then Doom if it is built. Restart afterwards. If it stops part way, run it again before restarting: each step
+checks what is already there. `wireless/unit.sh doom` puts only Doom on, and Freedoom on the card in slot 1 if no card there has
+game data.
+
 ### Update card: no Mac in the car
 
 For a unit that already has the arrows and wireless CarPlay. Both parts go in from the unit's own menu, in one run and with one restart

@@ -16,7 +16,10 @@ S
 chmod +x "$T/bin/ssh"
 export HOME_REAL="$HOME"
 fails=0; n=0
-unit() { rc=0; HOME="$T" PATH="$T/bin:$PATH" DOCKER_CONFIG="${DOCKER_CONFIG:-$HOME_REAL/.docker}" sh "$R/wireless/unit.sh" "$@" > "$T/out" 2>&1 || rc=$?; }
+# a Doom that starts (2: "say what to play") or not, as on the update card's test: the real one is for ARM
+DB="$T/doom"; mkdir -p "$DB/dl"; for f in freedoom1.wad COPYING.txt CREDITS.txt; do echo "$f" > "$DB/dl/$f"; done
+game() { printf '#!/bin/sh\nexit %s\n' $1 > "$DB/doom"; }; game 2
+unit() { rc=0; DOOM_BUILD="$DB" HOME="$T" PATH="$T/bin:$PATH" DOCKER_CONFIG="${DOCKER_CONFIG:-$HOME_REAL/.docker}" sh "$R/wireless/unit.sh" "$@" > "$T/out" 2>&1 || rc=$?; }
 ok() { n=$((n + 1)); if eval "$1"; then echo "  ok   $2"; else echo "  FAIL $2"; sed 's/^/       | /' "$T/out" | tail -15; fails=$((fails + 1)); fi; }
 on_unit() { docker exec $C sh -c "$1"; }
 
@@ -45,6 +48,13 @@ unit look drive left; ok '[ $rc = 0 ] && on_unit "grep -qx drive=left /net/mmx/m
 on_unit 'echo "a test line" > /net/mmx/mnt/ota/wlcp/logs/bt-wrapper.log'
 unit logs; D=$(sed -n 's/^unit.sh: logs in //p' "$T/out"); ok '[ $rc = 0 ] && grep -q "a test line" "$D/bt-wrapper.log" && grep -q "level 2b done" "$D/bthook-ramdisk.log"' "logs, the one in memory too"
 case "$D" in "$R"/build/logs/wireless-*) rm -rf "$D" ;; esac
+# update: what is new over SSH, in the update card's order; the unit is at bridge, with the menu part in
+on_unit 'echo old > /net/mmx/mnt/app/cpnav/libcpnav.so; mkdir -p /net/mmx/fs/sda0; ln -s /net/mmx/fs /fs'
+unit update; ok '[ $rc = 0 ] && grep -q "Restart the unit" "$T/out" && on_unit "cmp /pkg/cpnav-cluster-wireless.jar /net/mmx/mnt/app/cpnav/cpnav-cluster.jar && grep -qx bridge /net/mmx/mnt/persist/wlcp/BT_LEVEL && [ -s /net/mmx/mnt/app/cpnav/libcpnav.so ] && ! grep -q old /net/mmx/mnt/app/cpnav/libcpnav.so"' "update: the arrows' library, and the menu part back in at bridge"
+ok 'on_unit "[ -x /net/mmx/mnt/persist/wlcp/doom/doom ] && [ -f /net/mmx/mnt/persist/wlcp/doom/run.sh ] && [ ! -e /net/mmx/mnt/persist/wlcp/doom/run.sh.new ] && grep -q freedoom1 /fs/sda0/doom/freedoom1.wad && [ ! -e /fs/sda0/doom/freedoom1.wad.new ]"' "... and Doom, with Freedoom on the card in slot 1"
+on_unit 'rm /fs/sda0/doom/freedoom1.wad; mkdir -p /fs/sdb0/doom; echo mine > /fs/sdb0/doom/DOOM.WAD'
+unit doom; ok '[ $rc = 0 ] && grep -q "sdb0/doom/DOOM.WAD" "$T/out" && on_unit "[ ! -e /fs/sda0/doom/freedoom1.wad ]"' "doom: a card with its own game data, nothing copied to it"
+game 127; unit doom; ok '[ $rc = 1 ] && grep -q "does not start on this unit" "$T/out" && on_unit "cd /net/mmx/mnt/persist/wlcp/doom && [ ! -e doom ] && [ ! -e run.sh ] && [ ! -e run.sh.new ]"' "doom: one that does not start there is taken off again"
 unit remove; ok '[ $rc = 0 ] && on_unit "cmp /fw/btstack /net/mmx/mnt/app/eso/bin/apps/btstack && cmp /pkg/cpnav-cluster-cable.jar /net/mmx/mnt/app/cpnav/cpnav-cluster.jar"' "remove: the factory Bluetooth program and the cable jar are back"
 
 # the rescue card, on a folder that looks like an M.I.B. card

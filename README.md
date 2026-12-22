@@ -116,6 +116,7 @@ had become 516301824. Its track text updated only when you re-entered the media 
 | `cluster/` | jar build (`build-cluster.sh`), K3342 fixups, the cpnav overlay and its host tests, stock checks |
 | `installer/` | SD card files (`mod/`, with `gate.sh` and `RECOVERY.txt`), the `lsd.sh` lines, simulated-unit test (`sim/run.sh`) |
 | `tools/` | firmware import, packaging, copy to card, `lsd.sh` patcher, and the research tools used to read the firmware (IFS dump, ELF scan, iAP2 frames, AIO script simulation) |
+| `docs/car-session.md` | the next car session: everything new over the hotspot, step by step |
 | `docs/iap2-route-guidance-spec.md` | iAP2 route guidance reference used for libcpnav |
 | `docs/mm-ipod-hook.md` | where the iPhone part hooks in, and a stock driver bug it has to avoid |
 | `docs/wireless-carplay.md` | wireless CarPlay: what the unit has and what is missing |

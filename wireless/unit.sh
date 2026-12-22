@@ -6,6 +6,10 @@
 #   wireless/unit.sh install          then: install | level NAME | off | on | remove | status |
 #                                     phones default/all | page on/off | look drive/icon/name VALUE | button nav/phone/media carplay/last/car,
 #                                     see unit/wl.sh, which runs on the unit
+#   wireless/unit.sh update           everything that is new, in the update card's order: copy, the arrows (tools/unit-ssh.sh
+#                                     push), install, the menu part again at level bridge, then Doom if built. Restart afterwards
+#   wireless/unit.sh doom             only Doom: the program to the unit, tried out there; and Freedoom to the card in slot 1
+#                                     if no card has game data yet
 #   wireless/unit.sh icon PICTURE     your own picture as the car's icon in CarPlay (made small enough here)
 #   wireless/unit.sh logs             the wireless logs, into build/logs/wireless-<time>/
 #
@@ -26,6 +30,36 @@ to_unit() {
         root@"${UNIT:-10.173.189.1}" "$@"
 }
 unit() { to_unit "$@" < /dev/null; }
+# send FILE PATH-ON-THE-UNIT: copied beside it as .new and checked with the RCC's sha1sum; the caller puts it in place
+send() {
+    want=$(shasum "$1" | cut -d' ' -f1)
+    to_unit "cat > $2.new" < "$1" &&
+        [ "$(unit "on -f rcc /usr/bin/sha1sum /net/mmx$2.new" | cut -d' ' -f1)" = "$want" ] ||
+        { unit "rm -f $2.new"; echo "unit.sh: copying $(basename "$1") failed; run this again" >&2; return 1; }
+}
+# Doom: the program, tried out on the unit before the menus can see it, and the game data on the card in slot 1
+DOOM=${DOOM_BUILD:-$R/build/doom}     # another folder for the tests
+doom() {
+    B=$DOOM
+    G=/mnt/persist/wlcp/doom
+    [ -f "$B/doom" ] && [ -f "$B/dl/freedoom1.wad" ] || { echo "unit.sh: Doom is not built; run: make -C doom" >&2; return 1; }
+    unit "[ -d /mnt/persist/wlcp ]" || { echo "unit.sh: wireless CarPlay is not installed on the unit, or it can't be reached" >&2; return 1; }
+    unit "mkdir -p $G"
+    send "$B/doom" $G/doom && send "$R/doom/unit/run.sh" $G/run.sh || return 1
+    # run.sh last: without it the menus show no Doom row
+    unit "rm -f $G/run.sh; chmod 755 $G/doom.new && mv -f $G/doom.new $G/doom && /bin/ksh $G/run.sh.new check && mv -f $G/run.sh.new $G/run.sh; r=\$?; [ \$r = 0 ] || rm -f $G/doom $G/run.sh.new; sync; exit \$r" ||
+        { echo "unit.sh: Doom does not start on this unit, so it was taken off again. CarPlay is not affected" >&2; return 1; }
+    have=$(unit "for f in /fs/sda0/doom/*.wad /fs/sda0/doom/*.WAD /fs/sdb0/doom/*.wad /fs/sdb0/doom/*.WAD; do [ -f \$f ] && echo \$f; done; true")
+    if [ -n "$have" ]; then echo "unit.sh: Doom is on the unit; game data on the card: $have"; return 0; fi
+    unit "[ -d /fs/sda0 ]" || { echo "unit.sh: Doom is on the unit, but there's no card in slot 1 for the game data. Put any card in slot 1 and run: wireless/unit.sh doom"; return 0; }
+    echo "unit.sh: Freedoom (28 MB) to the card in slot 1, folder doom..."
+    unit "mkdir -p /fs/sda0/doom" || { echo "unit.sh: the card in slot 1 can't be written" >&2; return 1; }
+    for f in freedoom1.wad COPYING.txt CREDITS.txt; do
+        send "$B/dl/$f" /fs/sda0/doom/$f && unit "mv -f /fs/sda0/doom/$f.new /fs/sda0/doom/$f" || return 1
+    done
+    unit "sync"
+    echo "unit.sh: Doom is on the unit, with Freedoom on the card in slot 1. Keep that card in slot 1 to play."
+}
 case "${1:-}" in
 check)
     unit "$(cat "$R/wireless/unit/check.sh")" ;;
@@ -47,6 +81,30 @@ copy)
     done
     unit "rm -rf $D.old; [ ! -d $D ] || mv $D $D.old; mv $D.new $D && rm -rf $D.old && sync" || { echo "unit.sh: swapping the folders failed; the old package is in $D or $D.old" >&2; exit 1; }
     echo "unit.sh: copied and checked. Nothing uses it yet; next: wireless/unit.sh install" ;;
+update)
+    [ -f "$PKG/SHA1SUMS" ] && [ -f "$R/build/cluster/cpnav-cluster-full.jar" ] || { echo "unit.sh: not built; run: make package && make -C wireless -j6" >&2; exit 1; }
+    # the arrows and wl.sh must bring the same cluster jar, or level bridge refuses it (as on the update card)
+    [ "$(shasum < "$PKG/cpnav-cluster-cable.jar")" = "$(shasum < "$R/build/cluster/cpnav-cluster-full.jar")" ] ||
+        { echo "unit.sh: the two parts are not from the same build; run: make package && make -C wireless -j6" >&2; exit 1; }
+    before=$(unit "cat /mnt/persist/wlcp/BT_LEVEL 2>/dev/null; true")
+    [ -n "$before" ] || { echo "unit.sh: wireless CarPlay is not installed on the unit, or it can't be reached; see README.md for a first install" >&2; exit 1; }
+    echo "unit.sh: 1 of 4, the package to the unit (nothing uses it yet)"
+    sh "$0" copy || exit 1
+    echo "unit.sh: 2 of 4, the arrows. From here on, finish before restarting the unit"
+    sh "$R/tools/unit-ssh.sh" push "${UNIT:-10.173.189.1}" || exit 1
+    echo "unit.sh: 3 of 4, wireless CarPlay"
+    unit "/bin/ksh /net/mmx$D/wl.sh install" || { echo "unit.sh: STOP, see above. Run wireless/unit.sh update again before restarting" >&2; exit 1; }
+    if [ "$before" = bridge ]; then
+        # the arrows have put the jar without the menu part in: level bridge adds it again
+        unit "/bin/ksh /net/mmx$D/wl.sh level bridge" &&
+            [ "$(unit "on -f rcc /usr/bin/sha1sum /net/mmx/mnt/app/cpnav/cpnav-cluster.jar" | cut -d' ' -f1)" = "$(shasum < "$PKG/cpnav-cluster-wireless.jar" | cut -d' ' -f1)" ] ||
+            { echo "unit.sh: STOP, the menu part is not back. Run wireless/unit.sh update again before restarting" >&2; exit 1; }
+    fi
+    echo "unit.sh: 4 of 4, Doom"
+    if [ -f "$DOOM/doom" ]; then doom || echo "unit.sh: (Doom didn't go on; everything else did)"; else echo "unit.sh: not built, left out"; fi
+    echo "unit.sh: everything is installed, at level $(unit "cat /mnt/persist/wlcp/BT_LEVEL"). Restart the unit: hold the power button about 10 seconds." ;;
+doom)
+    doom ;;
 install|level|off|on|remove|status|phones|page|look|button)
     unit "/bin/ksh /net/mmx$D/wl.sh $1 ${2:-} ${3:-}" ;;
 icon)
@@ -79,5 +137,5 @@ logs)
     unit "/bin/pidin -f an" > "$OUT/pidin.txt" 2>&1 || true
     unit "/bin/sloginfo" > "$OUT/sloginfo.txt" 2>&1 || true
     echo "unit.sh: logs in $OUT" ;;
-*) sed -n '2,14p' "$0"; exit 1 ;;
+*) sed -n '2,18p' "$0"; exit 1 ;;
 esac

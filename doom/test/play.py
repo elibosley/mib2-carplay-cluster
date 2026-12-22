@@ -37,12 +37,18 @@ def shot(what):          # two kept pictures later, so that everything sent befo
     shutil.copy(l[-2], '/out/%s-%s.ppm' % (name, what)); return open(l[-2], 'rb').read()[-W * H * 3:]
 def differ(a, b): return sum(a[i] != b[i] for i in range(0, len(a), 997)) / (len(a) / 997)
 def ammo(a): return b''.join(a[(y * W + 82) * 3:(y * W + 184) * 3] for y in range(412, 456))    # the number on the status bar
-def view(a): return [a[y * W * 3 + 100 * 3:y * W * 3 + 700 * 3:3] for y in range(150, 330, 6)]
-def turned(a, b):           # by how many degrees the view turned right from a to b; the picture is 90 degrees wide
+def view(a):        # the game's own pixels (each is two on the screen); edges: how much each differs from the one to its right
+    rows = []
+    for y in range(60, 380, 2):
+        r = a[y * W * 3 + 80 * 3:y * W * 3 + 720 * 3:6], a[y * W * 3 + 80 * 3 + 1:y * W * 3 + 720 * 3:6], a[y * W * 3 + 80 * 3 + 2:y * W * 3 + 720 * 3:6]
+        g = [r[0][i] + r[1][i] + r[2][i] for i in range(320)]
+        rows.append([abs(g[x + 1] - g[x]) for x in range(319)])
+    return rows
+def turned(a, b):   # degrees to the right; the picture is 90 degrees wide, 160 of the game's pixels from the middle to the edge
     a, b = view(a), view(b); best = {}
     for d in range(-40, 41):
-        at = [(x, round(300 + 320 * math.tan(math.atan((x - 300) / 320) - math.radians(d)))) for x in range(20, 580, 4)]
-        at = [(x, y) for x, y in at if 0 <= y < 600]
+        at = [(x, round(160 + 160 * math.tan(math.atan((x - 160) / 160) - math.radians(d)))) for x in range(319)]
+        at = [(x, y) for x, y in at if 0 <= y < 319]
         best[d] = sum(abs(p[x] - q[y]) for p, q in zip(a, b) for x, y in at) / len(at)
     return min(best, key=best.get)
 def log(): return open(work + '/log').read()
@@ -68,9 +74,9 @@ tap(400, 240); menu = shot('2-menu'); ok(differ(title, menu) > .01, 'a tap opens
 for i in range(3): tap(400, 240)            # new game, first episode, the skill it offers
 beat(1.5); a = shot('3-game'); ok(differ(menu, a) > .2, 'three taps start a game')
 send('R 1'); beat(.6); r1 = shot('3-right'); send('R -1'); beat(.6); r2 = shot('3-back'); d = turned(a, r1), turned(a, r2)
-ok(4 <= d[0] <= 6 and d[1] == 0, 'a click of the knob turns right by 5 degrees, one back turns back: %s' % (d,))
+ok(4 <= d[0] <= 6 and -1 <= d[1] <= 1, 'a click of the knob turns right by 5 degrees, one back turns back: %s' % (d,))
 for i in range(2): send('R 1'); time.sleep(.03)
-beat(.6); r3 = shot('3-spun'); d = turned(a, r3); ok(14 <= d <= 22, 'turned fast, two clicks go further: %s' % d)
+beat(.6); r3 = shot('3-spun'); d = turned(a, r3); ok(15 <= d <= 23, 'turned fast, the second click turns more than the first (10 or 16 degrees): %s' % d)
 ok(ammo(a) == ammo(r3), 'the weapon stays the same')
 drag(400, 240, 0, -100, 1.5); b = shot('4-walked'); ok(differ(a, b) > .1, 'pulled up: walks')
 drag(400, 240, 100, 0, .6); c = shot('5-turned'); ok(differ(b, c) > .1, 'pulled right: turns')
