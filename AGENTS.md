@@ -22,5 +22,6 @@
   example) goes into `libcpnav/test/drive.txt` with what the cluster must show.
 - The user has no scan tool (no VCDS, no OBDeleven); don't suggest one.
 - `wireless/` is a separate package. `make -C wireless -j6 check` must pass before it goes to the unit, and
-  it must not change `libcpnav/`, `cluster/`, `installer/` or `tools/`. Don't weaken the order of the levels in
+  it must not change `libcpnav/`, `cluster/`, `installer/` or `tools/`, except that `tools/import-firmware.sh` may also
+  extract firmware files the wireless checks need (it runs on the Mac only). Don't weaken the order of the levels in
   `wireless/unit/wl.sh`: `arm` can stop the car's Bluetooth when `probe` has not passed.
