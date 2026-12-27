@@ -151,14 +151,13 @@ public final class LookCheck {
         BufferedImage pic = new BufferedImage(800, 480, BufferedImage.TYPE_INT_RGB);
         java2d(pic.createGraphics(), page); ImageIO.write(pic, "png", new File(out, "settings.png"));
         Scene home = Home.build(new Scene(), Home.example());
-        String[] tileNames = {"Radio", "Media", "Phone", "Navigation", "App-Connect", "Car"};
+        String[] tileNames = {"CarPlay", "Radio", "Phone", "Car", "Settings", "All apps"};    // the carousel form (FlowTiles)
         for (int i = 0; i < 6; i++) {
             int[] t = Home.tile(i);
-            home.card(t[0], t[1], t[2], t[3], i == 4);
+            home.card(t[0], t[1], t[2], t[3], i == 0);
             home.circle(t[0] + t[2] / 2, t[1] + 58, 30, Look.TRACK);
             home.text(t[0] + t[2] / 2, t[1] + 132, tileNames[i], 19, false, Scene.CENTER, Look.TEXT);
         }
-        home.circle(Home.GRID_X + Home.GRID_W / 2 - 8, Home.DOTS_Y + 5, 4, Look.TEXT).circle(Home.GRID_X + Home.GRID_W / 2 + 8, Home.DOTS_Y + 5, 4, Look.MUTED);
         pic = new BufferedImage(800, 480, BufferedImage.TYPE_INT_RGB);
         java2d(pic.createGraphics(), home);
         Graphics2D top = pic.createGraphics(); top.setColor(new Color(0x1A1D22)); top.fillRect(0, 0, 800, 63);

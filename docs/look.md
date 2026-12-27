@@ -9,13 +9,21 @@ It is off as installed, and each screen has its own switch.
 | Step | Screen | State |
 | --- | --- | --- |
 | 1 | Our settings page (App-Connect > Settings > "Wireless CarPlay") | Built and checked on the desk; not tried in the car yet |
-| 2 | Home: the factory's MENU grid (view `SimpleGridMenu`) | Built and checked in the factory's own grid view on the desk; not tried in the car yet |
+| 2 | Home: the factory's MENU screen, carousel (`FLOWLISTMENU_DESKTOP`, this car) or grid (`SimpleGridMenu`) | Built and checked in both factory views on the desk; not tried in the car yet |
 | 3 | Media, then Car | Not started |
 
-Step 2 keeps the factory's tiles and moves them right into three columns, each on a card of ours, and puts two live
-cards on the left: the next turn (arrow, distance, street, distance and time to go) and now playing (title, artist).
-The tiles keep their own touch, knob, icons, names, actions and paging, so every app the grid had is still there,
-six to a page. The two cards update once a second while the screen is open. They show what the car knows:
+Step 2 puts six tiles in three columns on the right and two live cards on the left: the next turn (arrow, distance, street, distance and time to go) and now playing (title, artist).
+The MENU screen comes in two forms, set by the car's coding, and this car has the carousel:
+
+- **Carousel** (`FlowTiles`): the carousel makes its own tiles while it runs, so they can't be moved. Ours are buttons
+  of our own: CarPlay (App-Connect), Radio, Phone, Car, Settings and All apps; the turn card opens navigation and the
+  media card media. Each one calls the matching carousel item's own `fire_buttonReleased()`, so the car gets exactly the
+  event that item sends. A tile only shows if the car has that app. All apps shows the factory's carousel until MENU is
+  opened again; that is the way to every other app, and to the knob, which turns only the carousel.
+- **Grid** (`GridTiles`): the factory's own tiles move right into three columns, each on a card of ours, and keep their
+  touch, knob, icons, names, actions and paging.
+
+The two cards update once a second while the screen is open. They show what the car knows:
 the turn comes from the same route file as the arrows between the dials (CarPlay on the cable or over Wi-Fi), and now
 playing is the car's own current track, the one its media screen shows.
 
@@ -53,8 +61,8 @@ which ends CarPlay until the unit is back.
 - `CardUI`, `BackdropUI`: widget UIs on containers of our own, added to the factory's widgets. A factory widget never
   gets one of our UIs, since its code may expect its own.
 - `Home`: the step 2 layout, its lines of text, and example data.
-- `HomeScreen`: puts the layout into the factory's grid view through the settings page's hooks (`MenuHook`), and puts
-  everything back when the view closes. Its lines of text are copies of the factory's tile label, so they use the
+- `HomeScreen`: puts the layout into the factory's MENU view through the settings page's hooks (`MenuHook`), and puts
+  everything back when the view closes; `FlowTiles` and `GridTiles` do the tiles of each form. Its lines of text are copies of the factory's tile label, so they use the
   factory's font, at our sizes and colours.
 - `Live`: the next turn from `/ramdisk/pps/cpnav/rg`, and the factory's current track.
 - `Widgets`: finding and copying factory widgets.
@@ -68,22 +76,23 @@ A new screen builds a `Scene` from its data, and paints it from a UI on a contai
 - `make -C wireless newlook` (`test/LookCheck.java`): the switch file, and `ScenePainter` against a stand-in for the
   unit's graphics, compared with Java2D drawing the same scene. It writes `build/wireless/newlook/settings.png` and
   `home.png` to look at.
-- `make -C wireless home` (`test/HomeCheck.java`): the home screen in the factory's own grid view (from
-  `viewhandler.zip`, by `tools/import-firmware.sh`), opened and closed twice: the grid moved, a card on every tile, the
-  factory's tile images hidden, the live text from a route file, the view exactly as the factory's when closed.
+- `make -C wireless home` (`test/HomeCheck.java`): the home screen in the factory's own grid and carousel views (from
+  `viewhandler.zip`, by `tools/import-firmware.sh`), each opened and closed twice. Grid: moved, a card on every tile,
+  the factory's tile images hidden. Carousel: our buttons in place, each press sends the factory item's own event
+  number (CarPlay 1234002327, Radio 1234002332, ...), All apps brings back the carousel. Both: the live text from a
+  route file, and the view exactly as the factory's when closed.
 - `test/sim.sh`: `wl.sh style` on the simulated unit.
 
 ## Not known until the car
 
-- Whether this car's MENU button opens the grid (`SimpleGridMenu`) or the flow (`FLOWLISTMENU_DESKTOP`, view `Fd`).
-  Only the grid is done; with the flow, nothing changes.
-- How the factory lays its tiles out over pages once the grid is three columns wide (the desk builds the view but does
-  not draw it).
+- Whether the carousel's own entry animation shows it again over ours for a moment.
+- The factory icons in our tiles: they are copied from the carousel's items, which may get their pictures only while
+  the carousel runs.
 - Whether the car's current track is CarPlay's song while CarPlay plays.
 
 ## Next
 
-- A tap on the turn card opens navigation, on the media card media (through the factory's own tile buttons).
+- The knob on our tiles (carousel form).
 - Cover art, and a progress bar.
 - The factory's tile icons are still VW's glossy ones: a restyled skin would change them on every screen.
 - Step 3: Media.

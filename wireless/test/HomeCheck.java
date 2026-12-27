@@ -6,6 +6,7 @@ import java.io.File;
 import java.lang.reflect.Proxy;
 import java.nio.file.*;
 import java.util.*;
+import de.vw.mib.widgets.controller.DefaultPushButtonController;
 
 /** The home screen of the new look (wireless/look/HomeScreen.java) in the unit's own MENU grid view (SimpleGridMenu, from
  *  viewhandler.zip), built by the unit's own code from widgetfactory.res, with the settings page's stand-ins (SettingsCheck).
@@ -14,6 +15,7 @@ public final class HomeCheck {
     static final String P = "/mnt/persist/wlcp/", RG = "/ramdisk/pps/cpnav/rg";
     static int n, bad;
     static Runnable tick;
+    static final List<Integer> sent = new ArrayList<>();
 
     static void ok(boolean c, String what) { n++; if (!c) { bad++; System.out.println("FAIL " + what); } }
 
@@ -25,7 +27,7 @@ public final class HomeCheck {
         StringBuilder b = new StringBuilder();
         for (WidgetModel w : SettingsCheck.all(root)) b.append(w.get_name()).append(' ').append(w.get_x()).append(',').append(w.get_y()).append(' ')
             .append(w.get_width()).append('x').append(w.get_height()).append(w.is_visible() ? "" : " hidden").append('\n');
-        if (root instanceof ViewModel) { WidgetListModel l = (WidgetListModel) named(root, "WidgetList").get(0); b.append(l.get_spacingHorizontal()).append(' ').append(l.get_itemExtent()); }
+        if (root instanceof ViewModel && !named(root, "WidgetList").isEmpty()) { WidgetListModel l = (WidgetListModel) named(root, "WidgetList").get(0); b.append(l.get_spacingHorizontal()).append(' ').append(l.get_itemExtent()); }
         return b.toString();
     }
     static String texts(WidgetModel root) {
@@ -44,6 +46,65 @@ public final class HomeCheck {
     }
     static void route(String body) throws Exception { new File(RG).getParentFile().mkdirs(); Files.write(Paths.get(RG), ("@rg\nseq:n:1\n" + body).getBytes("UTF-8")); }
 
+    static WidgetModel find(WidgetModel root, String name) { List<WidgetModel> l = named(root, name); return l.isEmpty() ? null : l.get(0); }
+    static int event(WidgetModel button) { WidgetModel item = button == null ? null : button.getParent(); return item == null || item.getController() == null ? 0 : item.getController().getOutEventMapping("buttonReleased"); }
+
+    /** The carousel form of the MENU screen (Fd): buttons of ours that send the factory's events. */
+    static void flow(String res) throws Exception {
+        AbstractViewHandler h = SettingsCheck.view(res, "Fd");
+        style(null);
+        h.init(false); h.activate();
+        ok("FLOWLISTMENU_DESKTOP".equals(h.getView().get_name()), "the unit's carousel view: " + h.getView().get_name());
+        String[] buttons = {"ButtonSmartPhoneIntegration", "ButtonTuner", "ButtonPhone", "ButtonCar", "ButtonSetup", null, "ButtonNav", "ButtonMedia"};
+        int[] events = new int[buttons.length];
+        for (int i = 0; i < buttons.length; i++) events[i] = buttons[i] == null ? 0 : event(find(h.getView(), buttons[i]));
+        ok(events[0] == 1234002327 && events[1] == 1234002332 && events[6] == 1234002322 && events[7] == 1234002321, "carousel: each factory item has its event: " + Arrays.toString(events));
+        h.deactivate(); h.deinit(); String closed = shape(h.getView());
+        ok(named(h.getView(), "WLCP_HOME").isEmpty(), "carousel, no style: the factory's view");
+
+        style("home");
+        for (int round = 1; round <= 2; round++) {
+            String r = "carousel round " + round + ": ";
+            route("state:n:1\nman_type:n:2\nangle:n:90\ndist_next:n:340\ndist_dest:n:12400\ntime_dest:n:1080\nroad::N7\nnext_road::Main Street\n");
+            h.init(false);
+            WidgetModel v = h.getView();
+            WidgetModel home = find(v, "WLCP_HOME"), carousel = find(v, "TransformContainer");
+            ok(home != null && home.getParent() == v && home.is_visible() && !carousel.is_visible(), r + "ours in the view, the carousel hidden");
+            List<WidgetModel> tiles = named(v, "WLCP_HOME_TILE"), cards = named(v, "WLCP_HOME_CARD_BUTTON");
+            ok(tiles.size() == 6 && cards.size() == 2, r + "six tiles and two card buttons: " + tiles.size() + " " + cards.size());
+            h.activate();
+            ok(!carousel.is_visible() && home.is_visible(), r + "opened: still ours");
+            List<WidgetModel> ours = new ArrayList<>(tiles); ours.addAll(cards);
+            for (int i = 0; i < ours.size(); i++) {
+                WidgetModel b = ours.get(i);
+                int[] t = i < 6 ? new int[] {306 + (i % 3) * 164, 76 + (i / 3) * 164} : new int[] {16, i == 6 ? 76 : 286};
+                ok(b.getAbsX() == t[0] && b.getAbsY() == t[1], r + "button " + i + " at its place: " + b.getAbsX() + "," + b.getAbsY());
+                if (i == 5) continue;
+                ok(b.is_visible(), r + "button " + i + " shown: the car has " + buttons[i]);
+                sent.clear();
+                DefaultPushButtonController c = (DefaultPushButtonController) b.getController();
+                c.fire_press(); c.fire_release();
+                ok(sent.equals(Collections.singletonList(events[i])), r + "pressed: the car gets the factory's " + buttons[i] + " event: " + sent);
+            }
+            ok(texts(v).equals("NEXT TURN|350 m|Main Street|12 km  -  18 min|Nothing playing|"), r + "the live cards: " + texts(v));
+            List<String> names = new ArrayList<>(); for (WidgetModel w : named(v, "WLCP_HOME_NAME")) names.add(((AbstractTextModel) w).get_text());
+            ok(names.equals(Arrays.asList("CarPlay", "Radio", "Phone", "Car", "Settings", "All apps")), r + "tile names: " + names);
+            sent.clear();
+            DefaultPushButtonController all = (DefaultPushButtonController) tiles.get(5).getController();
+            all.fire_press(); all.fire_release();
+            ok(sent.isEmpty() && carousel.is_visible() && !home.is_visible(), r + "All apps: the factory's carousel, nothing sent to the car");
+            tick.run();
+            ok(carousel.is_visible() && !home.is_visible(), r + "... and it stays");
+            h.deactivate(); h.activate();
+            ok(!carousel.is_visible() && home.is_visible(), r + "opened again: ours again");
+            h.deactivate(); h.deinit();
+            String now = shape(v);
+            ok(now.equals(closed), r + "closed: as the factory's closed view" + (now.equals(closed) ? "" : diff(closed, now)));
+            ok(!new File(P + "HOME_TRY").exists(), r + "closed in order: the mark is gone");
+        }
+        style(null);
+    }
+
     public static void main(String[] a) throws Exception {
         for (String d : new String[] {P, "/ramdisk/wlcp", "/mnt/ota/wlcp/logs"}) new File(d).mkdirs();
         new File(P + "HOME_TRY").delete(); new File(RG).delete();
@@ -52,6 +113,11 @@ public final class HomeCheck {
             new Class<?>[] {de.vw.mib.timer.TimerManager.class}, (p, m, args) -> {
                 if (m.getName().equals("createTimer") && args.length == 5) tick = (Runnable) args[3];
                 return m.getReturnType().isInterface() ? SettingsCheck.stub(m.getReturnType()) : SettingsCheck.none(m.getReturnType());
+            });
+        de.vw.mib.widgets.internal.ServiceManager.eventDispatcher = (de.vw.mib.event.dispatcher.ViewEventDispatcher) Proxy.newProxyInstance(ClassLoader.getSystemClassLoader(),
+            new Class<?>[] {de.vw.mib.event.dispatcher.ViewEventDispatcher.class}, (p, m, args) -> {
+                if (m.getName().startsWith("createAndSubmit")) sent.add((Integer) args[0]);
+                return SettingsCheck.none(m.getReturnType());
             });
         SettingsCheck.widgetServices();
         AbstractViewHandler h = SettingsCheck.view(a[0], "Sgm");
@@ -108,6 +174,7 @@ public final class HomeCheck {
         }
         style(null);
         h.init(false); ok(shape(h.getView()).equals(factory), "style off again: the factory's view"); h.deinit();
+        flow(a[0]);
         System.out.println("HomeCheck: " + n + " checks, " + bad + " failed");
         System.exit(bad == 0 ? 0 : 1);
     }

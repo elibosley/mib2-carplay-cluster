@@ -6,33 +6,32 @@ import de.vw.mib.graphics.Color4b;
 import de.vw.mib.graphics.font.FontAttribs;
 import de.vw.mib.timer.Timer;
 import de.vw.mib.view.internal.AbstractViewHandler;
-import de.vw.mib.widgets.models.AbstractButtonModel;
 import de.vw.mib.widgets.models.AbstractTextModel;
 import de.vw.mib.widgets.models.ContainerModel;
 import de.vw.mib.widgets.models.ViewModel;
-import de.vw.mib.widgets.models.WidgetListModel;
 import de.vw.mib.widgets.models.WidgetModel;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.util.Hashtable;
 
-/** The home screen of the new look on the unit (step 2 of docs/look.md): the factory's MENU grid (view SimpleGridMenu)
- *  laid out as Home says, while `wireless/unit.sh style home on` is set.
+/** The home screen of the new look on the unit (step 2 of docs/look.md), in place of the factory's MENU screen while
+ *  `wireless/unit.sh style home on` is set. The MENU screen comes in two forms, by the car's coding: a grid
+ *  (view SimpleGridMenu, GridTiles) or a carousel (view FLOWLISTMENU_DESKTOP, FlowTiles). Both get the same left column:
+ *  a container of ours (BackdropUI: the background, the turn and media cards, and labels copied from the factory's tile
+ *  label, so in its font), with the live data (Live) once a second while the view is on the screen. The tiles on the right
+ *  are the form's own business.
  *
  *  Called from the settings page's hooks in the factory AbstractViewHandler (port/ui.py, MenuHook), for every view:
- *    attach   start of init: for our view, the changes below, before the factory View.init, so it builds its touch areas
+ *    attach   start of init: for a MENU view, the changes, before the factory View.init, so it builds its touch areas
  *             over them as over its own
  *    refresh  end of activate: the live data at once, then once a second while the view is the one on the screen
  *    detach   end of deinit and destroy: everything back as it was
- *  The changes: a container of ours behind the grid (BackdropUI: the background, the turn and media cards, and labels
- *  copied from the factory's tile label), the grid moved right into three columns, each tile a card of ours behind its own
- *  icon and name (the factory's tile image hidden). Touch, knob, paging and every tile's action stay the factory's.
  *
  *  Safety as the settings page: a mark in flash while the view opens (HOME_TRY); if the menus end before the view has been
  *  shown for five seconds, the next start leaves the view as the factory has it until `style home on` again. Nothing
  *  thrown here reaches the factory (and the hooks are wrapped again by the patcher). Java 1.2 only. */
 public final class HomeScreen implements Runnable {
-    static final String VIEW = "SimpleGridMenu";
+    static final String GRID = "SimpleGridMenu", FLOW = "FLOWLISTMENU_DESKTOP";
     static String trying = "/mnt/persist/wlcp/HOME_TRY";
     static String kill = "/mnt/persist/wlcp/HMI_DISABLED";
     static String offSwitch = "/ramdisk/pmcp-ui-off";
@@ -42,40 +41,37 @@ public final class HomeScreen implements Runnable {
     private static boolean failed;
     private static int tries;
 
+    /** What one form of the MENU screen does with its tiles. */
+    interface Tiles {
+        /** the factory label our lines of text are copied from */
+        WidgetModel donor();
+
+        /** puts our container (backdrop) into the view and makes the form's own changes; undo() must work after a throw */
+        void change(ContainerModel backdrop) throws Exception;
+
+        void undo();
+
+        /** the view was activated: put right what the factory's scripts may have changed */
+        void activated();
+
+        /** once a second while the view is on the screen */
+        void tick();
+    }
+
     private final AbstractViewHandler handler;
-    private final ContainerModel gridMenu, list, buttonsHolder;
-    private final WidgetModel dots;
-    private final WidgetModel[] gridMenuKids;
-    private final int listX, listY, listW, spacing, dotsX, dotsY;
+    private final Tiles tiles;
     private final BackdropUI backdropUi = new BackdropUI();
     private final ContainerModel backdrop;
     private final AbstractTextModel[] labels = new AbstractTextModel[Home.TEXTS];
     private final FontAttribs font;
-    private ContainerModel[] buttons = new ContainerModel[0];
-    private WidgetModel[][] buttonKids = new WidgetModel[0][];
-    private WidgetModel[] hidden = new WidgetModel[0];
     private final Home.Data data = new Home.Data();
     private Timer timer;
     private boolean shownOnce;
 
-    private HomeScreen(AbstractViewHandler handler, ViewModel view) throws Exception {
+    private HomeScreen(AbstractViewHandler handler, Tiles tiles) throws Exception {
         this.handler = handler;
-        gridMenu = (ContainerModel) need(view, "GridMenu");
-        list = (ContainerModel) need(view, "WidgetList");
-        if (!(list instanceof WidgetListModel)) {
-            throw new IllegalStateException("WidgetList is a ".concat(list.getClass().getName()));
-        }
-        buttonsHolder = list;
-        dots = Widgets.find(view, "ScrollbarContainer");
-        gridMenuKids = Widgets.children(gridMenu);
-        WidgetModel listW0 = (WidgetModel) list;
-        listX = listW0.get_x();
-        listY = listW0.get_y();
-        listW = listW0.get_width();
-        spacing = ((WidgetListModel) list).get_spacingHorizontal();
-        dotsX = dots == null ? 0 : dots.get_x();
-        dotsY = dots == null ? 0 : dots.get_y();
-        WidgetModel donor = need((WidgetModel) list, "TextArea");
+        this.tiles = tiles;
+        WidgetModel donor = tiles.donor();
         if (!(donor instanceof AbstractTextModel)) {
             throw new IllegalStateException("no tile label to copy");
         }
@@ -90,7 +86,7 @@ public final class HomeScreen implements Runnable {
         backdrop.setChildren(kids);
     }
 
-    private static WidgetModel need(WidgetModel in, String name) {
+    static WidgetModel need(WidgetModel in, String name) {
         WidgetModel w = Widgets.find(in, name);
         if (w == null) {
             throw new IllegalStateException("no ".concat(name));
@@ -103,16 +99,18 @@ public final class HomeScreen implements Runnable {
     public static void attach(AbstractViewHandler handler) {
         try {
             ViewModel view = handler.getView();
-            if (view == null || !VIEW.equals(view.get_name()) || SCREENS.containsKey(handler) || failed) {
+            String name = view == null ? null : view.get_name();
+            if (!GRID.equals(name) && !FLOW.equals(name) || SCREENS.containsKey(handler) || failed) {
                 return;
             }
             if (!Look.on("home") || new File(kill).exists() || new File(offSwitch).exists() || !mark()) {
                 return;
             }
-            HomeScreen s = new HomeScreen(handler, view);
+            Tiles tiles = GRID.equals(name) ? (Tiles) new GridTiles(view) : new FlowTiles(view);
+            HomeScreen s = new HomeScreen(handler, tiles);
             s.change();
             SCREENS.put(handler, s);
-            log("HOME_ATTACHED");
+            log("HOME_ATTACHED ".concat(name));
         } catch (Throwable t) {
             failed = true;
             log("HOME_ATTACH_FAILED view stays factory: ".concat(String.valueOf(t)));
@@ -157,28 +155,12 @@ public final class HomeScreen implements Runnable {
         }
     }
 
-    /** For the checks: our screen in handler, or null. */
-    static HomeScreen of(AbstractViewHandler handler) {
-        return (HomeScreen) SCREENS.get(handler);
-    }
-
     // ---- the changes
 
     private void change() throws Exception {
         boolean done = false;
         try {
-            int at = Widgets.indexOf(gridMenuKids, Widgets.find(gridMenu, "Background"));
-            gridMenu.setChildren(Widgets.insert(gridMenuKids, at < 0 ? 0 : at + 1, backdrop));
-            WidgetModel l = (WidgetModel) list;
-            l.set_x(Home.GRID_X);
-            l.set_y(Home.GRID_Y);
-            l.set_width(Home.GRID_W);        // the factory's init makes its page as wide (itemExtent)
-            spacing((WidgetListModel) list, Home.GAP);
-            if (dots != null) {
-                dots.set_x(Home.GRID_X + (Home.GRID_W - dots.get_width()) / 2);
-                dots.set_y(Home.DOTS_Y);
-            }
-            cards();
+            tiles.change(backdrop);
             update(true);
             done = true;
         } finally {
@@ -188,110 +170,19 @@ public final class HomeScreen implements Runnable {
         }
     }
 
-    /** The factory's set_spacingHorizontal compares the new value with the vertical spacing, not the horizontal one, so a
-     *  value equal to the vertical spacing is dropped: the vertical one is moved out of the way for it. */
-    static void spacing(WidgetListModel l, int horizontal) {
-        int vertical = l.get_spacingVertical();
-        if (vertical == horizontal) {
-            l.set_spacingVertical(vertical + 1);
-        }
-        l.set_spacingHorizontal(horizontal);
-        l.set_spacingVertical(vertical);
-    }
-
-    /** each tile's button: a card of ours first, its factory images named Background hidden */
-    private void cards() throws Exception {
-        WidgetModel[] items = Widgets.children((WidgetModel) buttonsHolder);
-        buttons = new ContainerModel[items.length];
-        buttonKids = new WidgetModel[items.length][];
-        hidden = new WidgetModel[items.length * 2];
-        int n = 0;
-        for (int i = 0; i < items.length; i++) {
-            WidgetModel[] inItem = Widgets.children(items[i]);
-            for (int k = 0; k < inItem.length && buttons[i] == null; k++) {
-                if (inItem[k] instanceof AbstractButtonModel && inItem[k] instanceof ContainerModel) {
-                    buttons[i] = (ContainerModel) inItem[k];
-                }
-            }
-            if (buttons[i] == null) {
-                continue;
-            }
-            WidgetModel b = (WidgetModel) buttons[i];
-            buttonKids[i] = Widgets.children(b);
-            de.vw.mib.widgets.Container card = Widgets.container("WLCP_HOME_CARD", new CardUI().whole(), 0, 0,
-                    b.get_width(), b.get_height());
-            buttons[i].setChildren(Widgets.insert(buttonKids[i], 0, card));
-            for (int k = 0; k < buttonKids[i].length; k++) {
-                n = hide(buttonKids[i][k], n);
-            }
-        }
-        WidgetModel[] h = new WidgetModel[n];
-        System.arraycopy(hidden, 0, h, 0, n);
-        hidden = h;
-    }
-
-    private int hide(WidgetModel w, int n) {
-        if ("Background".equals(w.get_name())) {
-            if (n == hidden.length) {
-                WidgetModel[] more = new WidgetModel[n * 2 + 2];
-                System.arraycopy(hidden, 0, more, 0, n);
-                hidden = more;
-            }
-            hidden[n++] = w;
-            w.set_visible(false);
-        }
-        WidgetModel[] kids = Widgets.children(w);
-        for (int i = 0; i < kids.length; i++) {
-            n = hide(kids[i], n);
-        }
-        return n;
-    }
-
-    /** Everything back, each step on its own. */
     private void undo() {
         stop();
         try {
-            gridMenu.setChildren(gridMenuKids);
+            tiles.undo();
         } catch (Throwable t) {
-            log("HOME_UNDO grid ".concat(String.valueOf(t)));
-        }
-        try {
-            WidgetModel l = (WidgetModel) list;
-            l.set_x(listX);
-            l.set_y(listY);
-            l.set_width(listW);
-            spacing((WidgetListModel) list, spacing);
-            if (dots != null) {
-                dots.set_x(dotsX);
-                dots.set_y(dotsY);
-            }
-        } catch (Throwable t) {
-            log("HOME_UNDO list ".concat(String.valueOf(t)));
-        }
-        for (int i = 0; i < buttons.length; i++) {
-            try {
-                if (buttons[i] != null && buttonKids[i] != null) {
-                    buttons[i].setChildren(buttonKids[i]);
-                }
-            } catch (Throwable t) {
-                log("HOME_UNDO tile ".concat(String.valueOf(t)));
-            }
-        }
-        for (int i = 0; i < hidden.length; i++) {
-            try {
-                hidden[i].set_visible(true);
-            } catch (Throwable t) {
-                // the next one still
-            }
+            log("HOME_UNDO ".concat(String.valueOf(t)));
         }
     }
 
     // ---- live data
 
     private void activated() {
-        for (int i = 0; i < hidden.length; i++) {
-            hidden[i].set_visible(false);       // the factory's scripts may show them again
-        }
+        tiles.activated();
         update(true);
         if (!shownOnce) {
             shownOnce = true;
@@ -331,6 +222,7 @@ public final class HomeScreen implements Runnable {
                 stop();
                 return;
             }
+            tiles.tick();
             update(false);
         } catch (Throwable t) {
             log("HOME_TICK ".concat(String.valueOf(t)));
@@ -346,12 +238,13 @@ public final class HomeScreen implements Runnable {
         Home.build(backdropUi.scene(), data);
         Home.Text[] t = Home.texts(data);
         for (int i = 0; i < t.length; i++) {
-            label(labels[i], t[i]);
+            label(labels[i], t[i], font);
         }
         ((WidgetModel) backdrop).repaint();
     }
 
-    private void label(AbstractTextModel l, Home.Text t) {
+    /** a copied factory label as t says, in the factory's font at t's size */
+    static void label(AbstractTextModel l, Home.Text t, FontAttribs font) {
         WidgetModel w = (WidgetModel) l;
         Widgets.geometry(w, t.x, t.y, t.w, t.h);
         w.set_visible(t.text.length() > 0);

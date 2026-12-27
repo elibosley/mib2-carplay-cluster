@@ -132,7 +132,7 @@ buttons: jar
 home: jar $(FW)/homeview.jar $(FW)/widgetfactory.res
 	$(DOCKER) -v $(OUT):/out:ro -v $(FW):/fw:ro $(J9) java -Xmx46m -Xverify:all -Xbootclasspath/p:/out/cpnav-cluster-wireless.jar \
 		-Xbootclasspath/a:/fw/lsd.jar:/fw/setupview.jar:/fw/homeview.jar:/out/jartest com.pmcp.ui.HomeCheck /fw/widgetfactory.res > $(OUT)/home.txt 2>&1 || { tail -20 $(OUT)/home.txt; exit 1; }
-	@echo "home screen in the unit's grid view, $$(tail -1 $(OUT)/home.txt)"
+	@echo "home screen in the unit's grid and carousel views, $$(tail -1 $(OUT)/home.txt)"
 newlook: jar test/LookCheck.java
 	mkdir -p $(OUT)/newlook
 	$(DOCKER) -v $(OUT):/out -v $(FW):/fw:ro $(J9) java -Djava.awt.headless=true -Xverify:all -Xbootclasspath/p:/out/cpnav-cluster-wireless.jar -Xbootclasspath/a:/fw/lsd.jar:/out/jartest \
