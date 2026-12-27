@@ -212,18 +212,20 @@ final class Doom extends VehicleStatesListenerAdapter implements Runnable, Touch
         return f.get(owner);
     }
 
+    /** Each step says what it is, so that a failure in the car names the call that failed. Touches are needed; the knob and the
+     * buttons are not: without them the car's own data still ends the game (moving, reverse, handbrake off). */
     private void hook() {
         TouchInputDevice panel = null;
+        String step = "the input manager";
         try {
             ServiceReference ref = ServiceManager.bundleContext.getServiceReference("de.vw.mib.input.InputManager");
+            step = "the input manager's service";
             Object manager = ServiceManager.bundleContext.getService(ref);
+            step = "the touch panel";
             panel = (TouchInputDevice) get(manager, "touchInputDevice");
             factory = (TouchInputDeviceListener) get(manager, "touchInputDeviceHandler");
-            if (panel == null || factory == null) throw new IllegalStateException("no touch panel");
-            DSIProxy p = SystemServicesProvider.getSystemServices().getDsiProxy();
-            DSIKeyPanel keys = (DSIKeyPanel) p.getService(null, Class.forName("org.dsi.ifc.keypanel.DSIKeyPanel"));
-            SystemServicesProvider.getSystemServices().getKeyLockManager().addComponent(this);
-            keys.setNotification(new int[] {KEYS, ENCODERS}, (DSIListener) new Keys(this));
+            if (panel == null || factory == null) throw new IllegalStateException("none");
+            step = "taking the touches";
             panel.removeInputDeviceListener(factory);
             try {
                 panel.addInputDeviceListener(this);
@@ -231,11 +233,23 @@ final class Doom extends VehicleStatesListenerAdapter implements Runnable, Touch
                 panel.addInputDeviceListener(factory);
                 throw e;
             }
-            hooked = true;
         } catch (Throwable t) {
             broken = true;
-            note("no touches and keys: ".concat(t.toString()));
+            note(new StringBuffer("no touches (").append(step).append("): ").append(t.toString()).toString());
+            return;
         }
+        step = "the key lock";
+        try {
+            SystemServicesProvider.getSystemServices().getKeyLockManager().addComponent(this);
+            step = "the key panel";
+            DSIProxy p = SystemServicesProvider.getSystemServices().getDsiProxy();
+            DSIKeyPanel keys = (DSIKeyPanel) p.getService(null, Class.forName("org.dsi.ifc.keypanel.DSIKeyPanel"));
+            step = "the keys";
+            keys.setNotification(new int[] {KEYS, ENCODERS}, (DSIListener) new Keys(this));
+        } catch (Throwable t) {
+            note(new StringBuffer("touch only, no knob and buttons (").append(step).append("): ").append(t.toString()).toString());
+        }
+        hooked = true;
     }
 
     public int getType() {
