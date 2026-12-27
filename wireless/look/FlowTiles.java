@@ -17,7 +17,9 @@ import de.vw.mib.widgets.models.WidgetModel;
  *  cards on the left. A tile or card does what the factory's carousel item does when its button is released: it calls that
  *  item's own DefaultListItemController.fire_buttonReleased(), which sends the list item event the view mapped to it when
  *  it activated (Fd.registerOutEvents: setOutEventMapping("buttonReleased", n) on each item), with the item's own indexes.
- *  An app the car hasn't (no mapping) gets no tile. "All apps" shows the factory's
+ *  An app the car hasn't (no mapping) gets no tile. While CarPlay is connected the two cards are CarPlay's: Maps opens
+ *  CarPlay's maps, the top of Now Playing CarPlay's Now Playing, and three buttons under it send previous, play/pause and
+ *  next to the phone; without CarPlay the cards open the car's own navigation and media, and the three buttons are hidden. "All apps" shows the factory's
  *  carousel instead of ours until the view opens again; that is also the way to every app that has no tile here, and to
  *  the knob (which turns the carousel only). Java 1.2 only. */
 final class FlowTiles implements HomeScreen.Tiles {
@@ -36,13 +38,19 @@ final class FlowTiles implements HomeScreen.Tiles {
     private final WidgetModel[] viewKids;
     private final boolean carouselShown, titleShown;
     /** factory carousel items (null for All apps), ours, our icons: tiles 0..5, then the turn card, the media card */
-    private final WidgetModel[] factory = new WidgetModel[BUTTONS.length + 2];
-    private final ButtonModel[] ours = new ButtonModel[BUTTONS.length + 2];
-    private final DefaultPushButtonController[] controllers = new DefaultPushButtonController[BUTTONS.length + 2];
-    private final OutEventListener[] presses = new OutEventListener[BUTTONS.length + 2];
+    /** our buttons: the tiles, then TURN, MEDIA_CARD, and the controls from CONTROL on */
+    static final int TURN = BUTTONS.length, MEDIA_CARD = TURN + 1, CONTROL = MEDIA_CARD + 1, ALL = CONTROL + Home.CONTROLS;
+    /** what the controls send to the phone, in Home's order */
+    static final int[] CONTROL_BUTTONS = {CarPlay.SKIP_BACKWARD, CarPlay.PLAY_PAUSE, CarPlay.SKIP_FORWARD};
+
+    private final WidgetModel[] factory = new WidgetModel[CONTROL];
+    private final ButtonModel[] ours = new ButtonModel[ALL];
+    private final DefaultPushButtonController[] controllers = new DefaultPushButtonController[ALL];
+    private final OutEventListener[] presses = new OutEventListener[ALL];
     private final StaticImageModel[] icons = new StaticImageModel[BUTTONS.length];
     private ContainerModel backdrop;
     private boolean home = true;
+    private boolean carPlay;
 
     FlowTiles(ViewModel view) {
         this.view = view;
@@ -56,8 +64,8 @@ final class FlowTiles implements HomeScreen.Tiles {
         for (int i = 0; i < BUTTONS.length; i++) {
             factory[i] = item(BUTTONS[i]);
         }
-        factory[BUTTONS.length] = item(NAV);
-        factory[BUTTONS.length + 1] = item(MEDIA);
+        factory[TURN] = item(NAV);
+        factory[MEDIA_CARD] = item(MEDIA);
     }
 
     /** the carousel item holding the factory button named button, or null */
@@ -77,11 +85,12 @@ final class FlowTiles implements HomeScreen.Tiles {
         WidgetModel[] added = new WidgetModel[ours.length];
         for (int i = 0; i < ours.length; i++) {
             boolean tile = i < BUTTONS.length;
-            int[] at = tile ? Home.tile(i) : i == BUTTONS.length
+            int[] at = tile ? Home.tile(i) : i == TURN
                     ? new int[] {Home.LEFT_X, Home.TURN_Y, Home.LEFT_W, Home.TURN_H}
-                    : new int[] {Home.LEFT_X, Home.MEDIA_Y, Home.LEFT_W, Home.MEDIA_H};
+                    : i == MEDIA_CARD ? new int[] {Home.LEFT_X, Home.MEDIA_Y, Home.LEFT_W, Home.MEDIA_TOP_H}
+                    : Home.control(i - CONTROL);
             ButtonModel b = (ButtonModel) Widgets.copy(shape);
-            ((WidgetModel) b).set_name(tile ? "WLCP_HOME_TILE" : "WLCP_HOME_CARD_BUTTON");
+            ((WidgetModel) b).set_name(tile ? "WLCP_HOME_TILE" : i < CONTROL ? "WLCP_HOME_CARD_BUTTON" : "WLCP_HOME_CONTROL");
             Widgets.geometry((WidgetModel) b, at[0], at[1], at[2], at[3]);
             if (tile) {
                 de.vw.mib.widgets.Container card = Widgets.container("WLCP_HOME_CARD", new CardUI().whole(), 0, 0, at[2], at[3]);
@@ -156,7 +165,7 @@ final class FlowTiles implements HomeScreen.Tiles {
 
     /** Each time the view opens: ours again; a button only where the car has the app; the factory's icon of now. */
     public void activated() {
-        for (int i = 0; i < ours.length; i++) {
+        for (int i = 0; i < CONTROL; i++) {
             if (i == BUTTONS.length - 1) {
                 continue;
             }
@@ -168,7 +177,16 @@ final class FlowTiles implements HomeScreen.Tiles {
                 }
             }
         }
+        controls(CarPlay.connected());
         show(true);
+    }
+
+    /** the three buttons under Now Playing: there while CarPlay is connected */
+    private void controls(boolean connected) {
+        carPlay = connected;
+        for (int i = CONTROL; i < ALL; i++) {
+            ((WidgetModel) ours[i]).set_visible(connected);
+        }
     }
 
     /** the event the view mapped to the factory item's release; 0 or less when there is none (the car hasn't that app) */
@@ -183,6 +201,17 @@ final class FlowTiles implements HomeScreen.Tiles {
             show(false);
             HomeScreen.log("HOME_ALL_APPS");
             return;
+        }
+        if (i >= CONTROL) {
+            CarPlay.press(CONTROL_BUTTONS[i - CONTROL]);
+            return;
+        }
+        if (i == TURN || i == MEDIA_CARD) {
+            int ui = i == TURN ? CarPlay.UI_NAVIGATION : CarPlay.UI_MEDIA_NOWPLAYING;
+            if (CarPlay.open(ui)) {
+                HomeScreen.log("HOME_CARPLAY_OPEN ".concat(String.valueOf(ui)));
+                return;
+            }
         }
         WidgetController c = factory[i] == null ? null : factory[i].getController();
         if (c instanceof DefaultListItemController && event(factory[i]) > 0) {
@@ -229,6 +258,11 @@ final class FlowTiles implements HomeScreen.Tiles {
     public void tick() {
         if (home && carousel.is_visible()) {
             show(true);                         // the factory's scripts showed it again
+        }
+        boolean connected = CarPlay.connected();
+        if (connected != carPlay) {
+            controls(connected);
+            ((WidgetModel) view).repaint();
         }
     }
 

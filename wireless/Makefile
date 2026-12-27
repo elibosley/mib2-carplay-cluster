@@ -40,7 +40,7 @@ $(DL)/ok:
 	@echo "the sources are missing: run make -C wireless fetch" >&2; exit 1
 
 # the sources with our addresses and names; the identity tables come from the unit's own btstack
-$(OUT)/src.ok: $(DL)/ok port/bthook.py port/hmi.py port/page.py hmi/Buttons.java hmi/Button.java hmi/UiOnce.java hmi/Doom.java $(FW)/btstack
+$(OUT)/src.ok: $(DL)/ok port/bthook.py port/hmi.py port/page.py hmi/Buttons.java hmi/Button.java hmi/UiOnce.java hmi/Doom.java hmi/CarPlayApps.java $(FW)/btstack
 	rm -rf $(SRC) && mkdir -p $(SRC) $(LIB) && cp -R $(DL)/wireless/. $(SRC)/ && rm -rf $(SRC)/.git
 	python3 -I port/bthook.py $(SRC) > $(OUT)/addresses.txt
 	python3 -I port/hmi.py $(SRC)

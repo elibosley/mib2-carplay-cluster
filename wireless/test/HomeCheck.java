@@ -46,6 +46,19 @@ public final class HomeCheck {
     }
     static void route(String body) throws Exception { new File(RG).getParentFile().mkdirs(); Files.write(Paths.get(RG), ("@rg\nseq:n:1\n" + body).getBytes("UTF-8")); }
 
+    /** CarPlay for the look (com.wlcp.look.CarPlay.name): connected or not, and what it was asked */
+    public static final class FakeCarPlay {
+        static boolean on;
+        static final List<String> did = new ArrayList<>();
+        public static boolean connected() { return on; }
+        public static boolean open(int ui) { did.add("open" + ui); return on; }
+        public static boolean press(int button) { did.add("press" + button); return on; }
+    }
+    static void carPlay(String name) throws Exception {
+        java.lang.reflect.Field f = Class.forName("com.wlcp.look.CarPlay").getDeclaredField("name"); f.setAccessible(true); f.set(null, name);
+    }
+    static void tap(WidgetModel b) { DefaultPushButtonController c = (DefaultPushButtonController) b.getController(); c.fire_press(); c.fire_release(); }
+
     static WidgetModel find(WidgetModel root, String name) { List<WidgetModel> l = named(root, name); return l.isEmpty() ? null : l.get(0); }
     static int event(WidgetModel button) { WidgetModel item = button == null ? null : button.getParent(); return item == null || item.getController() == null ? 0 : item.getController().getOutEventMapping("buttonReleased"); }
 
@@ -77,7 +90,7 @@ public final class HomeCheck {
             List<WidgetModel> ours = new ArrayList<>(tiles); ours.addAll(cards);
             for (int i = 0; i < ours.size(); i++) {
                 WidgetModel b = ours.get(i);
-                int[] t = i < 6 ? new int[] {306 + (i % 3) * 164, 76 + (i / 3) * 164} : new int[] {16, i == 6 ? 76 : 286};
+                int[] t = i < 6 ? new int[] {306 + (i % 3) * 164, 76 + (i / 3) * 164} : new int[] {16, i == 6 ? 76 : 240};
                 ok(b.getAbsX() == t[0] && b.getAbsY() == t[1], r + "button " + i + " at its place: " + b.getAbsX() + "," + b.getAbsY());
                 if (i == 5) continue;
                 ok(b.is_visible(), r + "button " + i + " shown: the car has " + buttons[i]);
@@ -86,7 +99,26 @@ public final class HomeCheck {
                 c.fire_press(); c.fire_release();
                 ok(sent.equals(Collections.singletonList(events[i])), r + "pressed: the car gets the factory's " + buttons[i] + " event: " + sent);
             }
-            ok(texts(v).equals("NEXT TURN|350 m|Main Street|12 km  -  18 min|Nothing playing|"), r + "the live cards: " + texts(v));
+            ok(texts(v).equals("NEXT TURN|12 km  -  18 min|350 m|Main Street|Nothing playing|"), r + "the live cards: " + texts(v));
+            // CarPlay: the add-on's own class is there but no phone; then a stand-in phone
+            List<WidgetModel> controls = named(v, "WLCP_HOME_CONTROL");
+            boolean hidden = controls.size() == 3; for (WidgetModel w : controls) hidden &= !w.is_visible();
+            ok(hidden && cards.get(1).get_height() == 88, r + "no phone: three controls, hidden; the media card's button over its top part");
+            carPlay("com.pmcp.ui.HomeCheck$FakeCarPlay"); FakeCarPlay.on = true; FakeCarPlay.did.clear();
+            tick.run();
+            boolean shown = true; for (WidgetModel w : controls) shown &= w.is_visible();
+            ok(shown, r + "a phone: the controls show at the next second");
+            sent.clear();
+            tap(cards.get(0)); tap(cards.get(1)); for (WidgetModel w : controls) tap(w);
+            ok(FakeCarPlay.did.equals(Arrays.asList("open3", "open5", "press10", "press15", "press9")) && sent.isEmpty(),
+                r + "a phone: Maps and Now Playing open CarPlay's apps, the controls go to the phone, nothing to the car: " + FakeCarPlay.did + " " + sent);
+            FakeCarPlay.on = false; FakeCarPlay.did.clear(); sent.clear();
+            tap(cards.get(0));
+            ok(FakeCarPlay.did.equals(Arrays.asList("open3")) && sent.equals(Collections.singletonList(events[6])), r + "CarPlay gone: Maps is the car's navigation again: " + sent);
+            tick.run();
+            hidden = true; for (WidgetModel w : controls) hidden &= !w.is_visible();
+            ok(hidden, r + "CarPlay gone: the controls hide");
+            carPlay("com.wlcp.hmi.CarPlayApps");
             List<String> names = new ArrayList<>(); for (WidgetModel w : named(v, "WLCP_HOME_NAME")) names.add(((AbstractTextModel) w).get_text());
             ok(names.equals(Arrays.asList("CarPlay", "Radio", "Phone", "Car", "Settings", "All apps")), r + "tile names: " + names);
             sent.clear();
@@ -155,7 +187,7 @@ public final class HomeCheck {
             ok(named(v, "Icon").size() >= tiles && named(v, "TextArea").size() >= tiles - 1, r + "the factory's icons and names stay");
             h.activate();
             String t = texts(v);
-            ok(t.equals("NEXT TURN|350 m|Main Street|12 km  -  18 min|Nothing playing|"), r + "the turn and nothing playing: " + t);
+            ok(t.equals("NEXT TURN|12 km  -  18 min|350 m|Main Street|Nothing playing|"), r + "the turn and nothing playing: " + t);
             for (WidgetModel w : named(v, "WLCP_HOME_TEXT")) if (w.is_visible()) {
                 ok(w.getAbsX() >= 16 && w.getAbsX() + w.get_width() <= 290 && w.getAbsY() >= 76 && w.getAbsY() + w.get_height() <= 392, r + "text inside the left cards: " + ((AbstractTextModel) w).get_text() + " " + w.getAbsX() + "," + w.getAbsY() + " " + w.get_width() + "x" + w.get_height());
                 ok(((AbstractTextModel) w).get_font().getName().equals("VWThesis_MIB_Regular.ttf"), r + "in the factory's font");
@@ -163,10 +195,10 @@ public final class HomeCheck {
             ok(tick != null, r + "a timer for the live data");
             route("state:n:1\nman_type:n:1\nangle:n:-90\ndist_next:n:80\ndist_dest:n:900\ntime_dest:n:100\nroad::Quay\n");
             tick.run();
-            ok(texts(v).equals("NEXT TURN|80 m|Quay|900 m  -  2 min|Nothing playing|"), r + "the next second: the new turn: " + texts(v));
+            ok(texts(v).equals("NEXT TURN|900 m  -  2 min|80 m|Quay|Nothing playing|"), r + "the next second: the new turn: " + texts(v));
             new File(RG).delete();
             tick.run();
-            ok(texts(v).equals("NO ROUTE|Start a route on the phone|Nothing playing|"), r + "route gone: " + texts(v));
+            ok(texts(v).equals("MAPS|Start a route on the phone|Nothing playing|"), r + "route gone: " + texts(v));
             h.deactivate(); h.deinit();
             String now = shape(v);
             ok(now.equals(closed), r + "closed: as the factory's closed view" + (now.equals(closed) ? "" : diff(closed, now)));

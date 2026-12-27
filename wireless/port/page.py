@@ -300,7 +300,7 @@ ed('test/com/wlcp/hmi/TestApp.java',
    ('        // restart\n        p.tap(0);\n','        // the buttons: saved, no restart, no question\n        p.tap(4);\n        check(p.title.equals("Buttons") && p.texts().equals(List.of("NAV opens=CarPlay maps", "PHONE opens=CarPlay Phone", "MEDIA opens=CarPlay Music")), "buttons page " + p.texts());\n        p.tap(0);\n        p.pick(2);\n        check(p.note == null && p.rows.get(0).value.equals("Car\'s own map"), "at once");\n        p.tap(2);\n        check(p.items.length == 3, "three choices");\n        p.pick(1);\n        waitFor(() -> rt3.snapshot().writeDone == 7, "buttons written");\n        check(get(d[0], "settings").endsWith("nav_button=car\\nmedia_button=last\\n") && !new File(d[1], "reset.request").exists(), "saved, no restart");\n        p.goBack();\n        // restart\n        p.tap(0);\n'))
 
 # ---- the car's buttons (wireless/hmi)
-for f in ('Doom.java','Buttons.java','Button.java','UiOnce.java'): shutil.copyfile(os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','hmi',f), root+S+f)
+for f in ('Doom.java','Buttons.java','Button.java','UiOnce.java','CarPlayApps.java'): shutil.copyfile(os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','hmi',f), root+S+f)
 ed(S+'WlHook.java', ("""        try {
             Class.forName("cpnav.WirelessRoute")""", """        try {
             Buttons.start();

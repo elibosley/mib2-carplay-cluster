@@ -43,6 +43,7 @@ public final class Buttons implements ASLCarplayServicesListener {
     /** The listener's argument is no help: the factory also calls updateCarPlayActive with "ready". */
     private void update() {
         boolean on = services.isReady() && services.isCarPlayActive();
+        CarPlayApps.set(services, on);
         for (int i = 0; i < all.length; i++) all[i].connected(on);
     }
 

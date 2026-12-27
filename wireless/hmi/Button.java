@@ -4,13 +4,10 @@ package com.wlcp.hmi;
 import de.vw.mib.asl.api.carplay.ASLCarplayServices;
 import de.vw.mib.asl.api.system.KeyListener;
 import de.vw.mib.asl.framework.internal.framework.ServiceManager;
-import de.vw.mib.asl.internal.carplay.common.CarPlayGlobalProperies;
 import de.vw.mib.asl.internal.system.util.SystemKeyUtil;
 import de.vw.mib.asl.internal.system.util.keymapping.HardKeyReader;
 import de.vw.mib.collections.ints.IntIntOptHashMap;
 import java.io.File;
-import java.lang.reflect.Field;
-import org.dsi.ifc.carplay.DSICarplay;
 
 /**
  * One button. The factory turns what it does into menu events by a table (HardKeyReader): NAV and PHONE act on the press, MEDIA on
@@ -66,9 +63,7 @@ final class Button implements KeyListener {
     }
 
     private static Object get(Object owner, String field) throws Exception {
-        Field f = owner.getClass().getDeclaredField(field);
-        f.setAccessible(true);
-        return f.get(owner);
+        return CarPlayApps.get(owner, field);
     }
 
     private boolean find() throws Exception {
@@ -117,17 +112,7 @@ final class Button implements KeyListener {
         try {
             int c = choice();
             if (c != CAR) {
-                CarPlayGlobalProperies p = (CarPlayGlobalProperies) get(services, "properties");
-                boolean shown = p.isCanvasVisible();
-                if (c == APP) {
-                    Object target = get(p, "target");
-                    if (shown || p.getCurrentScreenSource() == DSICarplay.RESOURCEOWNER_DEVICE) {
-                        ((DSICarplay) get(target, "dsiCarplay")).requestUI(ui);
-                    } else {
-                        UiOnce.arm(target, ui);
-                    }
-                }
-                if (!shown) send(EV_SMARTPHONE);
+                CarPlayApps.show(services, c == APP ? ui : CarPlayApps.LAST);
                 passOn = false;
             }
         } catch (Throwable t) {

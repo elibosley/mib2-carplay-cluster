@@ -36,6 +36,17 @@ public final class Scene {
         return add(TEXT, x0, baseline, size, bold ? 1 : 0, align, argb, s);
     }
 
+    /** A triangle in the box (x, y, width, height), its point to the right or the left, as strips two pixels high. */
+    public Scene triangle(int x0, int y0, int width, int height, boolean right, int argb) {
+        for (int row = 0; row < height; row += 2) {
+            int middle = row + 1 - height / 2, across = width - width * 2 * Math.abs(middle) / height;
+            if (across > 0) {
+                rect(right ? x0 : x0 + width - across, y0 + row, across, Math.min(2, height - row), argb);
+            }
+        }
+        return this;
+    }
+
     /** A card of the new look: a 1-pixel line around a filled rounded rectangle. */
     public Scene card(int x0, int y0, int width, int height, boolean pressed) {
         round(x0, y0, width, height, Look.RADIUS, Look.LINE);

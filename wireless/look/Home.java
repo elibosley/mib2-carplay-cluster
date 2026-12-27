@@ -2,8 +2,9 @@
 package com.wlcp.look;
 
 /** The home screen of the new look (step 2 of docs/look.md): the factory's MENU grid (view SimpleGridMenu) with its tiles
- *  moved right into three columns, as cards, and two live cards on the left: the next turn and now playing. Sizes at
- *  800 x 480; the factory's top bar stays above.
+ *  moved right into three columns, as cards, and two live cards on the left, each as tall as a row of tiles: Maps (the next
+ *  turn) and Now Playing, with previous, play/pause and next while CarPlay is connected. Sizes at 800 x 480; the factory's
+ *  top bar stays above.
  *
  *  The tiles stay the factory's own (their touch, knob, icons, names, actions, paging), only moved and given a card
  *  (HomeScreen). What is ours is drawn from build(): the cards, the arrow, and the lines of text, which on the unit are
@@ -16,7 +17,12 @@ public final class Home {
     /** the grid's top is the factory's (76); its right side PAD from the screen's edge */
     public static final int GRID_Y = 76, GRID_X = WIDTH - PAD - GRID_W;
     public static final int LEFT_X = PAD, LEFT_W = GRID_X - PAD - LEFT_X;
-    public static final int MEDIA_H = 104, TURN_Y = GRID_Y, TURN_H = GRID_H - GAP - MEDIA_H, MEDIA_Y = TURN_Y + TURN_H + GAP;
+    /** the two cards: Maps level with the first row of tiles, Now Playing with the second */
+    public static final int TURN_Y = GRID_Y, TURN_H = TILE, MEDIA_Y = GRID_Y + TILE + GAP, MEDIA_H = TILE;
+    /** Now Playing: its top part opens the app; under it, with CarPlay, three buttons */
+    public static final int MEDIA_TOP_H = 88, CONTROLS = 3, CONTROL_Y = MEDIA_Y + 94, CONTROL_W = 64, CONTROL_H = 46;
+    /** the controls, left to right */
+    public static final int PREVIOUS = 0, PLAY_PAUSE = 1, NEXT = 2;
     /** where the factory's page dots go: under the grid, in its middle */
     public static final int DOTS_Y = GRID_Y + GRID_H + 26;
 
@@ -27,6 +33,8 @@ public final class Home {
         public int turnAngle;
         public String turnDistance = "", turnStreet = "", arrival = "";
         public String title = "", artist = "";
+        /** a phone is connected: the controls show */
+        public boolean carPlay;
     }
 
     /** One line of text: its box, size in pixels, bold, colour, alignment (Scene.LEFT, CENTER, RIGHT). */
@@ -59,20 +67,26 @@ public final class Home {
         return new int[] {GRID_X + (i % COLUMNS) * (TILE + GAP), GRID_Y + (i / COLUMNS) % ROWS * (TILE + GAP), TILE, TILE};
     }
 
+    /** x, y, width, height of control k (PREVIOUS, PLAY_PAUSE, NEXT) on the Now Playing card */
+    public static int[] control(int k) {
+        int space = (LEFT_W - 32 - CONTROLS * CONTROL_W) / (CONTROLS - 1);
+        return new int[] {LEFT_X + 16 + k * (CONTROL_W + space), CONTROL_Y, CONTROL_W, CONTROL_H};
+    }
+
     /** The lines of text for d: always TEXTS of them, empty ones where there is nothing. */
     public static Text[] texts(Data d) {
         int x = LEFT_X + 20, w = LEFT_W - 40, arrowRight = LEFT_X + 20 + 64 + 16;
         Text[] t = new Text[TEXTS];
-        t[0] = new Text(x, TURN_Y + 14, w, 15, true, Look.MUTED, Scene.LEFT, d.turnKnown ? "NEXT TURN" : "NO ROUTE");
-        t[1] = new Text(arrowRight, TURN_Y + 50, LEFT_X + LEFT_W - 16 - arrowRight, 40, true, Look.TEXT, Scene.LEFT,
+        t[0] = new Text(x, TURN_Y + 14, w, 15, true, Look.MUTED, Scene.LEFT, d.turnKnown ? "NEXT TURN" : "MAPS");
+        t[1] = new Text(x, TURN_Y + 14, w, 15, false, Look.MUTED, Scene.RIGHT, d.turnKnown ? d.arrival : "");
+        t[2] = new Text(arrowRight, TURN_Y + 44, LEFT_X + LEFT_W - 16 - arrowRight, 36, true, Look.TEXT, Scene.LEFT,
                 d.turnKnown ? d.turnDistance : "");
-        t[2] = new Text(x, TURN_Y + 118, w, 20, false, Look.TEXT, Scene.LEFT, d.turnKnown ? d.turnStreet : "");
-        t[3] = new Text(x, TURN_Y + TURN_H - 36, w, 16, false, Look.MUTED, Scene.LEFT,
-                d.turnKnown ? d.arrival : "Start a route on the phone");
+        t[3] = d.turnKnown ? new Text(x, TURN_Y + 110, w, 18, false, Look.TEXT, Scene.LEFT, d.turnStreet)
+                : new Text(x, TURN_Y + 62, w, 16, false, Look.MUTED, Scene.LEFT, "Start a route on the phone");
         boolean playing = d.title.length() > 0;
-        int mx = LEFT_X + 16 + 72 + 14, mw = LEFT_X + LEFT_W - 16 - mx;
-        t[4] = new Text(mx, MEDIA_Y + 24, mw, 20, true, Look.TEXT, Scene.LEFT, playing ? d.title : "Nothing playing");
-        t[5] = new Text(mx, MEDIA_Y + 54, mw, 16, false, Look.MUTED, Scene.LEFT, playing ? d.artist : "");
+        int mx = LEFT_X + 16 + 60 + 14, mw = LEFT_X + LEFT_W - 16 - mx;
+        t[4] = new Text(mx, MEDIA_Y + 20, mw, 18, true, Look.TEXT, Scene.LEFT, playing ? d.title : "Nothing playing");
+        t[5] = new Text(mx, MEDIA_Y + 48, mw, 15, false, Look.MUTED, Scene.LEFT, playing ? d.artist : "");
         return t;
     }
 
@@ -82,17 +96,38 @@ public final class Home {
         s.clear().rect(0, 0, WIDTH, HEIGHT, Look.BACKGROUND);
         s.card(LEFT_X, TURN_Y, LEFT_W, TURN_H, false);
         if (d.turnKnown) {
-            arrow(s, LEFT_X + 20, TURN_Y + 42, d.turnAngle, accent);
+            arrow(s, LEFT_X + 20, TURN_Y + 38, d.turnAngle, accent);
         }
         s.card(LEFT_X, MEDIA_Y, LEFT_W, MEDIA_H, false);
-        s.round(LEFT_X + 16, MEDIA_Y + 16, 72, 72, 12, Look.TRACK);
-        s.circle(LEFT_X + 16 + 36, MEDIA_Y + 16 + 36, 12, d.title.length() > 0 ? accent : Look.MUTED);
+        s.round(LEFT_X + 16, MEDIA_Y + 16, 60, 60, 10, Look.TRACK);
+        s.circle(LEFT_X + 16 + 30, MEDIA_Y + 16 + 30, 10, d.title.length() > 0 ? accent : Look.MUTED);
+        if (d.carPlay) {
+            s.rect(LEFT_X + 16, MEDIA_Y + MEDIA_TOP_H, LEFT_W - 32, 1, Look.LINE);
+            for (int k = 0; k < CONTROLS; k++) {
+                controlIcon(s, control(k), k, accent);
+            }
+        }
         Text[] t = texts(d);
         for (int i = 0; i < t.length; i++) {
             int x = t[i].align == Scene.CENTER ? t[i].x + t[i].w / 2 : t[i].align == Scene.RIGHT ? t[i].x + t[i].w : t[i].x;
             s.text(x, t[i].y + t[i].size, t[i].text, t[i].size, t[i].bold, t[i].align, t[i].color);
         }
         return s;
+    }
+
+    /** previous and next: a bar and a triangle; play/pause: a triangle and two bars on a circle of the accent */
+    static void controlIcon(Scene s, int[] at, int k, int accent) {
+        int cx = at[0] + at[2] / 2, cy = at[1] + at[3] / 2, h = 18, top = cy - h / 2;
+        if (k == PLAY_PAUSE) {
+            s.circle(cx, cy, at[3] / 2, accent);
+            s.triangle(cx - 12, top, 13, h, true, Look.BACKGROUND);
+            s.rect(cx + 4, top, 3, h, Look.BACKGROUND);
+            s.rect(cx + 10, top, 3, h, Look.BACKGROUND);
+        } else {
+            boolean next = k == NEXT;
+            s.rect(next ? cx + 7 : cx - 10, top, 3, h, Look.TEXT);
+            s.triangle(next ? cx - 8 : cx - 7, top, 15, h, next, Look.TEXT);
+        }
     }
 
     /** an arrow in a 64-pixel square at (x, y): a stem from the bottom, then out to the side the turn goes */
@@ -124,6 +159,7 @@ public final class Home {
         d.arrival = "12 km  -  18 min";
         d.title = "Song title";
         d.artist = "Artist";
+        d.carPlay = true;
         return d;
     }
 }

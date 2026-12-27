@@ -12,7 +12,14 @@ It is off as installed, and each screen has its own switch.
 | 2 | Home: the factory's MENU screen, carousel (`FLOWLISTMENU_DESKTOP`, this car) or grid (`SimpleGridMenu`) | Built and checked in both factory views on the desk; not tried in the car yet |
 | 3 | Media, then Car | Not started |
 
-Step 2 puts six tiles in three columns on the right and two live cards on the left: the next turn (arrow, distance, street, distance and time to go) and now playing (title, artist).
+Step 2 puts six tiles in three columns on the right and two live cards on the left, each as tall as a row of tiles:
+Maps (the next turn: arrow, distance, street, and distance and time to go) and Now Playing (title, artist). While
+CarPlay is connected the two cards are CarPlay's: Maps opens CarPlay's maps, the top of Now Playing opens CarPlay's
+Now Playing, and three buttons under it (previous, play/pause, next) go to the phone. Without CarPlay the cards open
+the car's own navigation and media, and the three buttons are hidden. The cards reach CarPlay through
+`wireless/hmi/CarPlayApps.java`, the same code the NAV, PHONE and MEDIA buttons use; the look finds it by name
+(`CarPlay`), so without it the cards just do the car's own things. This is done for the carousel only; in the grid form
+the cards show the same, but tapping them does nothing yet.
 The MENU screen comes in two forms, set by the car's coding, and this car has the carousel:
 
 - **Carousel** (`FlowTiles`): the carousel makes its own tiles while it runs, so they can't be moved. Ours are buttons
@@ -64,7 +71,8 @@ which ends CarPlay until the unit is back.
 - `HomeScreen`: puts the layout into the factory's MENU view through the settings page's hooks (`MenuHook`), and puts
   everything back when the view closes; `FlowTiles` and `GridTiles` do the tiles of each form. Its lines of text are copies of the factory's tile label, so they use the
   factory's font, at our sizes and colours.
-- `Live`: the next turn from `/ramdisk/pps/cpnav/rg`, and the factory's current track.
+- `Live`: the next turn from `/ramdisk/pps/cpnav/rg`, the factory's current track, and whether CarPlay is connected.
+- `CarPlay`: `com.wlcp.hmi.CarPlayApps` by name: connected, open an app, send a media button.
 - `Widgets`: finding and copying factory widgets.
 
 A new screen builds a `Scene` from its data, and paints it from a UI on a container of its own.
@@ -79,7 +87,9 @@ A new screen builds a `Scene` from its data, and paints it from a UI on a contai
 - `make -C wireless home` (`test/HomeCheck.java`): the home screen in the factory's own grid and carousel views (from
   `viewhandler.zip`, by `tools/import-firmware.sh`), each opened and closed twice. Grid: moved, a card on every tile,
   the factory's tile images hidden. Carousel: our buttons in place, each press sends the factory item's own event
-  number (CarPlay 1234002327, Radio 1234002332, ...), All apps brings back the carousel. Both: the live text from a
+  number (CarPlay 1234002327, Radio 1234002332, ...), All apps brings back the carousel; with a stand-in phone, Maps
+  and Now Playing open CarPlay's apps (3, 5), the three controls send previous, play/pause and next (10, 15, 9) and
+  nothing goes to the car, and without it the controls hide and the cards are the car's own again. Both: the live text from a
   route file, and the view exactly as the factory's when closed.
 - `test/sim.sh`: `wl.sh style` on the simulated unit.
 
@@ -89,10 +99,14 @@ A new screen builds a `Scene` from its data, and paints it from a UI on a contai
 - The factory icons in our tiles: they are copied from the carousel's items, which may get their pictures only while
   the carousel runs.
 - Whether the car's current track is CarPlay's song while CarPlay plays.
+- Whether the phone takes play/pause and skip from the car while CarPlay isn't on the screen (it should: the same
+  messages a steering-wheel button sends).
 
 ## Next
 
 - The knob on our tiles (carousel form).
+- The CarPlay card taps in the grid form.
+- Play or pause as the icon, once the car tells us which.
 - Cover art, and a progress bar.
 - The factory's tile icons are still VW's glossy ones: a restyled skin would change them on every screen.
 - Step 3: Media.

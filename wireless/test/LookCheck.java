@@ -169,6 +169,20 @@ public final class LookCheck {
             for (Home.Text t : Home.texts(dd)) ok(t.x >= Home.LEFT_X && t.x + t.w <= Home.LEFT_X + Home.LEFT_W && t.y >= Home.TURN_Y && t.y + t.h <= Home.MEDIA_Y + Home.MEDIA_H, "home: text inside the left column: " + t.text);
         }
 
+        ok(Home.TURN_Y == Home.tile(0)[1] && Home.TURN_H == Home.TILE && Home.MEDIA_Y == Home.tile(3)[1] && Home.MEDIA_H == Home.TILE, "home: the two cards level with the two rows of tiles");
+        for (int k = 0; k < Home.CONTROLS; k++) {
+            int[] c = Home.control(k);
+            ok(c[0] >= Home.LEFT_X + 8 && c[0] + c[2] <= Home.LEFT_X + Home.LEFT_W - 8 && c[1] >= Home.MEDIA_Y + Home.MEDIA_TOP_H && c[1] + c[3] <= Home.MEDIA_Y + Home.MEDIA_H - 4
+                && (k == 0 || c[0] >= Home.control(k - 1)[0] + Home.control(k - 1)[2]), "home: control " + k + " under the card's top part, apart: " + c[0] + "," + c[1]);
+        }
+        for (Home.Text t : Home.texts(Home.example())) if (t.y >= Home.MEDIA_Y) ok(t.y + t.h <= Home.MEDIA_Y + Home.MEDIA_TOP_H, "home: now playing's text above the controls: " + t.text);
+        Scene tri = new Scene().triangle(10, 20, 15, 18, true, 0xFFFFFFFF); int widest = 0;
+        for (int i = 0; i < tri.size(); i++) { ok(tri.x(i) == 10 && tri.y(i) >= 20 && tri.y(i) + tri.h(i) <= 38 && tri.w(i) <= 15, "a triangle stays in its box"); widest = Math.max(widest, tri.w(i)); }
+        Scene left = new Scene().triangle(10, 20, 15, 18, false, 0xFFFFFFFF);
+        ok(widest >= 13 && tri.size() == 9 && left.x(4) + left.w(4) == 25 && left.w(0) < left.w(4), "a triangle: widest in the middle, a left one flat on its right: " + widest);
+        Home.Data off = Home.example(); off.carPlay = false;
+        ok(Home.build(new Scene(), Home.example()).size() > Home.build(new Scene(), off).size(), "home: the controls only with CarPlay");
+
         // ---- the live data
         ok(Live.distance(40).equals("40 m") && Live.distance(340).equals("350 m") && Live.distance(980).equals("1.0 km") && Live.distance(1260).equals("1.3 km")
             && Live.distance(12400).equals("12 km"), "distances: " + Live.distance(340) + " " + Live.distance(980) + " " + Live.distance(1260));

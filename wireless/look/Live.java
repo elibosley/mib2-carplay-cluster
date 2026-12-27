@@ -24,13 +24,14 @@ public final class Live {
         String before = key(d);
         route(d, System.currentTimeMillis());
         track(d);
+        d.carPlay = CarPlay.connected();
         return !before.equals(key(d));
     }
 
     private static String key(Home.Data d) {
         return new StringBuffer().append(d.turnKnown).append('|').append(d.turnAngle).append('|').append(d.turnDistance)
                 .append('|').append(d.turnStreet).append('|').append(d.arrival).append('|').append(d.title).append('|')
-                .append(d.artist).toString();
+                .append(d.artist).append('|').append(d.carPlay).toString();
     }
 
     static void route(Home.Data d, long now) {
