@@ -89,6 +89,7 @@ public final class SettingsCheck {
 
     static WidgetModel[] kids(WidgetModel w) { WidgetModel[] c = w instanceof ContainerModel ? ((ContainerModel) w).getChildren() : null; return c == null ? new WidgetModel[0] : c; }
     static int count(WidgetModel w) { int c = 1; for (WidgetModel k : kids(w)) c += count(k); return c; }
+    static java.util.List<WidgetModel> all(WidgetModel w) { java.util.List<WidgetModel> l = new java.util.ArrayList<>(); l.add(w); for (WidgetModel k : kids(w)) l.addAll(all(k)); return l; }
     static WidgetModel list(AbstractViewHandler h) { return SettingsPage.findId(h.getView(), SettingsPage.ID_SETUP_LIST); }
     /** Everything drawn lies on the 800x480 screen, at its place in the list. */
     static void inside(WidgetModel w, String what) {
@@ -133,6 +134,9 @@ public final class SettingsCheck {
         for (int round = 1; round <= 3; round++) {
             String r = "round " + round + ": ";
             boolean doom = round == 2;              // the game is on the unit
+            boolean styled = round == 3;            // wireless/unit.sh style settings on
+            if (styled) Files.write(Paths.get(P + "STYLE"), "settings blue\n".getBytes()); else rm("STYLE");
+            com.wlcp.look.Look.reset();
             File game = new File("/mnt/persist/wlcp/doom"); game.mkdirs();
             for (String f : new String[] {"run.sh", "doom"}) if (doom) new File(game, f).createNewFile(); else new File(game, f).delete();
             h.init(false);
@@ -150,6 +154,19 @@ public final class SettingsCheck {
             p.action(SettingsPage.ACTION_EXT_OPEN);
             String[] rows = {"Status", "Wireless CarPlay", "Who can connect", "CarPlay look", "Buttons", "Paired phones"};
             ok(p.isPageVisible() && "Wireless CarPlay".equals(p.titleText()), r + "opens");
+            {
+                int cards = 0, bars = 0, separators = 0, backdrops = 0, items = 0;
+                for (WidgetModel w : all(h.getView())) {
+                    String nm = w.get_name() == null ? "" : w.get_name();
+                    if (nm.equals("WLCP_LOOK_CARD")) cards++;
+                    if (nm.equals("WLCP_LOOK_BACKDROP")) backdrops++;
+                    if (nm.equals("PMCP_ROW_ITEM")) items++;
+                    if (w.is_visible() && nm.equals("ScaleImage") && w.getParent() != null && w.getParent().getParent() != null && "PMCP_ROW_ITEM".equals(w.getParent().getParent().get_name())) bars++;
+                    if (w.is_visible() && nm.equals("Separator") && w.getParent() != null && w.getParent().getParent() != null && "PMCP_ROW_ITEM".equals(w.getParent().getParent().get_name())) separators++;
+                }
+                ok(styled ? cards == items && items >= 6 && backdrops == 1 && bars == 0 && separators == 0 : cards == 0 && backdrops == 0 && bars > 0,
+                        r + (styled ? "new look: a card in every row, the grey bars and separators hidden, one backdrop" : "factory look: none of ours") + ": cards " + cards + " backdrops " + backdrops + " bars " + bars + " separators " + separators + " rows " + items);
+            }
             for (int i = 0; i < rows.length; i++) ok(p.rowVisible(i) && rows[i].equals(p.rowName(i)), r + "row " + i + " is " + p.rowName(i));
             ok(p.rowVisible(6) == doom && !p.rowVisible(7) && (!doom || "Doom".equals(p.rowName(6))), r + (doom ? "seven rows, the last is Doom" : "six rows"));
             drawn(p, r + "main ");
@@ -183,7 +200,7 @@ public final class SettingsCheck {
             ok("Wireless CarPlay status".equals(p.titleText()) && "State".equals(p.rowName(0)), r + "status page");
             drawn(p, r + "status ");
             WidgetModel one = SettingsPage.find(kids(p.rowList())[1], "Separator"), two = SettingsPage.find(kids(p.rowList())[0], "Separator");
-            ok(one != null && !one.is_visible() && two.is_visible(), r + "the reason has its row to itself: " + p.rowName(1));
+            ok(one != null && !one.is_visible() && two.is_visible() != styled, r + "the reason has its row to itself (no lines at all in the new look): " + p.rowName(1));
             p.action(SettingsPage.ACTION_BACK);
             ok("Wireless CarPlay".equals(p.titleText()), r + "back to the main page");
             p.action(SettingsPage.ACTION_BACK);

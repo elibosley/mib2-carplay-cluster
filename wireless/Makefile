@@ -19,8 +19,8 @@ LIBS = libwlcp_bthook.so libwlcp_bthook_probe.so libwlcp_bthook_reg.so libwlcp_b
 EMU = log probe arm register bridge old changed
 STAMP = 202612181200
 
-.PHONY: check image fetch firmware hook-host hmi ui page buttons doom crosscheck thunk $(EMU:%=emu-%) route look jar drive card-quick card-full package sim sim-ksh sim-mksh rescue rescue-ksh rescue-mksh update update-ksh update-mksh mac clean
-check: hook-host hmi ui page buttons doom crosscheck thunk $(EMU:%=emu-%) route look drive card-quick sim rescue update mac
+.PHONY: check image fetch firmware hook-host hmi ui page buttons doom crosscheck thunk $(EMU:%=emu-%) route look newlook jar drive card-quick card-full package sim sim-ksh sim-mksh rescue rescue-ksh rescue-mksh update update-ksh update-mksh mac clean
+check: hook-host hmi ui page buttons doom crosscheck thunk $(EMU:%=emu-%) route look newlook drive card-quick sim rescue update mac
 	@echo "WIRELESS CHECKS PASSED"
 
 image:
@@ -71,7 +71,7 @@ hmi: $(OUT)/src.ok $(FW)/lsd.jar
 		mibwl bash /src/hmi/build.sh /fw/lsd.jar /out/hmi > $(OUT)/hmi.txt 2>&1 && grep -q WL_BUILD_OK $(OUT)/hmi.txt || { tail -8 $(OUT)/hmi.txt; exit 1; }
 	@grep -E "TESTS_PASS|HELPER_PASS" $(OUT)/hmi.txt | sed 's/^/menu package: /'
 # the settings page, built and tested the same way; its own folder, so that both can run at the same time
-ui: $(DL)/ok port/ui.py test/ui.sh $(FW)/lsd.jar
+ui: $(DL)/ok port/ui.py test/ui.sh $(FW)/lsd.jar $(wildcard look/*.java)
 	rm -rf $(OUT)/ui-src && cp -R $(DL)/aid/ui $(OUT)/ui-src && python3 -I port/ui.py $(OUT)/ui-src
 	$(BASE) -v $(OUT)/ui-src:/ui:ro -v $(DL):/dl:ro -v $(OUT):/out mibwl bash /test/ui.sh > $(OUT)/ui.txt 2>&1 && grep -q UI_BUILD_OK $(OUT)/ui.txt || { tail -8 $(OUT)/ui.txt; exit 1; }
 	@grep -E "^(UI_HOST|UI_NO|MENU_HOOK)" $(OUT)/ui.txt | sed 's/^/settings page: /'
@@ -128,6 +128,11 @@ buttons: jar
 	@tail -1 $(OUT)/buttons.txt
 
 # the menu's side of Doom from that jar, with the unit's own touch panel, input manager and key lock
+newlook: jar test/LookCheck.java
+	mkdir -p $(OUT)/newlook
+	$(DOCKER) -v $(OUT):/out -v $(FW):/fw:ro $(J9) java -Djava.awt.headless=true -Xverify:all -Xbootclasspath/p:/out/cpnav-cluster-wireless.jar -Xbootclasspath/a:/fw/lsd.jar:/out/jartest \
+		com.wlcp.look.LookCheck /out/newlook > $(OUT)/newlook.txt 2>&1 || { tail -20 $(OUT)/newlook.txt; exit 1; }
+	@tail -1 $(OUT)/newlook.txt
 doom: jar test/DoomCheck.java
 	$(DOCKER) -v $(OUT):/out:ro -v $(FW):/fw:ro $(J9) java -Xverify:all -Xbootclasspath/p:/out/cpnav-cluster-wireless.jar -Xbootclasspath/a:/fw/lsd.jar:/out/jartest \
 		com.wlcp.hmi.DoomCheck > $(OUT)/doom.txt 2>&1 || { tail -20 $(OUT)/doom.txt; exit 1; }

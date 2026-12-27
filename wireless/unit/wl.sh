@@ -17,6 +17,9 @@
 #                                             connected: that app in CarPlay, CarPlay as it was, or the car's own; at once
 #   ksh /mnt/ota/wlcp-card/wl.sh page on|off  "Wireless CarPlay" under App-Connect > Settings on the screen (off as
 #                                             installed); on also forgets an earlier failure. Needs level bridge
+#   ksh /mnt/ota/wlcp-card/wl.sh style settings|home|media on|off   the new look for that screen (docs/look.md; off as
+#                      style accent red|blue|white|green             installed), its accent colour, style off for none,
+#                      style                                         or what is set; from the next restart
 #
 # The levels are steps of getting it going on this firmware. Up to "register" only the Bluetooth
 # program is started with an add-on library that does a little more each time:
@@ -227,7 +230,7 @@ remove)
     rm -rf $LEVELS
     /bin/ksh $PKG/wlcp/wlcp.sh wl-uninstall
     rc=$?
-    [ $rc = 0 ] && rm -f $P/BT_LEVEL $P/BT_PROVEN $P/WL_JAR $P/HMI_DISABLED $P/SETTINGS_PAGE $P/SETTINGS_PAGE_TRY
+    [ $rc = 0 ] && rm -f $P/BT_LEVEL $P/BT_PROVEN $P/WL_JAR $P/HMI_DISABLED $P/SETTINGS_PAGE $P/SETTINGS_PAGE_TRY $P/STYLE
     readonly_again
     [ $rc = 0 ] || { say "STOP: the factory Bluetooth program was not put back, see above."; exit 1; }
     say "Removed. Restart the unit: hold the power button about 10 seconds." ;;
@@ -291,6 +294,25 @@ page)
             say "The page is gone the next time App-Connect > Settings opens." ;;
         *) die "usage: wl.sh page on|off" ;;
     esac ;;
+style)
+    # one line of words in $P/STYLE, read by com.wlcp.look.Look (wireless/look) when a screen opens
+    [ -d $P ] || die "not installed; run: wl.sh install"
+    old=$(cat $P/STYLE 2>/dev/null); new=
+    case "$2 $3" in
+        " ") say "new look: ${old:-off}"; exit 0 ;;
+        "off ") rm -f $P/STYLE; [ ! -e $P/STYLE ] || die "the switch could not be removed"
+            flush; say "Every screen as the factory has it, from the next restart (hold the power button about 10 seconds)."; exit 0 ;;
+        "settings on"|"home on"|"media on") for w in $old; do [ $w = $2 ] || new="$new $w"; done; new="$new $2" ;;
+        "settings off"|"home off"|"media off") for w in $old; do [ $w = $2 ] || new="$new $w"; done ;;
+        "accent red"|"accent blue"|"accent white"|"accent green")
+            for w in $old; do case $w in red|blue|white|green) ;; *) new="$new $w" ;; esac; done; new="$new $3" ;;
+        *) die "usage: wl.sh style settings|home|media on|off, style accent red|blue|white|green, style off, style" ;;
+    esac
+    new=${new# }
+    if [ -z "$new" ]; then rm -f $P/STYLE; else echo "$new" > $P/STYLE.new && mv -f $P/STYLE.new $P/STYLE; fi || die "the switch could not be written"
+    flush
+    case "$2" in home|media) [ $3 = off ] || say "NOTE: the $2 screen is not built yet (docs/look.md); this only keeps the switch." ;; esac
+    say "new look: ${new:-off}, from the next restart (hold the power button about 10 seconds)." ;;
 status)
     say "level: $(level_of)"
     case $(proven) in 2) say "passed: probe" ;; 3) say "passed: probe, arm" ;; 4) say "passed: probe, arm, register" ;; *) say "passed: none yet" ;; esac
@@ -304,8 +326,9 @@ status)
     if [ ! -e $P/SETTINGS_PAGE ]; then say "settings page on the screen: off"
     elif [ -e $P/SETTINGS_PAGE_TRY ]; then say "settings page on the screen: open right now, or it ended badly and stays off (wl.sh page on tries again)"
     else say "settings page on the screen: on"; fi
+    say "new look: $(cat $P/STYLE 2>/dev/null || echo off)"
     /bin/ksh $PKG/wlcp/wlcp.sh wl-status ;;
 *)
-    say "usage: wl.sh install | level NAME | off | on | remove | status | name NAME MAKE [MODEL] | phones default|all | look drive|icon|name VALUE | button nav|phone|media carplay|last|car | page on|off"
+    say "usage: wl.sh install | level NAME | off | on | remove | status | name NAME MAKE [MODEL] | phones default|all | look drive|icon|name VALUE | button nav|phone|media carplay|last|car | page on|off | style SCREEN on|off"
     exit 1 ;;
 esac

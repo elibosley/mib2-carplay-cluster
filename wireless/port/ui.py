@@ -221,3 +221,86 @@ ed(SRC+'SettingsPage.java',
 
     private void fill() {
 '''))
+
+# ---- the new look (docs/look.md, step 1): wireless/unit.sh style settings on. The classes in wireless/look go in with the page;
+# the page reads the switch once when the view is built: a flat background over the factory's (its top bar stays), and each row
+# a card of our own (its first child) in place of the factory's grey bar, without the separator. Nothing else changes: touch,
+# texts, arrows, popup and the entry in the factory's list stay the factory's.
+LOOK = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'look')
+os.makedirs(root + 'src/com/wlcp/look', exist_ok=True)
+for f in sorted(os.listdir(LOOK)):
+    if f.endswith('.java'):
+        open(root + 'src/com/wlcp/look/' + f, 'w').write(open(os.path.join(LOOK, f)).read())
+ed(SRC+'SettingsPage.java',
+   ('    private final Container panel;\n','''    private final Container panel;
+    /** the new look (com.wlcp.look): read once, when the view is built */
+    private final boolean styled = com.wlcp.look.Look.on("settings");
+    private Container[] cards;
+'''),
+   ('        page.setChildren(new WidgetModel[] {background, pageTouch, frame, (WidgetModel) headline, panel, scrollbarBox});\n',
+    '''        if (styled) {
+            Container backdrop = new Container();
+            com.wlcp.look.BackdropUI backdropUi = new com.wlcp.look.BackdropUI();
+            backdrop.setUI(backdropUi);
+            backdropUi.setWidget(backdrop);
+            backdrop.set_name("WLCP_LOOK_BACKDROP");
+            backdrop.set_targetId(nextId++);
+            geometry(backdrop, 0, 0, VIEW_WIDTH, VIEW_HEIGHT);
+            page.setChildren(new WidgetModel[] {background, backdrop, pageTouch, frame, (WidgetModel) headline, panel, scrollbarBox});
+        } else {
+            page.setChildren(new WidgetModel[] {background, pageTouch, frame, (WidgetModel) headline, panel, scrollbarBox});
+        }
+'''),
+   ('        rows = new ButtonModel[slots];\n','        rows = new ButtonModel[slots];\n        cards = new Container[slots];\n'),
+   ('        geometry(row, 0, 0, 735, stockReference.get_height());\n        push(row, ACTION_ROW + i);\n','''        geometry(row, 0, 0, 735, stockReference.get_height());
+        push(row, ACTION_ROW + i);
+        if (styled) {
+            Container card = new Container();
+            com.wlcp.look.CardUI cardUi = new com.wlcp.look.CardUI();
+            card.setUI(cardUi);
+            cardUi.setWidget(card);
+            card.set_name("WLCP_LOOK_CARD");
+            card.set_targetId(nextId++);
+            geometry(card, 0, 0, 735, stockReference.get_height());
+            WidgetModel[] kids = ((ContainerModel) row).getChildren();
+            WidgetModel[] withCard = new WidgetModel[kids.length + 1];
+            withCard[0] = card;
+            System.arraycopy(kids, 0, withCard, 1, kids.length);
+            ((ContainerModel) row).setChildren(withCard);
+            cards[i] = card;
+        }
+'''),
+   ('            resizeBackground(rows[i]);\n','''            resizeBackground(rows[i]);
+            if (styled) {
+                WidgetModel bar = find(rows[i], "ScaleImage");
+                if (bar != null) {
+                    bar.set_visible(false);
+                }
+                place(cards[i], 0, 0, width, height);
+            }
+'''),
+   ('                separator.set_visible(!alone(i, shown, extMode));\n','                separator.set_visible(!styled && !alone(i, shown, extMode));\n'))
+# the patcher copies only com/pmcp/ui into the jar: the new look's package too (one level, nothing under it)
+ed('patcher/PatchMenuHook.java',
+   ('''        Path root = helpers.resolve("com/pmcp/ui");
+        List<Path> files = new ArrayList<Path>();
+        try (Stream<Path> paths = Files.walk(root)) {
+            paths.filter(path -> path.toString().endsWith(".class"))
+                    .sorted(Comparator.comparing(Path::toString)).forEach(files::add);
+        }''', '''        List<Path> files = new ArrayList<Path>();
+        for (String folder : new String[] {"com/pmcp/ui", LOOK_PACKAGE}) {
+            Path root = helpers.resolve(folder);
+            if (!Files.isDirectory(root)) {
+                continue;
+            }
+            try (Stream<Path> paths = Files.walk(root)) {
+                paths.filter(path -> path.toString().endsWith(".class"))
+                        .sorted(Comparator.comparing(Path::toString)).forEach(files::add);
+            }
+        }'''),
+   ('''            String rest = node.name.startsWith(HELPER_PACKAGE) ? node.name.substring(HELPER_PACKAGE.length()) : "/";''',
+    '''            String rest = node.name.startsWith(HELPER_PACKAGE) ? node.name.substring(HELPER_PACKAGE.length())
+                    : node.name.startsWith(LOOK_PACKAGE) ? node.name.substring(LOOK_PACKAGE.length()) : "/";'''),
+   ('''    static final String HELPER_PACKAGE = "com/pmcp/ui/";''',
+    '''    static final String HELPER_PACKAGE = "com/pmcp/ui/";
+    static final String LOOK_PACKAGE = "com/wlcp/look/";'''))

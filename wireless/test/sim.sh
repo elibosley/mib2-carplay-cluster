@@ -144,10 +144,22 @@ wl status; ok 'grep -q "page on the screen: on" /tmp/out.txt' "... status"
 : > $P/SETTINGS_PAGE_TRY; wl status; ok 'grep -q "ended badly" /tmp/out.txt' "... status after a failure"
 wl page off; ok '[ $rc = 0 ] && [ ! -e $P/SETTINGS_PAGE ] && [ ! -e $P/SETTINGS_PAGE_TRY ]' "page off"
 wl page; ok '[ $rc = 1 ]' "page without a word: refused"
+# the new look (docs/look.md): words in STYLE, which com.wlcp.look.Look reads
+wl style; ok '[ $rc = 0 ] && grep -q "new look: off" /tmp/out.txt && [ ! -e $P/STYLE ]' "style: off as installed"
+wl style settings on; ok '[ $rc = 0 ] && [ "$(cat $P/STYLE)" = settings ]' "style settings on"
+wl style settings on; wl style accent blue; ok '[ $rc = 0 ] && [ "$(cat $P/STYLE)" = "settings blue" ]' "... once only, and an accent"
+wl style accent green; ok '[ "$(cat $P/STYLE)" = "settings green" ]' "another accent takes the place of the first"
+wl style home on; ok '[ $rc = 0 ] && [ "$(cat $P/STYLE)" = "settings green home" ] && grep -q "not built yet" /tmp/out.txt' "home on: kept, with a note"
+wl status; ok 'grep -q "new look: settings green home" /tmp/out.txt' "... status"
+cp $P/STYLE /tmp/s; wl style settings blue; ok '[ $rc = 1 ] && cmp -s /tmp/s $P/STYLE' "style with another word: refused, nothing changed"
+wl style settings off; wl style home off; ok '[ "$(cat $P/STYLE)" = green ]' "settings and home off: the accent stays"
+wl style off; ok '[ $rc = 0 ] && [ ! -e $P/STYLE ]' "style off: no file"
+wl style off; ok '[ $rc = 0 ] && [ ! -e $P/STYLE ]' "... again"
+wl style settings on
 wl page on; cp /pkg/cpnav-cluster-cable.jar $JAR
 # the stand-in is no factory file: remove must refuse rather than leave the car without Bluetooth
 wl remove; ok '[ $rc = 1 ] && grep -q "Bluetooth stack wrapper" $BT' "remove without a good factory copy: refused, the wrapper stays"
 cp /fw/btstack $U/mnt/app/wlcp/bt/real/btstack
-wl remove; ok '[ $rc = 0 ] && [ "$(sha $BT)" = $FACTORY ] && [ ! -e $P/BT_PROVEN ] && [ ! -e $P/SETTINGS_PAGE ]' "with it: removed"
+wl remove; ok '[ $rc = 0 ] && [ "$(sha $BT)" = $FACTORY ] && [ ! -e $P/BT_PROVEN ] && [ ! -e $P/SETTINGS_PAGE ] && [ ! -e $P/STYLE ]' "with it: removed"
 echo "$n checks, $fails failed"
 [ $fails = 0 ]
