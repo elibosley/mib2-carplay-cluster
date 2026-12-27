@@ -35,7 +35,15 @@ public final class DoomCheck {
     }
     static void set(Class<?> c, String name, Object v) throws Exception { Field f = c.getDeclaredField(name); f.setAccessible(true); f.set(null, v); }
     static Object get(Class<?> c, String name, Object o) throws Exception { Field f = c.getDeclaredField(name); f.setAccessible(true); return f.get(o); }
-    static void touch(int gesture, int x, int y) { for (DSIKeyPanelListener l : new ArrayList<>(panel)) l.updateGesture2(1, gesture, 1, true, x, y, 0, 0, 0, 1); }
+    /** As the unit's AslTargetSystemKeyPanelHandling.processTouchEvent hands a touch of the panel on (MU1427): to the framework's dispatcher. */
+    static void touch(int gesture, int x, int y) {
+        de.vw.mib.event.dispatcher.SystemEventDispatcher d = ServiceManager.eventDispatcher;
+        if (gesture == 4) d.createAndSubmitTouchEventPress(x, y, 7);
+        else if (gesture == 5) d.createAndSubmitTouchEventDrag(x, y, 0, 0, 7);
+        else if (gesture == 3) d.createAndSubmitTouchEventRelease(x, y, 7);
+        else if (gesture == 1) d.createAndSubmitTouchEventClick(x, y, 0, 7);
+        else d.createAndSubmitTouchEventRotation(x, 7);
+    }
     static void key(int key, int state) { for (DSIKeyPanelListener l : new ArrayList<>(panel)) l.updateKey2(13, key, state, 0, 1); }
     static void turn(int steps) { for (DSIKeyPanelListener l : new ArrayList<>(panel)) l.updateEncoder2(13, 16, steps, 0, 1); }
     static void state(String s) throws Exception { Files.write(Paths.get(ram + "/new"), (s + "\n").getBytes()); Files.move(Paths.get(ram + "/new"), Paths.get(ram + "/doom.state"), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE); }
@@ -60,7 +68,11 @@ public final class DoomCheck {
         Call quiet = (m, x) -> null;
         for (Class<?> c : new Class<?>[] {ServiceManager.class, de.vw.mib.input.internal.ServiceManager.class}) for (Field f : c.getDeclaredFields())
             if (Modifier.isStatic(f.getModifiers()) && !Modifier.isFinal(f.getModifiers()) && f.getType().isInterface()) { f.setAccessible(true); if (f.get(null) == null) f.set(null, stub(f.getType(), quiet)); }
-        set(de.vw.mib.input.internal.ServiceManager.class, "eventDispatcher", stub(de.vw.mib.event.dispatcher.GestureEventDispatcher.class, (m, x) -> { menus.add(x[0] + ":" + x[1] + "," + x[2]); return null; }));
+        // the menus' dispatcher, written down as the input manager's event types: press 11, drag 3, release 0, tap 2; others not
+        set(ServiceManager.class, "eventDispatcher", stub(de.vw.mib.event.dispatcher.SystemEventDispatcher.class, (m, x) -> { String n = m.getName();
+            if (n.equals("createAndSubmitTouchEventPress")) menus.add("11:" + x[0] + "," + x[1]); else if (n.equals("createAndSubmitTouchEventDrag")) menus.add("3:" + x[0] + "," + x[1]);
+            else if (n.equals("createAndSubmitTouchEventRelease")) menus.add("0:" + x[0] + "," + x[1]); else if (n.equals("createAndSubmitTouchEventClick")) menus.add("2:" + x[0] + "," + x[1]);
+            else if (n.startsWith("createAndSubmitTouch")) menus.add(n); return null; }));
         final boolean[] silentCar = {true};
         final int[][] wanted = new int[1][];
         Object vehicle = stub(DSIGeneralVehicleStates.class, (m, x) -> { if (m.getName().equals("setNotification")) { car = (DSIGeneralVehicleStatesListener) x[1]; wanted[0] = (int[]) x[0]; } return null; });
