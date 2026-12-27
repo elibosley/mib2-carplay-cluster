@@ -45,7 +45,8 @@ public final class DoomCheck {
         else d.createAndSubmitTouchEventRotation(x, 7);
     }
     static void key(int key, int state) { for (DSIKeyPanelListener l : new ArrayList<>(panel)) l.updateKey2(13, key, state, 0, 1); }
-    static void turn(int steps) { for (DSIKeyPanelListener l : new ArrayList<>(panel)) l.updateEncoder2(13, 16, steps, 0, 1); }
+    static void turn(int steps) { turn(16, steps); }
+    static void turn(int key, int steps) { for (DSIKeyPanelListener l : new ArrayList<>(panel)) l.updateEncoder2(13, key, steps, 0, 1); }
     static void state(String s) throws Exception { Files.write(Paths.get(ram + "/new"), (s + "\n").getBytes()); Files.move(Paths.get(ram + "/new"), Paths.get(ram + "/doom.state"), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE); }
     interface Is { boolean now() throws Exception; }
     static boolean within(int ms, Is c) throws Exception { long t = System.currentTimeMillis(); while (!c.now()) { if (System.currentTimeMillis() - t > ms) return false; Thread.sleep(10); } return true; }
@@ -104,7 +105,8 @@ public final class DoomCheck {
         Thread.sleep(100); game.clear();
         Doom.start(); ok(Doom.text().equals("Starting...") && asked(1000), "parked: the guard is asked"); state("starting");
         ok("P".equals(game.poll(1, TimeUnit.SECONDS)), "it's told that the car is parked");
-        touch(4, 1, 2); ok(menus.size() == 1 && !lock.isLocked(13, 16), "not on the screen yet: the menus' touch and knob");
+        touch(4, 1, 2); ok(menus.size() == 1 && !lock.isLocked(13, 16) && !lock.isLocked(13, 17), "not on the screen yet: the menus' touch and knobs");
+        turn(17, 2); ok("null".equals(sent()), "not on the screen yet: the volume knob is the menus'");
         state("running"); Thread.sleep(600); game.clear();
         touch(3, 1, 2); ok(menus.size() == 2, "a touch that began in the menus ends there"); menus.clear();
         touch(4, 400, 240); ok("D 400 240".equals(sent()), "press"); touch(5, 400, 200); ok("M 400 200".equals(sent()), "drag"); touch(3, 400, 190); ok("U 400 190".equals(sent()), "release");
@@ -112,14 +114,15 @@ public final class DoomCheck {
         ok(menus.isEmpty(), "the menus behind see none of it");
         key(16, 1); ok("K 1 0".equals(sent()), "knob pressed"); key(16, 3); key(16, 0); ok("K 0 0".equals(sent()), "knob released");
         turn(2); ok("R 2 0".equals(sent()), "knob turned right, two clicks at once"); turn(99); ok("R 8 0".equals(sent()), "never more than 8"); turn(-1); ok("R -1 0".equals(sent()), "knob turned left"); turn(0);
-        ok(lock.isLocked(13, 16) && !lock.isLocked(13, 17) && !lock.isLocked(13, 4), "the knob, and only that, is taken from the menus");
+        turn(17, 3); ok("V 3 0".equals(sent()), "volume knob turned up: walks"); turn(17, -40); ok("V -8 0".equals(sent()), "volume knob down: walks back, never more than 8");
+        ok(lock.isLocked(13, 16) && lock.isLocked(13, 17) && !lock.isLocked(13, 4) && !lock.isLocked(13, 42), "both knobs, and only those, are taken from the menus");
         for (int k : new int[] {17, 42, 43}) { key(k, 1); key(k, 0); } ok("null".equals(sent()), "volume keys don't end it");
         Doom.start(); ok(!request.exists(), "tapped again while it runs: nothing");
         int beats = 0; game.clear(); long until = System.currentTimeMillis() + 2000; while (System.currentTimeMillis() < until) if ("P".equals(game.poll(100, TimeUnit.MILLISECONDS))) beats++;
         ok(beats >= 4 && beats <= 6, "told about twice a second: " + beats);
 
         car.updateReverseGear(true, 1); ok("Q".equals(sent()), "reverse: ends at once"); ok(text("Handbrake on first") && silent(), "... and says no more");
-        touch(4, 7, 7); touch(3, 7, 7); ok(menus.size() == 2 && !lock.isLocked(13, 16), "... the menus have touch and knob again"); menus.clear();
+        touch(4, 7, 7); touch(3, 7, 7); ok(menus.size() == 2 && !lock.isLocked(13, 16) && !lock.isLocked(13, 17), "... the menus have touch and knobs again"); menus.clear();
         car.updateReverseGear(false, 1);
         play("moving"); touch(4, 1, 1); sent(); car.updateVehicleStandstill(false, 1); ok("Q".equals(sent()), "the car moves: ends at once"); text("Handbrake on first");
         touch(3, 1, 1); ok(menus.isEmpty(), "a touch that began in the game doesn't end in the menus"); car.updateVehicleStandstill(true, 1);

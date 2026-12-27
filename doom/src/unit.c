@@ -234,6 +234,8 @@ static unsigned keys_in, keys_out;
 static int held = -1, stick, sx, sy, dx, dy, moved, step, drawn = -2, knob;
 static uint32_t since, last_tic, last_click;
 static int spin;           /* what the knob still has to turn, in mouse steps: 8192 are a full turn */
+static int walk, run;      /* the volume knob: 1 forward, -1 back, 0 standing; running */
+static uint32_t walk_until, walk_click;
 
 static void key(int pressed, int k) {
     if (keys_in - keys_out >= 64) return;
@@ -299,6 +301,33 @@ static void knob_turn(int clicks, uint32_t now) {
     spin += clicks * degrees * 8192 / 360;
 }
 
+/* the volume knob walks: each click is a few steps, turned on it keeps walking, turned fast it runs; the other way stops at once */
+#define WALK_CLICK_MS 150
+#define WALK_MAX_MS 500
+static void walk_stop(void) {
+    if (walk) key(0, walk > 0 ? KEY_UPARROW : KEY_DOWNARROW);
+    if (run) key(0, KEY_RSHIFT);
+    walk = run = 0;
+}
+
+static void knob_walk(int clicks, uint32_t now) {
+    int dir = clicks > 0 ? 1 : -1, n = abs(clicks);
+    uint32_t gap = (now - walk_click) / n;
+    walk_click = now;
+    if (walk != dir) {
+        walk_stop();
+        key(1, dir > 0 ? KEY_UPARROW : KEY_DOWNARROW);
+        walk = dir;
+        walk_until = now;
+    } else if (!run && gap < 120) {
+        key(1, KEY_RSHIFT);
+        run = 1;
+    }
+    if ((int32_t) (walk_until - now) < 0) walk_until = now;
+    walk_until += n * WALK_CLICK_MS;
+    if (walk_until - now > WALK_MAX_MS) walk_until = now + WALK_MAX_MS;
+}
+
 static void take_input(void) {
     uint32_t passed;
     while (tail != head) {
@@ -321,9 +350,15 @@ static void take_input(void) {
                 if (menuactive) for (; i.a; i.a += i.a > 0 ? -1 : 1) tap(i.a > 0 ? KEY_DOWNARROW : KEY_UPARROW);
                 else if (gamestate == GS_LEVEL && !demoplayback) knob_turn(i.a, i.at);
                 break;
+            case 'V':
+                if (i.a < -8 || i.a > 8 || !i.a) break;
+                if (menuactive) for (; i.a; i.a += i.a > 0 ? -1 : 1) tap(i.a > 0 ? KEY_DOWNARROW : KEY_UPARROW);
+                else if (gamestate == GS_LEVEL && !demoplayback) knob_walk(i.a, i.at);
+                break;
         }
     }
     if (menuactive || gamestate != GS_LEVEL) spin = 0;
+    if (walk && (menuactive || gamestate != GS_LEVEL || demoplayback || (int32_t) (DG_GetTicksMs() - walk_until) >= 0)) walk_stop();
     if (menuactive) return;
     passed = DG_GetTicksMs() - last_tic;
     if (passed < 28) return;

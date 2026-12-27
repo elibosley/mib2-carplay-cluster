@@ -78,6 +78,10 @@ ok(4 <= d[0] <= 6 and -1 <= d[1] <= 1, 'a click of the knob turns right by 5 deg
 for i in range(2): send('R 1'); time.sleep(.03)
 beat(.6); r3 = shot('3-spun'); d = turned(a, r3); ok(15 <= d <= 23, 'turned fast, the second click turns more than the first (10 or 16 degrees): %s' % d)
 ok(ammo(a) == ammo(r3), 'the weapon stays the same')
+send('V 2'); beat(1); w1 = shot('3-forward'); ok(differ(r3, w1) > .05, 'two clicks of the volume knob walk')
+beat(1); w2 = shot('3-stood'); beat(1); w2b = shot('3-still'); ok(differ(w2, w2b) < .02, 'and it stops by itself: %.3f' % differ(w2, w2b))
+send('V -2'); beat(1); w3 = shot('3-backward'); ok(differ(w2, w3) > .05, 'turned the other way: walks back')
+ok(abs(turned(w1, w3)) <= 1, 'walking does not turn: %s' % turned(w1, w3))
 drag(400, 240, 0, -100, 1.5); b = shot('4-walked'); ok(differ(a, b) > .1, 'pulled up: walks')
 drag(400, 240, 100, 0, .6); c = shot('5-turned'); ok(differ(b, c) > .1, 'pulled right: turns')
 c = shot('5-turned')        # standing still again

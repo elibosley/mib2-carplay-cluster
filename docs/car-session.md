@@ -33,7 +33,7 @@ cable in, and the phone's Wi-Fi off or CarPlay disconnected. Any card in slot 1 
    Try CarPlay look (side, icon, name: from the next connection) and Buttons.
 8. **Buttons**, phone connected: NAV, PHONE, MEDIA open CarPlay's maps, Phone, Music; held 2 seconds, the car's own.
 9. **Doom**, parked, handbrake on: the "Doom" row on the settings page. Release the handbrake: it ends by itself.
-   Knob: turn to turn, press to fire.
+   Knob: turn to turn, press to fire. Volume knob: walk forward and back (it doesn't change the volume while the game runs).
 10. **Logs after:** `wireless/unit.sh logs` and `tools/unit-ssh.sh logs`.
 
 ## Later, on its own: faster start

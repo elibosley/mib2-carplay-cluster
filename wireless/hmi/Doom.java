@@ -29,7 +29,7 @@ import org.dsi.ifc.keypanel.DSIKeyPanel;
  * lists of the factory that this adds itself to are changed on the thread that reads them.
  */
 final class Doom extends VehicleStatesListenerAdapter implements Runnable, SystemEventDispatcher, KeyLockComponent {
-    static final int PORT = 47321, KNOB = 16;
+    static final int PORT = 47321, KNOB = 16, VOLUME = 17;
     static final long BEAT_MS = 400L, CAR_MS = 3000L, START_MS = 25000L;
     private static final int ATTR_REVERSE = 20, ATTR_STANDSTILL = 22, ATTR_HANDBRAKE = 28, KEYS = 25, ENCODERS = 23;
     private static final int UNKNOWN = -1, NO = 0, YES = 1;
@@ -345,9 +345,10 @@ final class Doom extends VehicleStatesListenerAdapter implements Runnable, Syste
         menus.createAndSubmitSpeechStateEvent(a);
     }
 
-    /** The factory asks before it does anything for a key: the knob is the game's while it runs. */
+    /** The factory asks before it turns anything for a knob: both knobs are the game's while it runs (the volume knob walks;
+     *  the buttons on the steering wheel still change the volume, and pressing the volume knob still mutes). */
     public boolean isLocked(int keyboard, int key) {
-        return running && key == KNOB;
+        return running && (key == KNOB || key == VOLUME);
     }
 
     public void addListener(KeyLockComponentListener l) {
@@ -358,7 +359,7 @@ final class Doom extends VehicleStatesListenerAdapter implements Runnable, Syste
 
     /** The keys as they come from the panel, beside the factory's own listener. */
     private static final class Keys extends DSIKeyPanelAdapter {
-        private static final int VOLUME = 17, WHEEL_LOUDER = 42, WHEEL_QUIETER = 43;
+        private static final int WHEEL_LOUDER = 42, WHEEL_QUIETER = 43;
         private final Doom d;
 
         Keys(Doom d) {
@@ -375,7 +376,9 @@ final class Doom extends VehicleStatesListenerAdapter implements Runnable, Syste
         }
 
         public void updateEncoder2(int keyboard, int key, int steps, int time, int valid) {
-            if (d.running && valid == 1 && key == KNOB && steps != 0) d.tell("R", Math.max(-8, Math.min(8, steps)), 0);
+            if (!d.running || valid != 1 || steps == 0) return;
+            if (key == KNOB) d.tell("R", Math.max(-8, Math.min(8, steps)), 0);
+            else if (key == VOLUME) d.tell("V", Math.max(-8, Math.min(8, steps)), 0);
         }
     }
 }

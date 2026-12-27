@@ -10,10 +10,11 @@ It isn't needed by, and doesn't change, the arrows or wireless CarPlay. **Not tr
 | | |
 |---|---|
 | Move and turn | put a finger on the picture and pull; the further, the faster. The menu knob turns too: 5 degrees for a slow click, up to 16 when it's spun |
+| Walk | the volume knob: up walks forward, down walks back; a few steps a click, turned on it keeps walking, turned fast it runs. While the game runs it doesn't change the volume (the steering wheel buttons still do, and pressing it still mutes) |
 | Fire | short tap on the picture, FIRE, or press the menu knob |
 | Other weapon | GUN |
 | Doors and switches | OPEN |
-| Menus | MENU; pull up or down to move, tap to choose. The knob works too |
+| Menus | MENU; pull up or down to move, tap to choose. The knobs work too |
 | Stop | EXIT, or any button of the car except the volume. The game is kept: Load Game, last line |
 
 It ends by itself as soon as the car rolls, goes into reverse or the handbrake is released, because the menus, and a reversing camera,
