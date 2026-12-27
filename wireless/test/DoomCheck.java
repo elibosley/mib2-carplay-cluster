@@ -71,7 +71,7 @@ public final class DoomCheck {
             (m, x) -> m.getName().equals("getDsiProxy") ? proxy : m.getName().equals("getKeyLockManager") ? lock : null));
         InputManagerImpl input = new InputManagerImpl();
         input.registerInputDevice(new TouchInputDeviceImpl((de.vw.mib.asl.framework.api.dsiproxy.DSIProxy) proxy));
-        Object bundles = stub(ServiceManager.class.getDeclaredField("bundleContext").getType(), (m, x) -> m.getName().equals("getService") ? input : null);
+        Object bundles = stub(ServiceManager.class.getDeclaredField("bundleContext").getType(), (m, x) -> { if (m.getName().equals("getService") && x[0] == null) throw new NullPointerException(); return null; });   // as on the unit: the registry finds nothing
         set(ServiceManager.class, "bundleContext", bundles);
 
         ok(!Doom.installed("/mnt/persist/wlcp"), "not installed");

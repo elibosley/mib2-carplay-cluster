@@ -173,6 +173,14 @@ ed('patcher/TestMenuHookPatch.java',
             check(at < matchPos[next] && (next == 0 || at > matchPos[next - 1]),
                     hook + " right before factory instruction " + next + " of " + stock.name);"""))
 
+# ---- a scrolling page of the extension without a note: the rows get the whole panel (the note line under them is empty, and at
+# 800x480 only 4.6 rows showed above it; car 2026-12-27)
+ed(SRC+'SettingsPage.java',
+   ('        int listHeight = scrolling ? SCROLL_HEIGHT : Math.max(shown, 1) * ROW_PITCH;',
+    '        boolean noteWanted = !extMode || ext.note != null && ext.note.length() > 0;\n'
+    '        int listHeight = scrolling ? (noteWanted ? SCROLL_HEIGHT : PANEL_HEIGHT) : Math.max(shown, 1) * ROW_PITCH;'),
+   ('int noteY = (scrolling ? SCROLL_HEIGHT : shown * ROW_PITCH) + 12;', 'int noteY = (scrolling ? listHeight : shown * ROW_PITCH) + 12;'))
+
 # ---- the project's page tests, on a view of this size, with the companion's rows as the page's own
 f = root+TST+'TestUi.java'; t = open(f).read()
 for a,b in (('1280, 640','800, 480'), ('Tree small = tree("SMI_SETUP_MAIN", 800, 480','Tree small = tree("SMI_SETUP_MAIN", 1280, 640'), ('800x480 canvas refused','1280x640 canvas refused'),
@@ -191,6 +199,9 @@ for a,b in (('1280, 640','800, 480'), ('Tree small = tree("SMI_SETUP_MAIN", 800,
 ''')):
     if a not in t: raise SystemExit('TestUi.java: not found: '+a)
     t = t.replace(a,b)
+a = 'list.get_height() == SettingsPage.SCROLL_HEIGHT && list.get_itemCount() == 13, "api 2: 13 rows in a scrolling list")'
+assert t.count(a) == 1
+t = t.replace(a, 'list.get_height() == SettingsPage.PANEL_HEIGHT && list.get_itemCount() == 13 && !page.noteVisible(), "api 2: 13 rows, no note: scrolling over the whole panel")')
 open(f,'w').write(t)
 # this firmware has no such service, and no setup(): init() does its work
 ed(TST+'HostRuntime.java', ('"speller",\n            "widgets.speller"}','"speller"}'),

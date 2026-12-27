@@ -2,24 +2,20 @@
 package com.wlcp.hmi;
 
 import de.vw.mib.asl.framework.api.dsiproxy.DSIProxy;
-import de.vw.mib.asl.framework.internal.framework.ServiceManager;
 import de.vw.mib.asl.internal.impl.system.SystemServicesProvider;
 import de.vw.mib.asl.internal.impl.system.VehicleStatesListenerAdapter;
 import de.vw.mib.asl.internal.system.abtfeatures.DSIKeyPanelAdapter;
 import de.vw.mib.asl.internal.system.keypanel.lock.components.KeyLockComponent;
 import de.vw.mib.asl.internal.system.keypanel.lock.components.KeyLockComponentListener;
-import de.vw.mib.input.devices.TouchInputDevice;
-import de.vw.mib.input.devices.TouchInputDeviceListener;
+import de.vw.mib.event.dispatcher.GestureEventDispatcher;
 import java.io.File;
 import java.io.FileOutputStream;
-import java.lang.reflect.Field;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.InetAddress;
 import org.dsi.ifc.base.DSIListener;
 import org.dsi.ifc.generalvehiclestates.DSIGeneralVehicleStates;
 import org.dsi.ifc.keypanel.DSIKeyPanel;
-import org.osgi.framework.ServiceReference;
 
 /**
  * Doom (doom/ in the repository) from the menu's side. The game is a program of its own, whose window lies over the menus while it
@@ -31,7 +27,7 @@ import org.osgi.framework.ServiceReference;
  * Nothing of this is set up before the first game is asked for. What the car reports comes on the factory's thread, and so the two
  * lists of the factory that this adds itself to are changed on the thread that reads them.
  */
-final class Doom extends VehicleStatesListenerAdapter implements Runnable, TouchInputDeviceListener, KeyLockComponent {
+final class Doom extends VehicleStatesListenerAdapter implements Runnable, GestureEventDispatcher, KeyLockComponent {
     static final int PORT = 47321, KNOB = 16;
     static final long BEAT_MS = 400L, CAR_MS = 3000L, START_MS = 25000L;
     private static final int ATTR_REVERSE = 20, ATTR_STANDSTILL = 22, ATTR_HANDBRAKE = 28, KEYS = 25, ENCODERS = 23;
@@ -43,7 +39,9 @@ final class Doom extends VehicleStatesListenerAdapter implements Runnable, Touch
     private volatile int stands = UNKNOWN, brake = UNKNOWN, reverse = UNKNOWN;
     private volatile boolean hooked, playing, running, stop;
     private volatile String why;
-    private TouchInputDeviceListener factory;       // where the touches went before
+    /** The touch events of the menus, as their input manager hands them on (InputManagerImpl.TouchInputDeviceHandler). */
+    private static final int EV_RELEASE = 0, EV_TAP = 2, EV_DRAG = 3, EV_PRESS = 11;
+    private GestureEventDispatcher menus;           // where the touches went before
     private boolean finger;                         // this touch began in the game
     private boolean broken;
     private DatagramSocket out;
@@ -206,33 +204,17 @@ final class Doom extends VehicleStatesListenerAdapter implements Runnable, Touch
     }
 
     // ---- touches and keys
-    private static Object get(Object owner, String field) throws Exception {
-        Field f = owner.getClass().getDeclaredField(field);
-        f.setAccessible(true);
-        return f.get(owner);
-    }
-
     /** Each step says what it is, so that a failure in the car names the call that failed. Touches are needed; the knob and the
-     * buttons are not: without them the car's own data still ends the game (moving, reverse, handbrake off). */
+     * buttons are not: without them the car's own data still ends the game (moving, reverse, handbrake off).
+     * The touches: every one goes from the input manager to the one dispatcher in a public field of its bundle; this takes its
+     * place and hands on everything that isn't the game's. (Looking the input manager up in the service registry finds nothing
+     * on the unit, car 2026-12-27.) */
     private void hook() {
-        TouchInputDevice panel = null;
-        String step = "the input manager";
+        String step = "the touches";
         try {
-            ServiceReference ref = ServiceManager.bundleContext.getServiceReference("de.vw.mib.input.InputManager");
-            step = "the input manager's service";
-            Object manager = ServiceManager.bundleContext.getService(ref);
-            step = "the touch panel";
-            panel = (TouchInputDevice) get(manager, "touchInputDevice");
-            factory = (TouchInputDeviceListener) get(manager, "touchInputDeviceHandler");
-            if (panel == null || factory == null) throw new IllegalStateException("none");
-            step = "taking the touches";
-            panel.removeInputDeviceListener(factory);
-            try {
-                panel.addInputDeviceListener(this);
-            } catch (RuntimeException e) {
-                panel.addInputDeviceListener(factory);
-                throw e;
-            }
+            menus = de.vw.mib.input.internal.ServiceManager.eventDispatcher;
+            if (menus == null) throw new IllegalStateException("no dispatcher");
+            de.vw.mib.input.internal.ServiceManager.eventDispatcher = this;
         } catch (Throwable t) {
             broken = true;
             note(new StringBuffer("no touches (").append(step).append("): ").append(t.toString()).toString());
@@ -252,22 +234,22 @@ final class Doom extends VehicleStatesListenerAdapter implements Runnable, Touch
         hooked = true;
     }
 
-    public int getType() {
-        return factory == null ? 0 : factory.getType();
-    }
-
-    public void updateTouchInput(int gesture, int fingers, int x, int y, int a, int b, int time) {
-        if (gesture == GESTURE_PRESS) finger = running;
+    public void createAndSubmitTouchEvent(int type, int x, int y, int z, int a, int b, int time) {
+        if (type == EV_PRESS) finger = running;
         if (!finger) {
-            factory.updateTouchInput(gesture, fingers, x, y, a, b, time);
+            menus.createAndSubmitTouchEvent(type, x, y, z, a, b, time);
             return;
         }
-        if (gesture == GESTURE_PRESS) tell("D", x, y);
-        else if (gesture == GESTURE_DRAG) tell("M", x, y);
-        else if (gesture == GESTURE_RELEASE || gesture == GESTURE_TAP) {
+        if (type == EV_PRESS) tell("D", x, y);
+        else if (type == EV_DRAG) tell("M", x, y);
+        else if (type == EV_RELEASE || type == EV_TAP) {
             finger = false;
             tell("U", x, y);
         }
+    }
+
+    public void createAndSubmitProximityEvent(int a, int b, int c, float d, float e, float f, float g, float h, int i) {
+        menus.createAndSubmitProximityEvent(a, b, c, d, e, f, g, h, i);
     }
 
     /** The factory asks before it does anything for a key: the knob is the game's while it runs. */
