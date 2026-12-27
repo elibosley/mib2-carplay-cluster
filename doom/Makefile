@@ -13,16 +13,16 @@ $(DL)/ok:
 	@echo "the game is missing: run make -C doom fetch" >&2; exit 1
 $(OUT)/src.ok: $(DL)/ok patch.py
 	rm -rf $(OUT)/src && mkdir -p $(OUT)/src && cp $(DL)/doomgeneric/doomgeneric/*.[ch] $(OUT)/src/ && python3 -I patch.py $(OUT)/src && touch $@
-$(OUT)/doom: $(OUT)/src.ok build.sh sources.txt libc-names.txt src/unit.c src/unit.h src/start.c $(wildcard include/*.h include/sys/*.h)
+$(OUT)/doom: $(OUT)/src.ok build.sh sources.txt libc-names.txt src/unit.c src/sound.c src/unit.h src/start.c $(wildcard include/*.h include/sys/*.h)
 	$(RUN) mibdev sh /d/build.sh > $(OUT)/build.txt 2>&1 || { tail -30 $(OUT)/build.txt; exit 1; }
 	@tail -1 $(OUT)/build.txt
 # the unit's own program under qemu, and the same sources here with memory checks
 unit: $(OUT)/doom
 	@$(RUN) mibdev sh /d/test/unit.sh > $(OUT)/t-unit.txt 2>&1 || { tail -20 $(OUT)/t-unit.txt; exit 1; }; tail -1 $(OUT)/t-unit.txt
-$(OUT)/doom-host: $(OUT)/src.ok sources.txt test/host.sh test/fake.c src/unit.c src/unit.h
+$(OUT)/doom-host: $(OUT)/src.ok sources.txt test/host.sh test/fake.c test/fake_nva.c src/unit.c src/sound.c src/unit.h
 	@$(RUN) mibwl sh /d/test/host.sh > $(OUT)/t-host.txt 2>&1 || { tail -20 $(OUT)/t-host.txt; exit 1; }
 host: $(OUT)/doom-host
-	@$(RUN) mibwl python3 -I /d/test/play.py host /out/doom-host > $(OUT)/t-host.txt 2>&1 || { head -40 $(OUT)/t-host.txt; exit 1; }; tail -1 $(OUT)/t-host.txt
+	@$(RUN) -e DOOM_SOUND_LIBRARY=/out/fake-nva-host.so mibwl python3 -I /d/test/play.py host /out/doom-host > $(OUT)/t-host.txt 2>&1 || { head -40 $(OUT)/t-host.txt; exit 1; }; tail -1 $(OUT)/t-host.txt
 demo-1 demo-2 demo-3: demo-%: $(OUT)/doom-host
 	@$(RUN) mibwl python3 -I /d/test/play.py demos /out/doom-host demo$* > $(OUT)/t-demo$*.txt 2>&1 || { head -40 $(OUT)/t-demo$*.txt; exit 1; }; tail -1 $(OUT)/t-demo$*.txt
 # the start script, and the wireless guard that starts it

@@ -18,6 +18,7 @@
 #include "doomgeneric.h"
 #include "doomkeys.h"
 #include "doomstat.h"
+#include "i_sound.h"
 #include "unit.h"
 
 #define W 800
@@ -247,6 +248,7 @@ static void choose(void) { tap(menuactive ? KEY_ENTER : gamestate == GS_LEVEL &&
 
 static void leave(void) {
     G_KeepGame();
+    I_ShutdownSound();              /* the car's audio back at once */
     window_close();
     exit(0);
 }

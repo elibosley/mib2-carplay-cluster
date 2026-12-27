@@ -7,7 +7,8 @@
 D=/mnt/persist/wlcp/doom
 R=/ramdisk/wlcp
 L=$R/doom.log
-export LD_LIBRARY_PATH=/eso/lib:/armle/lib:/root/lib-target:/armle/lib/dll
+# the last one: the audio library (src/sound.c) and what it needs, as for the wireless receiver
+export LD_LIBRARY_PATH=/eso/lib:/armle/lib:/root/lib-target:/armle/lib/dll:/mnt/app/armle/usr/lib
 export IPL_CONFIG_DIR=/etc/eso/production
 state() { echo "$1" > $R/doom.state.new && mv -f $R/doom.state.new $R/doom.state; }
 front() { /eso/bin/apps/dmdt sc 0 -9 >> $L 2>&1; }

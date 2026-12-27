@@ -41,6 +41,14 @@ make -C doom -j3        # OrbStack or Docker, the images of the other parts
 
 What only the car can show: whether the picture appears, how fast it is, and whether the car reports standstill and handbrake there.
 
+## Sound
+
+The sound effects play on the unit's alert channel (`ANN3`), as CarPlay's navigation prompts do with the wireless receiver
+(`src/sound.c`): the game asks the menus to lower the car's audio, plays, and gives it back 1.5 s after the last sound (at once when
+the game ends). This needs a phone on wireless CarPlay, since the menus only lower the audio for it. Without one, the game is
+silent and plays on. `/ramdisk/wlcp/doom.log` says what happened (`sound: ...`). No music yet.
+The check uses a stand-in for the unit's audio library (`test/fake_nva.c`). Whether the car really plays it is still to be tried there.
+
 ## Putting it on the unit
 
 `wireless/update-card.sh` puts it on the card when it has been built. The program (400 KB) goes to `/mnt/persist/wlcp/doom`, and is tried

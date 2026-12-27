@@ -13,13 +13,13 @@ INC="-nostdinc -isystem /d/include -isystem $($CC -print-file-name=include) -I/s
 [ "$(ls $O | wc -l)" = 0 ]
 cd $O
 for f in $GAME; do echo $f; done | xargs -P 6 -n 12 $CC $ARM $DEFS $INC -ffreestanding -w -Werror=implicit-function-declaration -c
-$CC $ARM $DEFS $INC -ffreestanding -Wall -Wextra -c /d/src/unit.c /d/src/start.c
+$CC $ARM $DEFS $INC -ffreestanding -Wall -Wextra -c /d/src/unit.c /d/src/sound.c /d/src/start.c
 # the unit's libraries, for the linker only: names without content; and the same list of libraries as loadandshowimage
 cd /out/stub
 lib() { n=$1; shift; { for s in "$@"; do case $s in =*) echo "int ${s#=}[64];" ;; *) echo "void $s(void) {}" ;; esac; done; } > s.c
     $CC -marm -mfloat-abi=soft -shared -nostdlib -fPIC -fno-builtin -w -Wl,-soname,$n -o $n s.c; }
 lib libc.so.3 $(cat /d/libc-names.txt)
-lib libsocket.so.3 socket bind recv
+lib libsocket.so.3 socket bind recv sendto
 fn() { grep -oE "\b$1[A-Za-z0-9]+ *\(" /d/src/unit.h | tr -d ' (' | sort -u; }
 lib libKD.so $(fn kd); lib libEGL.so $(fn egl); lib libGLESv2.so $(fn gl)
 NV="libnvrm.so libnvrm_graphics.so libnvos.so libnvwsi.so libnvcwm.so libnvddk_2d_v2.so libnvdc.so"

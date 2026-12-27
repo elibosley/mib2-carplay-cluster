@@ -86,10 +86,16 @@ struct sockaddr_in { uint8_t sin_len, sin_family; uint16_t sin_port; struct in_a
 struct sockaddr;
 int socket(int, int, int), bind(int, const struct sockaddr *, unsigned);
 ssize_t recv(int, void *, size_t, int);
+ssize_t sendto(int, const void *, size_t, int, const struct sockaddr *, unsigned);
 typedef struct { uint32_t bits[8]; } fd_set;
 #define FD_ZERO(s) memset((s), 0, sizeof *(s))
 #define FD_SET(n, s) ((s)->bits[(n) / 32] |= 1u << (n) % 32)
 int select(int, fd_set *, fd_set *, fd_set *, struct timeval *);
+
+/* dlfcn.h: the unit's audio library is loaded when it's there */
+#define RTLD_NOW 2
+void *dlopen(const char *, int), *dlsym(void *, const char *);
+char *dlerror(void);
 
 /* pthread.h */
 typedef int pthread_t;

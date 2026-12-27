@@ -16,7 +16,7 @@ cp /d/unit/run.sh $D/
 game 'touch $1; sleep 2; echo "$(cat /ramdisk/wlcp/doom.state) while playing" >> /tmp/calls'
 play; ok '[ "$(s)" = nogame ] && [ ! -e /tmp/calls ]' "no card: says so, starts nothing"
 : > $SD/freedoom1.wad; play
-printf 'game %s/doom.ready -iwad %s/freedoom1.wad -config %s/doom.cfg in %s, /eso/lib:/armle/lib:/root/lib-target:/armle/lib/dll\ndmdt sc 0 -9 [starting] /etc/eso/production\nrunning while playing\ndmdt sb 0 [running] /etc/eso/production\n' $R $SD $D $D > /tmp/want
+printf 'game %s/doom.ready -iwad %s/freedoom1.wad -config %s/doom.cfg in %s, /eso/lib:/armle/lib:/root/lib-target:/armle/lib/dll:/mnt/app/armle/usr/lib\ndmdt sc 0 -9 [starting] /etc/eso/production\nrunning while playing\ndmdt sb 0 [running] /etc/eso/production\n' $R $SD $D $D > /tmp/want
 ok 'sort /tmp/want > /tmp/a; sort /tmp/calls | diff - /tmp/a && [ "$(tail -1 /tmp/calls)" = "$(tail -1 /tmp/want)" ] && [ "$(s)" = ended ] && [ ! -s /tmp/screen ]' "plays: the window to the front, then the menus back"
 : > $SD/DOOM.WAD; play; ok 'grep -q "iwad $SD/DOOM.WAD" /tmp/calls' "your own game goes first"; rm $SD/DOOM.WAD
 rm $SD/*; : > $D/doom1.wad; play; ok 'grep -q "iwad $D/doom1.wad" /tmp/calls' "game data on the unit"; rm $D/doom1.wad; : > $SD/freedoom1.wad

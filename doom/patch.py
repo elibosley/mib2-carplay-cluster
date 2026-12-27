@@ -19,6 +19,8 @@ ed('m_menu.c', ('\tsavegamestrings[choice][0] = 0;', '\tM_snprintf(savegamestrin
 ed('r_segs.c', ('finetangent[angle]', 'finetangent[angle & (FINEANGLES / 2 - 1)]'))
 # two turns between two steps of the game add up; the original keeps only the last, and a click of the knob would get lost
 ed('g_game.c', ('mousex = ev->data2*(mouseSensitivity+5)/10;', 'mousex += ev->data2*(mouseSensitivity+5)/10;'))
+# the sound effects go to the car (src/sound.c)
+ed('i_sound.c', ('static sound_module_t *sound_modules[] = \n{\n', 'extern sound_module_t unit_sound_module;\nstatic sound_module_t *sound_modules[] = \n{\n    &unit_sound_module,\n'))
 # src/unit.c wants to know which step of the game it is
 ed('d_loop.c', ('static int maketic;', 'int maketic;'))
 # leaving the game, for whatever reason, keeps it as the last of the saved games
