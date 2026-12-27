@@ -15,14 +15,29 @@ import de.vw.mib.widgets.ui.ContainerUI;
 public final class CardUI extends ContainerUI {
     private final ScenePainter painter = new ScenePainter();
     private final Scene scene = new Scene();
+    private boolean whole;
+
+    /** The card over the whole widget, without the gap between list rows (the home screen's tiles). */
+    public CardUI whole() {
+        whole = true;
+        return this;
+    }
 
     public void paint(Graphics3D g, ViewModel view, WidgetModel widget, Rectangle a, Rectangle b, float alpha) {
         WidgetModel w = widget != null ? widget : getWidget();
         if (w == null) {
             return;
         }
-        scene.clear().row(w.get_width(), w.get_height(), pressed(w));
-        painter.paint(g, scene, alpha);
+        try {
+            if (whole) {
+                scene.clear().card(0, 0, w.get_width(), w.get_height(), pressed(w));
+            } else {
+                scene.clear().row(w.get_width(), w.get_height(), pressed(w));
+            }
+            painter.paint(g, scene, alpha);
+        } catch (Throwable t) {
+            // a card not drawn is better than a screen that ends
+        }
         super.paint(g, view, widget, a, b, alpha);
     }
 

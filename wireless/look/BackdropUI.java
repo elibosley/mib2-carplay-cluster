@@ -25,7 +25,11 @@ public final class BackdropUI extends ContainerUI {
         if (w != null && !own) {
             scene.clear().rect(0, 0, w.get_width(), w.get_height(), Look.BACKGROUND);
         }
-        painter.paint(g, scene, alpha);
+        try {
+            painter.paint(g, scene, alpha);
+        } catch (Throwable t) {
+            // as CardUI: never end the screen
+        }
         super.paint(g, view, widget, a, b, alpha);
     }
 

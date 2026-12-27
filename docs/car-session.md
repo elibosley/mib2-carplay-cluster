@@ -33,6 +33,9 @@ cable in, and the phone's Wi-Fi off or CarPlay disconnected. Any card in slot 1 
    Try CarPlay look (side, icon, name: from the next connection) and Buttons.
    New look: `wireless/unit.sh style settings on`, restart, open the page again: cards instead of grey bars.
    `style off` and a restart put it back.
+   Home: `wireless/unit.sh style home on`, restart, press MENU: the tiles in three columns on the right, the next turn
+   and now playing on the left. Try a tile, the knob, and swiping to the next page. Then `wireless/unit.sh logs`
+   (`HOME_ATTACHED` in the settings page's log).
 8. **Buttons**, phone connected: NAV, PHONE, MEDIA open CarPlay's maps, Phone, Music; held 2 seconds, the car's own.
 9. **Doom**, parked, handbrake on: the "Doom" row on the settings page. Release the handbrake: it ends by itself.
    Knob: turn to turn, press to fire. Volume knob: walk forward and back (it doesn't change the volume while the game runs).

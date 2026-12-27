@@ -73,7 +73,9 @@ public final class SettingsCheck {
                     f.setAccessible(true); if (f.get(null) == null) f.set(null, stub(f.getType()));
                 }
     }
-    static AbstractViewHandler view(String res) throws Exception {
+    static AbstractViewHandler view(String res) throws Exception { return view(res, "Ssm_5458"); }
+    /** A view of viewhandler.zip by its class name, built with the unit's own tree builder. */
+    static AbstractViewHandler view(String res, String name) throws Exception {
         b = ByteBuffer.wrap(Files.readAllBytes(Paths.get(res))).order(ByteOrder.LITTLE_ENDIAN);
         Object[] all = new Object[b.getInt()]; for (int i = 0; i < all.length; i++) all[i] = item();
         String t = "de.vw.mib.view.internal.treebuilder.", g = "generated.de.vw.mib.view.internal.";
@@ -81,7 +83,7 @@ public final class SettingsCheck {
         Constructor<?> k = Class.forName(t + "WidgetTreeBuilderImpl").getConstructors()[0];
         Object builder = k.newInstance(data, Class.forName(g + "WidgetFactoryImpl").newInstance(), Class.forName(g + "ControllerFactoryImpl").newInstance(),
             Class.forName(g + "UIFactoryImpl").newInstance(), stub(k.getParameterTypes()[4]));
-        AbstractViewHandler h = (AbstractViewHandler) Class.forName(g + "Ssm_5458").newInstance();
+        AbstractViewHandler h = (AbstractViewHandler) Class.forName(g + name).newInstance();
         h.postConstructor((ViewHandlerServices) services(builder), (ViewHandlerAppServices) stub(ViewHandlerAppServices.class));
         h.create();
         return h;

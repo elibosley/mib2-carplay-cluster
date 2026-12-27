@@ -19,8 +19,8 @@ LIBS = libwlcp_bthook.so libwlcp_bthook_probe.so libwlcp_bthook_reg.so libwlcp_b
 EMU = log probe arm register bridge old changed
 STAMP = 202612181200
 
-.PHONY: check image fetch firmware hook-host hmi ui page buttons doom crosscheck thunk $(EMU:%=emu-%) route look newlook jar drive card-quick card-full package sim sim-ksh sim-mksh rescue rescue-ksh rescue-mksh update update-ksh update-mksh mac clean
-check: hook-host hmi ui page buttons doom crosscheck thunk $(EMU:%=emu-%) route look newlook drive card-quick sim rescue update mac
+.PHONY: check image fetch firmware hook-host hmi ui page buttons doom crosscheck thunk $(EMU:%=emu-%) route look newlook home jar drive card-quick card-full package sim sim-ksh sim-mksh rescue rescue-ksh rescue-mksh update update-ksh update-mksh mac clean
+check: hook-host hmi ui page buttons doom crosscheck thunk $(EMU:%=emu-%) route look newlook home drive card-quick sim rescue update mac
 	@echo "WIRELESS CHECKS PASSED"
 
 image:
@@ -114,7 +114,7 @@ drive: jar
 	done
 
 # the settings page from that jar in the unit's own App-Connect settings view, with the unit's memory limit
-$(FW)/setupview.jar $(FW)/widgetfactory.res:
+$(FW)/setupview.jar $(FW)/homeview.jar $(FW)/widgetfactory.res:
 	@echo "$@ is missing: run make firmware in $(ROOT) again" >&2; exit 1
 page: jar $(FW)/setupview.jar $(FW)/widgetfactory.res
 	$(DOCKER) -v $(OUT):/out:ro -v $(FW):/fw:ro $(J9) java -Xmx46m -Xverify:all -Xbootclasspath/p:/out/cpnav-cluster-wireless.jar \
@@ -128,6 +128,11 @@ buttons: jar
 	@tail -1 $(OUT)/buttons.txt
 
 # the menu's side of Doom from that jar, with the unit's own touch panel, input manager and key lock
+# the home screen of the new look in the unit's own MENU grid view
+home: jar $(FW)/homeview.jar $(FW)/widgetfactory.res
+	$(DOCKER) -v $(OUT):/out:ro -v $(FW):/fw:ro $(J9) java -Xmx46m -Xverify:all -Xbootclasspath/p:/out/cpnav-cluster-wireless.jar \
+		-Xbootclasspath/a:/fw/lsd.jar:/fw/setupview.jar:/fw/homeview.jar:/out/jartest com.pmcp.ui.HomeCheck /fw/widgetfactory.res > $(OUT)/home.txt 2>&1 || { tail -20 $(OUT)/home.txt; exit 1; }
+	@echo "home screen in the unit's grid view, $$(tail -1 $(OUT)/home.txt)"
 newlook: jar test/LookCheck.java
 	mkdir -p $(OUT)/newlook
 	$(DOCKER) -v $(OUT):/out -v $(FW):/fw:ro $(J9) java -Djava.awt.headless=true -Xverify:all -Xbootclasspath/p:/out/cpnav-cluster-wireless.jar -Xbootclasspath/a:/fw/lsd.jar:/out/jartest \

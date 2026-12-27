@@ -230,7 +230,7 @@ remove)
     rm -rf $LEVELS
     /bin/ksh $PKG/wlcp/wlcp.sh wl-uninstall
     rc=$?
-    [ $rc = 0 ] && rm -f $P/BT_LEVEL $P/BT_PROVEN $P/WL_JAR $P/HMI_DISABLED $P/SETTINGS_PAGE $P/SETTINGS_PAGE_TRY $P/STYLE
+    [ $rc = 0 ] && rm -f $P/BT_LEVEL $P/BT_PROVEN $P/WL_JAR $P/HMI_DISABLED $P/SETTINGS_PAGE $P/SETTINGS_PAGE_TRY $P/STYLE $P/HOME_TRY
     readonly_again
     [ $rc = 0 ] || { say "STOP: the factory Bluetooth program was not put back, see above."; exit 1; }
     say "Removed. Restart the unit: hold the power button about 10 seconds." ;;
@@ -302,7 +302,8 @@ style)
         " ") say "new look: ${old:-off}"; exit 0 ;;
         "off ") rm -f $P/STYLE; [ ! -e $P/STYLE ] || die "the switch could not be removed"
             flush; say "Every screen as the factory has it, from the next restart (hold the power button about 10 seconds)."; exit 0 ;;
-        "settings on"|"home on"|"media on") for w in $old; do [ $w = $2 ] || new="$new $w"; done; new="$new $2" ;;
+        "settings on"|"home on"|"media on") for w in $old; do [ $w = $2 ] || new="$new $w"; done; new="$new $2"
+            [ $2 != home ] || rm -f $P/HOME_TRY ;;     # on also forgets an earlier failure, as page on
         "settings off"|"home off"|"media off") for w in $old; do [ $w = $2 ] || new="$new $w"; done ;;
         "accent red"|"accent blue"|"accent white"|"accent green")
             for w in $old; do case $w in red|blue|white|green) ;; *) new="$new $w" ;; esac; done; new="$new $3" ;;
@@ -311,7 +312,7 @@ style)
     new=${new# }
     if [ -z "$new" ]; then rm -f $P/STYLE; else echo "$new" > $P/STYLE.new && mv -f $P/STYLE.new $P/STYLE; fi || die "the switch could not be written"
     flush
-    case "$2" in home|media) [ $3 = off ] || say "NOTE: the $2 screen is not built yet (docs/look.md); this only keeps the switch." ;; esac
+    case "$2" in media) [ $3 = off ] || say "NOTE: the media screen is not built yet (docs/look.md); this only keeps the switch." ;; esac
     say "new look: ${new:-off}, from the next restart (hold the power button about 10 seconds)." ;;
 status)
     say "level: $(level_of)"
@@ -327,6 +328,7 @@ status)
     elif [ -e $P/SETTINGS_PAGE_TRY ]; then say "settings page on the screen: open right now, or it ended badly and stays off (wl.sh page on tries again)"
     else say "settings page on the screen: on"; fi
     say "new look: $(cat $P/STYLE 2>/dev/null || echo off)"
+    [ ! -e $P/HOME_TRY ] || say "new look home screen: open right now, or it ended badly and stays off (style home on tries again)"
     /bin/ksh $PKG/wlcp/wlcp.sh wl-status ;;
 *)
     say "usage: wl.sh install | level NAME | off | on | remove | status | name NAME MAKE [MODEL] | phones default|all | look drive|icon|name VALUE | button nav|phone|media carplay|last|car | page on|off | style SCREEN on|off"

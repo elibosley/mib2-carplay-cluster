@@ -304,3 +304,41 @@ ed('patcher/PatchMenuHook.java',
    ('''    static final String HELPER_PACKAGE = "com/pmcp/ui/";''',
     '''    static final String HELPER_PACKAGE = "com/pmcp/ui/";
     static final String LOOK_PACKAGE = "com/wlcp/look/";'''))
+# ---- the new look, step 2: the home screen (wireless/look/HomeScreen.java) through the same hooks, for every view, first,
+# whatever the settings page does; it switches itself on and off (style home on, HMI_DISABLED, pmcp-ui-off, HOME_TRY)
+ed(SRC+'MenuHook.java',
+   ('''    public static void attach(AbstractViewHandler handler) {
+        try {
+            if (disabled) {''', '''    public static void attach(AbstractViewHandler handler) {
+        if (com.wlcp.look.HomeScreen.out == null) {
+            com.wlcp.look.HomeScreen.out = new HomeLog();
+        }
+        com.wlcp.look.HomeScreen.attach(handler);
+        try {
+            if (disabled) {'''),
+   ('''    public static void refresh(AbstractViewHandler handler) {
+        lastActive = handler;
+''', '''    public static void refresh(AbstractViewHandler handler) {
+        lastActive = handler;
+        com.wlcp.look.HomeScreen.refresh(handler);
+'''),
+   ('''    public static void detach(AbstractViewHandler handler) {
+''', '''    public static void detach(AbstractViewHandler handler) {
+        com.wlcp.look.HomeScreen.detach(handler);
+'''),
+   ('''    public static void failure(AbstractViewHandler handler, RuntimeException error) {
+''', '''    public static void failure(AbstractViewHandler handler, RuntimeException error) {
+        com.wlcp.look.HomeScreen.failure(handler);
+'''),
+   ('''    private MenuHook() {
+    }
+''', '''    private MenuHook() {
+    }
+
+    /** The home screen's log lines into ours. */
+    private static final class HomeLog implements com.wlcp.look.HomeScreen.Log {
+        public void line(String line) {
+            UiLog.log(line);
+        }
+    }
+'''))

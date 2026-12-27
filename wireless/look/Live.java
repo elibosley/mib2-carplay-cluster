@@ -1,0 +1,191 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+package com.wlcp.look;
+
+import java.io.File;
+import java.io.FileInputStream;
+
+/** The live data of the home screen (docs/look.md), read when the screen asks, on the HMI thread; cheap enough for once a
+ *  second. Nothing here can throw: what can't be read is shown as unknown.
+ *
+ *  The next turn comes from the same file as the arrows between the dials: /ramdisk/pps/cpnav/rg, written by libcpnav for a
+ *  phone on the cable and by WirelessRoute for one over Wi-Fi (the format is in cluster/overlay/src/cpnav/RgParser.java,
+ *  read here again so this package needs nothing from the cluster jar). Now playing is the factory's own current track, the
+ *  one its media screen shows. Java 1.2 only. */
+public final class Live {
+    static String rgFile = "/ramdisk/pps/cpnav/rg";
+    /** an older file is a route that ended without saying so (as RouteTracker.STALE_MS) */
+    static final long STALE_MS = 30000L;
+
+    private Live() {
+    }
+
+    /** Fills d with the next turn and now playing; true when something changed since the last call with the same d. */
+    public static boolean read(Home.Data d) {
+        String before = key(d);
+        route(d, System.currentTimeMillis());
+        track(d);
+        return !before.equals(key(d));
+    }
+
+    private static String key(Home.Data d) {
+        return new StringBuffer().append(d.turnKnown).append('|').append(d.turnAngle).append('|').append(d.turnDistance)
+                .append('|').append(d.turnStreet).append('|').append(d.arrival).append('|').append(d.title).append('|')
+                .append(d.artist).toString();
+    }
+
+    static void route(Home.Data d, long now) {
+        d.turnKnown = false;
+        d.turnDistance = d.turnStreet = d.arrival = "";
+        File f = new File(rgFile);
+        if (!f.exists() || now - f.lastModified() > STALE_MS) {
+            return;
+        }
+        byte[] b = read(f, 4096);
+        if (b == null) {
+            return;
+        }
+        String text = utf8(b);
+        int state = (int) number(value(text, "state"), -1);
+        if (state != 1 && state < 3) {
+            return;
+        }
+        long next = number(value(text, "dist_next"), -1), dest = number(value(text, "dist_dest"), -1),
+                seconds = number(value(text, "time_dest"), -1);
+        int angle = (int) number(value(text, "angle"), 1000), type = (int) number(value(text, "man_type"), -1);
+        d.turnKnown = true;
+        d.turnAngle = angle >= -180 && angle <= 180 ? angle : type == 1 ? -90 : type == 2 ? 90 : type == 4 ? 180 : 0;
+        d.turnDistance = next >= 0 ? distance(next) : "";
+        String road = value(text, "next_road");
+        d.turnStreet = road != null && road.length() > 0 ? road : nonNull(value(text, "road"));
+        StringBuffer a = new StringBuffer();
+        if (dest >= 0) {
+            a.append(distance(dest));
+        }
+        if (seconds >= 0) {
+            a.append(a.length() > 0 ? "  -  " : "").append(minutes(seconds));
+        }
+        d.arrival = a.toString();
+    }
+
+    /** "80 m", "300 m", "1.2 km", "12 km" */
+    static String distance(long meters) {
+        long m = meters < 100 ? (meters + 5) / 10 * 10 : (meters + 25) / 50 * 50;
+        if (m < 1000) {
+            return String.valueOf(m).concat(" m");
+        }
+        if (meters < 10000) {
+            long tenths = (meters + 50) / 100;
+            return new StringBuffer().append(tenths / 10).append('.').append(tenths % 10).append(" km").toString();
+        }
+        return String.valueOf((meters + 500) / 1000).concat(" km");
+    }
+
+    /** "5 min", "1 h 05 min" */
+    static String minutes(long seconds) {
+        long m = (seconds + 30) / 60;
+        if (m < 60) {
+            return String.valueOf(m).concat(" min");
+        }
+        long rest = m % 60;
+        return new StringBuffer().append(m / 60).append(" h ").append(rest < 10 ? "0" : "").append(rest).append(" min")
+                .toString();
+    }
+
+    /** The factory's current track (de.vw.mib.asl.internal.media.clients.player.TrackInfo), or nothing. */
+    static void track(Home.Data d) {
+        String title = "", artist = "";
+        try {
+            generated.de.vw.mib.asl.internal.avdc.audio.transformer.AVDCAudioCurrentTrackInfoCollector[] info =
+                    de.vw.mib.asl.internal.media.clients.player.TrackInfo.mMetaInfos;
+            if (info != null && info.length > 0 && info[0] != null) {
+                title = nonNull(info[0].avdc_audio_current_track_info__title).trim();
+                artist = nonNull(info[0].avdc_audio_current_track_info__artist).trim();
+            }
+        } catch (Throwable t) {
+            // not there (the desk) or not ready: nothing playing
+        }
+        d.title = title;
+        d.artist = artist;
+    }
+
+    /** the value of attribute name ("name:encoding:value" lines), the first one; null if none */
+    static String value(String text, String name) {
+        int at = 0;
+        while (at < text.length()) {
+            int end = text.indexOf('\n', at);
+            if (end < 0) {
+                end = text.length();
+            }
+            int p = at;
+            if (p < end && text.charAt(p) == '[') {
+                int close = text.indexOf(']', p);
+                p = close < 0 || close > end ? end : close + 1;
+            }
+            if (text.startsWith(name, p) && p + name.length() < end && text.charAt(p + name.length()) == ':') {
+                int c2 = text.indexOf(':', p + name.length() + 1);
+                if (c2 >= 0 && c2 < end) {
+                    String v = text.substring(c2 + 1, end);
+                    return v.endsWith("\r") ? v.substring(0, v.length() - 1) : v;
+                }
+            }
+            at = end + 1;
+        }
+        return null;
+    }
+
+    static long number(String s, long otherwise) {
+        if (s == null || s.length() == 0) {
+            return otherwise;
+        }
+        try {
+            return Long.parseLong(s.trim());
+        } catch (NumberFormatException e) {
+            return otherwise;
+        }
+    }
+
+    private static String nonNull(String s) {
+        return s == null ? "" : s;
+    }
+
+    /** UTF-8 to a String, by hand (the unit's J9 has the charset, but this stays free of surprises) */
+    static String utf8(byte[] b) {
+        StringBuffer s = new StringBuffer(b.length);
+        for (int i = 0; i < b.length; i++) {
+            int c = b[i] & 0xff;
+            if (c >= 0xc0 && c < 0xe0 && i + 1 < b.length) {
+                c = ((c & 0x1f) << 6) | (b[++i] & 0x3f);
+            } else if (c >= 0xe0 && c < 0xf0 && i + 2 < b.length) {
+                c = ((c & 0x0f) << 12) | ((b[i + 1] & 0x3f) << 6) | (b[i + 2] & 0x3f);
+                i += 2;
+            }
+            s.append((char) c);
+        }
+        return s.toString();
+    }
+
+    private static byte[] read(File f, int most) {
+        FileInputStream in = null;
+        try {
+            in = new FileInputStream(f);
+            byte[] b = new byte[most];
+            int n = 0, r;
+            while (n < most && (r = in.read(b, n, most - n)) > 0) {
+                n += r;
+            }
+            byte[] out = new byte[n];
+            System.arraycopy(b, 0, out, 0, n);
+            return out;
+        } catch (Throwable t) {
+            return null;
+        } finally {
+            try {
+                if (in != null) {
+                    in.close();
+                }
+            } catch (Throwable t) {
+                // nothing to do
+            }
+        }
+    }
+}

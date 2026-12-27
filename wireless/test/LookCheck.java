@@ -16,7 +16,7 @@ import javax.imageio.ImageIO;
 /** The new look on the desk (docs/look.md): the switch file, and ScenePainter's calls to the unit's graphics, played into a
  *  picture by a stand-in for the unit's Graphics3D and compared with the same Scene drawn by Java2D. Pictures for a look by eye
  *  go to OUT (settings.png: the settings page with the new look, its texts drawn here as the factory's would be; home.png:
- *  the home screen of step 2, not on the unit yet). */
+ *  the home screen of step 2, its tiles drawn here as cards with plain names where the unit has the factory's tiles). */
 public final class LookCheck {
     static int n, bad;
     static void ok(boolean c, String what) { n++; if (!c) { bad++; System.out.println("FAIL " + what); } }
@@ -151,12 +151,42 @@ public final class LookCheck {
         BufferedImage pic = new BufferedImage(800, 480, BufferedImage.TYPE_INT_RGB);
         java2d(pic.createGraphics(), page); ImageIO.write(pic, "png", new File(out, "settings.png"));
         Scene home = Home.build(new Scene(), Home.example());
+        String[] tileNames = {"Radio", "Media", "Phone", "Navigation", "App-Connect", "Car"};
+        for (int i = 0; i < 6; i++) {
+            int[] t = Home.tile(i);
+            home.card(t[0], t[1], t[2], t[3], i == 4);
+            home.circle(t[0] + t[2] / 2, t[1] + 58, 30, Look.TRACK);
+            home.text(t[0] + t[2] / 2, t[1] + 132, tileNames[i], 19, false, Scene.CENTER, Look.TEXT);
+        }
+        home.circle(Home.GRID_X + Home.GRID_W / 2 - 8, Home.DOTS_Y + 5, 4, Look.TEXT).circle(Home.GRID_X + Home.GRID_W / 2 + 8, Home.DOTS_Y + 5, 4, Look.MUTED);
         pic = new BufferedImage(800, 480, BufferedImage.TYPE_INT_RGB);
         java2d(pic.createGraphics(), home);
         Graphics2D top = pic.createGraphics(); top.setColor(new Color(0x1A1D22)); top.fillRect(0, 0, 800, 63);
         ImageIO.write(pic, "png", new File(out, "home.png"));
         int[] t5 = Home.tile(5);
-        ok(t5[0] + t5[2] <= 800 - Home.PAD && t5[1] + t5[3] <= 480 - Home.PAD, "home: the last tile inside the screen");
+        ok(t5[0] + t5[2] == 800 - Home.PAD && t5[1] + t5[3] == Home.GRID_Y + Home.GRID_H && Home.LEFT_W > 250, "home: the grid's right edge on the margin, the left cards " + Home.LEFT_W + " wide");
+        for (int k : new int[] {0, 1}) {
+            Home.Data dd = k == 0 ? Home.example() : new Home.Data();
+            for (Home.Text t : Home.texts(dd)) ok(t.x >= Home.LEFT_X && t.x + t.w <= Home.LEFT_X + Home.LEFT_W && t.y >= Home.TURN_Y && t.y + t.h <= Home.MEDIA_Y + Home.MEDIA_H, "home: text inside the left column: " + t.text);
+        }
+
+        // ---- the live data
+        ok(Live.distance(40).equals("40 m") && Live.distance(340).equals("350 m") && Live.distance(980).equals("1.0 km") && Live.distance(1260).equals("1.3 km")
+            && Live.distance(12400).equals("12 km"), "distances: " + Live.distance(340) + " " + Live.distance(980) + " " + Live.distance(1260));
+        ok(Live.minutes(100).equals("2 min") && Live.minutes(3900).equals("1 h 05 min"), "times: " + Live.minutes(3900));
+        File rg = File.createTempFile("route", ""); Live.rgFile = rg.getPath();
+        Files.write(rg.toPath(), "@rg\nseq:n:3\n[n]state:n:3\nman_type:n:1\nangle:n:1000\ndist_next:n:120\nroad::R\u00fca\nnext_road::\n".getBytes("UTF-8"));
+        Home.Data live = new Home.Data(); long now = System.currentTimeMillis();
+        Live.route(live, now);
+        ok(live.turnKnown && live.turnAngle == -90 && live.turnDistance.equals("100 m") && live.turnStreet.equals("R\u00fca") && live.arrival.equals(""),
+            "a route: no angle, so left from the turn's type; the road in UTF-8; no destination known: " + live.turnStreet + " " + live.turnDistance);
+        Live.route(live, now + Live.STALE_MS + 5000);
+        ok(!live.turnKnown && live.turnDistance.equals(""), "an old file: no route");
+        Files.write(rg.toPath(), "@rg\nseq:n:4\nstate:n:2\ndist_next:n:0\n".getBytes());
+        Live.route(live, System.currentTimeMillis());
+        ok(!live.turnKnown, "arrived: no route");
+        rg.delete(); Live.route(live, now); ok(!live.turnKnown, "no file: no route");
+        Live.track(live); ok(live.title.equals("") && live.artist.equals(""), "no factory media here: nothing playing");
         System.out.println("LookCheck: " + n + " checks, " + bad + " failed");
         System.exit(bad == 0 ? 0 : 1);
     }

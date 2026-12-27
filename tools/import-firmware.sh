@@ -45,5 +45,11 @@ docker run --rm --network none -v "$J:/t:ro" -v "$FW:/w" "${IMAGE:-mibdev}" sh -
     python3 -I -c "import zipfile; z = zipfile.ZipFile(\"/w/viewhandler.zip\"); [z.extract(n) for n in (\"Ssm_5458.jxe\", \"CommonClasses.jxe\")]"
     for n in Ssm_5458 CommonClasses; do python3 -s /t/src/jxe2jar.py /tmp/v/$n.jxe /tmp/v/$n.jar > /dev/null; (cd c; jar xf ../$n.jar); done
     rm -rf c/META-INF; jar cf /w/setupview.jar -C c generated'
+# the MENU screen in its two forms (grid and flow), for the check of the new home screen (docs/look.md)
+docker run --rm --network none -v "$J:/t:ro" -v "$FW:/w" "${IMAGE:-mibdev}" sh -ec '
+    mkdir /tmp/v; cd /tmp/v; mkdir c
+    python3 -I -c "import zipfile; z = zipfile.ZipFile(\"/w/viewhandler.zip\"); [z.extract(n) for n in (\"Sgm.jxe\", \"Fd.jxe\")]"
+    for n in Sgm Fd; do python3 -s /t/src/jxe2jar.py /tmp/v/$n.jxe /tmp/v/$n.jar > /dev/null; (cd c; jar xf ../$n.jar); done
+    rm -rf c/META-INF; jar cf /w/homeview.jar -C c generated'
 rm -f "$FW/viewhandler.zip"
 ls -l "$FW" "$FW/bin"
