@@ -53,11 +53,12 @@ doom() {
     if [ -n "$have" ]; then echo "unit.sh: Doom is on the unit; game data on the card: $have"; return 0; fi
     unit "[ -d /fs/sda0 ]" || { echo "unit.sh: Doom is on the unit, but there's no card in slot 1 for the game data. Put any card in slot 1 and run: wireless/unit.sh doom"; return 0; }
     echo "unit.sh: Freedoom (28 MB) to the card in slot 1, folder doom..."
-    unit "mkdir -p /fs/sda0/doom" || { echo "unit.sh: the card in slot 1 can't be written" >&2; return 1; }
+    # the unit mounts the card read-only: writable for the copy, as M.I.B. does for its backups, then read-only again
+    unit "mount -uw /fs/sda0 && mkdir -p /fs/sda0/doom" || { unit "mount -ur /fs/sda0"; echo "unit.sh: the card in slot 1 can't be written" >&2; return 1; }
     for f in freedoom1.wad COPYING.txt CREDITS.txt; do
-        send "$B/dl/$f" /fs/sda0/doom/$f && unit "mv -f /fs/sda0/doom/$f.new /fs/sda0/doom/$f" || return 1
+        send "$B/dl/$f" /fs/sda0/doom/$f && unit "mv -f /fs/sda0/doom/$f.new /fs/sda0/doom/$f" || { unit "sync; mount -ur /fs/sda0"; return 1; }
     done
-    unit "sync"
+    unit "sync; mount -ur /fs/sda0"
     echo "unit.sh: Doom is on the unit, with Freedoom on the card in slot 1. Keep that card in slot 1 to play."
 }
 case "${1:-}" in
