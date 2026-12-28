@@ -96,7 +96,7 @@ If anything about a button looks different from this firmware, or fails, it stay
 
 **Settings page, not tried in the car yet:** after `level bridge` works, `wireless/unit.sh page on` and a restart add
 "Wireless CarPlay" at the end of App-Connect > Settings: the state (with the reason if something is wrong, and a restart button), wireless CarPlay on/off, who can connect
-(any paired phone, or the one used for calls), CarPlay look, Buttons, the paired phones, and Doom if it is on the unit (`doom/`). Which rows there are is in `port/page.py`; connecting by itself and the hotspot at the start stay on and have no row. It works by touch only, not with the knob. `page off` takes it away, `off` too.
+(any paired phone, or the one used for calls), CarPlay look, Buttons, the paired phones, Cluster (the car's speed before the street name under the arrow, or instead of it, read by the cluster add-on's `cpnav.ClusterSpeed`; saved at once, no restart), and Doom if it is on the unit (`doom/`). Which rows there are is in `port/page.py`; connecting by itself and the hotspot at the start stay on and have no row. It works by touch only, not with the knob. `page off` takes it away, `off` too.
 `wireless/unit.sh style settings on` gives the page the new look: dark, with a card for each row; `style home on` turns
 the MENU grid into a home screen with the next turn and now playing ([docs/look.md](../docs/look.md)).
 It changes a class that every screen of the menus uses, but does something only in that one view. While the view opens, a

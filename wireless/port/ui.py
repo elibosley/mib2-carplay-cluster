@@ -342,3 +342,14 @@ ed(SRC+'MenuHook.java',
         }
     }
 '''))
+# the new look and more rows (API 2): growSlots makes the rows past the first ones with makeRow, which keeps each row's card in
+# cards, so cards grows first (without this the styled page stayed at 6 rows: the 7th row threw, ExtHost kept API 1 limits)
+ed(SRC+'SettingsPage.java',
+   ('''            for (int i = rows.length; i < rowCount; i++) {
+                makeRow(i, items, buttons, nameLabels, valueLabels);''','''            if (cards.length < rowCount) {
+                Container[] more = new Container[rowCount];
+                System.arraycopy(cards, 0, more, 0, cards.length);
+                cards = more;
+            }
+            for (int i = rows.length; i < rowCount; i++) {
+                makeRow(i, items, buttons, nameLabels, valueLabels);'''))

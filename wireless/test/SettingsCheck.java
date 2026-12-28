@@ -154,7 +154,7 @@ public final class SettingsCheck {
             if (round == 1) System.out.println("memory for the page: " + (used() - before) / 1024 + " KB");
             Thread.sleep(1500);         // the page's data comes from a thread
             p.action(SettingsPage.ACTION_EXT_OPEN);
-            String[] rows = {"Status", "Wireless CarPlay", "Who can connect", "CarPlay look", "Buttons", "Paired phones"};
+            String[] rows = {"Status", "Wireless CarPlay", "Who can connect", "CarPlay look", "Buttons", "Paired phones", "Cluster"};
             ok(p.isPageVisible() && "Wireless CarPlay".equals(p.titleText()), r + "opens");
             {
                 int cards = 0, bars = 0, separators = 0, backdrops = 0, items = 0;
@@ -169,11 +169,12 @@ public final class SettingsCheck {
                 ok(styled ? cards == items && items >= 6 && backdrops == 1 && bars == 0 && separators == 0 : cards == 0 && backdrops == 0 && bars > 0,
                         r + (styled ? "new look: a card in every row, the grey bars and separators hidden, one backdrop" : "factory look: none of ours") + ": cards " + cards + " backdrops " + backdrops + " bars " + bars + " separators " + separators + " rows " + items);
             }
-            for (int i = 0; i < rows.length; i++) ok(p.rowVisible(i) && rows[i].equals(p.rowName(i)), r + "row " + i + " is " + p.rowName(i));
-            ok(p.rowVisible(6) == doom && !p.rowVisible(7) && (!doom || "Doom".equals(p.rowName(6))), r + (doom ? "seven rows, the last is Doom" : "six rows"));
+            ok(p.rowSlots() >= rows.length, r + "room for the rows: " + p.rowSlots());
+            for (int i = 0; i < rows.length && i < p.rowSlots(); i++) ok(p.rowVisible(i) && rows[i].equals(p.rowName(i)), r + "row " + i + " is " + p.rowName(i));
+            ok(p.rowVisible(7) == doom && !p.rowVisible(8) && (!doom || "Doom".equals(p.rowName(7))), r + (doom ? "eight rows, the last is Doom" : "seven rows"));
             drawn(p, r + "main ");
             if (doom) {
-                p.action(SettingsPage.ACTION_ROW + 6); Thread.sleep(300);
+                p.action(SettingsPage.ACTION_ROW + 7); Thread.sleep(300);
                 ok(p.isPageVisible() && "Wireless CarPlay".equals(p.titleText()) && doomText().equals("Could not start"), r + "Doom tapped without a car around: " + doomText());
             }
             String want = round % 2 == 1 ? "all" : "default";
@@ -183,6 +184,17 @@ public final class SettingsCheck {
             p.action(SettingsPage.ACTION_CHOICE + (round % 2 == 1 ? 0 : 1));
             for (int i = 0; i < 40 && !settings().contains("phones=" + want + "\n"); i++) Thread.sleep(100);
             ok(settings().contains("phones=" + want + "\n"), r + "phones=" + want + " is in the settings file");
+            // the cluster: one row on a page of its own, its choice saved at once
+            p.action(SettingsPage.ACTION_ROW + 6);
+            ok("Cluster".equals(p.titleText()) && p.rowVisible(0) && "Speed on the cluster".equals(p.rowName(0)) && !p.rowVisible(1), r + "cluster page");
+            drawn(p, r + "cluster ");
+            p.action(SettingsPage.ACTION_ROW);
+            ok(p.isPopupVisible() && "Before the street name".equals(p.choiceText(1)) && p.choiceText(2) != null && p.choiceText(3) == null, r + "three speed choices");
+            p.action(SettingsPage.ACTION_CHOICE + (round % 2 == 1 ? 1 : 2));
+            String speed = "cluster_speed=" + (round % 2 == 1 ? "front" : "instead") + "\n";
+            for (int i = 0; i < 40 && !settings().contains(speed); i++) Thread.sleep(100);
+            ok(settings().contains(speed), r + speed.trim() + " is in the settings file");
+            p.action(SettingsPage.ACTION_BACK);
             // the look: one more page, a choice there is saved
             p.action(SettingsPage.ACTION_ROW + 3);
             String[] look = {"Steering wheel", "Car icon", "Name under the icon"};

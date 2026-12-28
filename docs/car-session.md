@@ -38,10 +38,13 @@ cable in, and the phone's Wi-Fi off or CarPlay disconnected. Any card in slot 1 
    phone connected: Maps opens CarPlay's maps, Now Playing CarPlay's Now Playing, and previous, play/pause and next
    under it work the phone's music. Without a phone: the cards open the car's navigation and media, no buttons. Then `wireless/unit.sh logs`
    (`HOME_ATTACHED` in the settings page's log).
-8. **Buttons**, phone connected: NAV, PHONE, MEDIA open CarPlay's maps, Phone, Music; held 2 seconds, the car's own.
-9. **Doom**, parked, handbrake on: the "Doom" row on the settings page. Release the handbrake: it ends by itself.
+8. **Speed on the cluster**: settings page > Cluster > Speed on the cluster > Before the street name, then start a
+   CarPlay route and drive: "52 km/h - street" under the arrow, changing with the speed. Needs the new cluster jar:
+   `make package`, then `make -C wireless package`, then the update. If nothing shows, `wireless/unit.sh logs` and look for "cluster speed:".
+9. **Buttons**, phone connected: NAV, PHONE, MEDIA open CarPlay's maps, Phone, Music; held 2 seconds, the car's own.
+10. **Doom**, parked, handbrake on: the "Doom" row on the settings page. Release the handbrake: it ends by itself.
    Knob: turn to turn, press to fire. Volume knob: walk forward and back (it doesn't change the volume while the game runs).
-10. **Logs after:** `wireless/unit.sh logs` and `tools/unit-ssh.sh logs`.
+11. **Logs after:** `wireless/unit.sh logs` and `tools/unit-ssh.sh logs`.
 
 ## Later, on its own: faster start
 

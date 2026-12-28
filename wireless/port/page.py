@@ -310,3 +310,50 @@ ed(S+'WlHook.java', ("""        try {
         try {
             Class.forName("cpnav.WirelessRoute")"""))
 ed(S+'WlRuntime.java', ('    private void log(String text) {','    static void note(String text) {\n        WlRuntime r = instance();\n        r.log(text);\n    }\n\n    private void log(String text) {'))
+
+# ---- "Cluster": the car's speed on the cluster's street line during a CarPlay route (cluster_speed=, read by the cluster
+# add-on, cluster/overlay/src/cpnav/ClusterSpeed.java). Saved at once; the cluster add-on reads the file again within a second.
+ed(S+'SettingsFile.java',
+   ('K_MEDIA = 9, KEYS = 10;','K_MEDIA = 9, K_SPEED = 10, KEYS = 11;'),
+   ('"nav_button", "phone_button", "media_button"};','"nav_button", "phone_button", "media_button", "cluster_speed"};'),
+   ('{"carplay", "last", "car"}, {"carplay", "last", "car"}};','{"carplay", "last", "car"}, {"carplay", "last", "car"}, {"off", "front", "instead"}};'),
+   ('final int[] look = {-1, -1, -1, -1, -1, -1};','final int[] look = {-1, -1, -1, -1, -1, -1, -1};'),
+   ('case K_NAV: case K_PHONE: case K_MEDIA: s.look','case K_NAV: case K_PHONE: case K_MEDIA: case K_SPEED: s.look'))
+ed(S+'Texts.java',
+   ('    static final String ROW_RESTART =','''    static final String ROW_CLUSTER = "Cluster", ROW_SPEED = "Speed on the cluster";
+    static final String[] SPEEDS = {"Off", "Before the street name", "Instead of the street name"};
+    static final String ROW_RESTART ='''))
+ed(S+'AppModel.java',
+   ('VIEW_LOOK = 5, VIEW_BUTTONS = 6;','VIEW_LOOK = 5, VIEW_BUTTONS = 6, VIEW_CLUSTER = 7;'),
+   ('A_DOOM = 8, A_CHOICE','A_DOOM = 8, A_CLUSTER = 9, A_CHOICE'),
+   ('final int[] pending = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1};','final int[] pending = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1};'),
+   (': view == VIEW_BUTTONS ? Texts.ROW_BUTTONS :',': view == VIEW_BUTTONS ? Texts.ROW_BUTTONS : view == VIEW_CLUSTER ? Texts.ROW_CLUSTER :'),
+   ('        if (key >= SettingsFile.K_NAV) return Texts.OPENS','        if (key == SettingsFile.K_SPEED) return Texts.SPEEDS;\n        if (key >= SettingsFile.K_NAV) return Texts.OPENS'),
+   ('        if (ui.view == VIEW_CONFIRM) return','        if (ui.view == VIEW_CLUSTER) return new RowSpec[] {choice(s, ui, SettingsFile.K_SPEED, Texts.ROW_SPEED)};\n        if (ui.view == VIEW_CONFIRM) return'),
+   ('''        RowSpec[] out = new RowSpec[s.doom ? 7 : 6];
+        if (s.doom) out[6] = new RowSpec(BUTTON, Texts.ROW_DOOM, Doom.text(), A_DOOM, null, -1);''','''        RowSpec[] out = new RowSpec[s.doom ? 8 : 7];
+        out[6] = new RowSpec(BUTTON, Texts.ROW_CLUSTER, Texts.CHANGE, A_CLUSTER, null, -1);
+        if (s.doom) out[7] = new RowSpec(BUTTON, Texts.ROW_DOOM, Doom.text(), A_DOOM, null, -1);'''))
+ed(S+'AppView.java',
+   ('''        } else if (action == AppModel.A_DOOM) {''','''        } else if (action == AppModel.A_CLUSTER) {
+            ui.view = AppModel.VIEW_CLUSTER;
+            show();
+        } else if (action == AppModel.A_DOOM) {'''))
+ed('test/com/wlcp/hmi/TestApp.java',
+   ('''            check(m[5].label.equals("Paired phones") && m[5].value.equals("0"), "paired row");''','''            check(m[5].label.equals("Paired phones") && m[5].value.equals("0"), "paired row");
+            check(m[6].label.equals("Cluster") && m[6].kind == AppModel.BUTTON, "cluster row");'''),
+   ('''        check(p.title.equals("Paired phones") && t.size() == 8 && !String.join(",", t).contains("more"), "api 2: all phones on one page " + t);
+''','''        check(p.title.equals("Paired phones") && t.size() == 8 && !String.join(",", t).contains("more"), "api 2: all phones on one page " + t);
+        // the cluster (on the scrolling page only): the speed before the street name, saved at once, no restart
+        p.goBack();
+        p.tap(6);
+        check(p.title.equals("Cluster") && p.texts().equals(List.of("Speed on the cluster=Off")), "api 2: cluster page " + p.texts());
+        p.tap(0);
+        check(p.items.length == 3 && p.items[1].equals("Before the street name"), "api 2: three choices for the speed");
+        p.pick(1);
+        waitFor(() -> rt.snapshot().writeDone == 1, "api 2: speed written");
+        check(get(d[0], "settings").endsWith("cluster_speed=front\\n") && !new File(d[1], "reset.request").exists() && p.rows.get(0).value.equals("Before the street name"), "api 2: speed saved, no restart");
+'''))
+ed('test/com/wlcp/hmi/TestApp.java',
+   ('check(m.length == 6 && m[0].value.equals(c[3])','check(m.length == 7 && m[0].value.equals(c[3])'),
+   ('check(p.rows.size() == 6, "api 2: main page unchanged");','check(p.rows.size() == 7, "api 2: main page with the Cluster row");'))
