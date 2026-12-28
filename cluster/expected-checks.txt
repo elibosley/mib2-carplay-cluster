@@ -2,6 +2,7 @@
 -- music
   new   cpnav.Arrival
   new   cpnav.CarPlayRoute
+  new   cpnav.ClusterSpeed
   new   cpnav.FastStart
   new   cpnav.LaneSet
   new   cpnav.Lanes
@@ -32,6 +33,7 @@ replaced classes: 5, with differences: 0
 -- full
   new   cpnav.Arrival
   new   cpnav.CarPlayRoute
+  new   cpnav.ClusterSpeed
   new   cpnav.FastStart
   new   cpnav.LaneSet
   new   cpnav.Lanes

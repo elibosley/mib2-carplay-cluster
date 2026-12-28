@@ -54,6 +54,9 @@ public final class CarPlayRoute implements RouteTracker.Sink {
     private int errorsLogged;
     private boolean procCheckWarned;
     private String lastDiag = "";
+    /** the last turn sent, for the street line again when the speed on it changes (ClusterSpeed); null: none */
+    private String lastRoad, lastExit, lastSent;
+    private TurnMap.Turn lastTurn, lastThen;
 
     private CarPlayRoute(AbstractTarget owner, NavigationHandler handler, boolean routes) {
         this.owner = owner;
@@ -148,6 +151,8 @@ public final class CarPlayRoute implements RouteTracker.Sink {
                 return; // nothing published yet: no CarPlay route since the last boot
             }
             this.tracker.update(s, alive, nativeGuiding(), now);
+            ClusterSpeed.tick(now);
+            this.speedOnStreet();
             this.errorsInRow = 0;
         } catch (Throwable t) {
             // the tracker records a cluster call only once it went through, so the next
@@ -197,6 +202,7 @@ public final class CarPlayRoute implements RouteTracker.Sink {
     // ---- RouteTracker.Sink: the cluster
 
     public void started() {
+        this.lastTurn = null;
         Arrival.set(-1, -1, 0);
         guiding = true; // first, so the cluster functions woken below see it
         boolean ok = false;
@@ -211,7 +217,26 @@ public final class CarPlayRoute implements RouteTracker.Sink {
     }
 
     public void turn(String road, String exit, TurnMap.Turn t, TurnMap.Turn then) {
-        this.handler.carPlayTurn(road, exit, t, then);
+        String shown = ClusterSpeed.road(road);
+        this.lastTurn = null;
+        this.handler.carPlayTurn(shown, exit, t, then);
+        this.lastRoad = road;
+        this.lastExit = exit;
+        this.lastTurn = t;
+        this.lastThen = then;
+        this.lastSent = shown;
+    }
+
+    /** The same turn again with the street line as ClusterSpeed has it now, when that changed. */
+    private void speedOnStreet() {
+        if (!guiding || this.lastTurn == null) {
+            return;
+        }
+        String shown = ClusterSpeed.road(this.lastRoad);
+        if (!shown.equals(this.lastSent)) {
+            this.handler.carPlayTurn(shown, this.lastExit, this.lastTurn, this.lastThen);
+            this.lastSent = shown;
+        }
     }
 
     public void distance(int meters) {
@@ -228,6 +253,7 @@ public final class CarPlayRoute implements RouteTracker.Sink {
     }
 
     public void stopped(String reason) {
+        this.lastTurn = null;
         try {
             // while the flag is still on, so the empty arrow and distance go out (fork #70)
             this.handler.clearBeforeNativeFocus();
@@ -239,6 +265,7 @@ public final class CarPlayRoute implements RouteTracker.Sink {
     }
 
     public void handedOver() {
+        this.lastTurn = null;
         guiding = false;
         Lanes.clear(); // the car's own lanes again
         this.handler.carRouteTookOver();

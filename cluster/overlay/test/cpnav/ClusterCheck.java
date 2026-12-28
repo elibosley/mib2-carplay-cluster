@@ -55,6 +55,8 @@ public final class ClusterCheck {
     private static Time clock;
     private static int timeFormat = 1;
     private static final Map sent = new HashMap();
+    /** how many statuses each function sent */
+    private static final Map counts = new HashMap();
 
     private static Object route;
     /** The unit's LaneGuidance function, and how often it told the cluster its lanes changed. */
@@ -212,6 +214,7 @@ public final class ClusterCheck {
         listener.put("statusProperty", new InvocationHandler() {
             public Object invoke(Object self, Method m, Object[] args) {
                 sent.put(name, args[0]);
+                counts.put(name, Integer.valueOf(sends(name) + 1));
                 return Boolean.TRUE;
             }
         });
@@ -266,6 +269,82 @@ public final class ClusterCheck {
     static void finish(String name) {
         System.out.println(name + ": " + checks + " checks, " + failures + " failed");
         System.exit(failures == 0 ? 0 : 1);
+    }
+
+    static int sends(String name) {
+        Integer n = (Integer) counts.get(name);
+        return n == null ? 0 : n.intValue();
+    }
+
+    static void settings(File f, String text, long stamp) throws Exception {
+        FileOutputStream out = new FileOutputStream(f);
+        out.write(text.getBytes("UTF-8"));
+        out.close();
+        f.setLastModified(stamp);
+    }
+
+    /** The car's speed, as the car sends it to the sport screen. */
+    static void car(float value, int unit, int state) {
+        org.dsi.ifc.global.CarBCSpeed s = new org.dsi.ifc.global.CarBCSpeed();
+        s.speedValue = value;
+        s.speedUnit = unit;
+        s.speedValueState = state;
+        ClusterSpeed.speed(s, 1);
+    }
+
+    /** The speed on the street line (wireless CarPlay settings page: Cluster > Speed on the cluster). */
+    static void speed() throws Exception {
+        String on = "state:n:1\nactive:n:1\nside:n:1\ndist_dest:n:47000\ntime_dest:n:2520\n";
+        String off = "state:n:0\nactive:n:0\nman_index:n:-1\nman_type:n:-1\nside:n:-1\nangle:n:1000\ndist_next:n:-1\n";
+        String turn = "man_index:n:1\nman_type:n:2\nangle:n:90\ndist_next:n:3000\nnext_road::N11\n";
+        File f = File.createTempFile("settings", "");
+        ClusterSpeed.settingsPath = f.getPath();
+        settings(f, "v=1\nseq=1\nnav_button=car\n", 1000000L);
+        reading(on + turn);
+        car(52.4f, 0, 1);
+        tick();
+        eq("N11", turnTo(), "no setting: the street alone, whatever the car says");
+        settings(f, "v=1\nseq=2\nnav_button=car\ncluster_speed=front\n", 2000000L);
+        tick();
+        car(52.4f, 0, 1);
+        tick();
+        eq("52 km/h - N11", turnTo(), "the speed before the street");
+        String arrowWas = arrow();
+        int arrows = sends("ManeuverDescriptor"), streets = sends("TurnToInfo");
+        car(80.6f, 0, 1);
+        tick();
+        eq("81 km/h - N11", turnTo(), "a new speed: the street line again");
+        check(sends("TurnToInfo") == streets + 1 && sends("ManeuverDescriptor") == arrows && arrow().equals(arrowWas),
+                "a new speed: only the street line goes out, the arrow stays: " + (sends("TurnToInfo") - streets) + " "
+                        + (sends("ManeuverDescriptor") - arrows));
+        car(80.6f, 0, 1);
+        tick();
+        check(sends("TurnToInfo") == streets + 1, "the same speed: nothing goes out");
+        reading(on + turn.replace("N11", "M50"));
+        car(80.6f, 0, 1);
+        tick();
+        eq("81 km/h - M50", turnTo(), "the next street, with the speed");
+        settings(f, "v=1\nseq=3\ncluster_speed=instead\n", 3000000L);
+        car(50f, 1, 1);
+        tick();
+        eq("50 mph", turnTo(), "instead of the street, in the car's own unit");
+        car(50f, 1, 0);
+        tick();
+        eq("M50", turnTo(), "a speed the car marks invalid: the street again");
+        car(50f, 1, 1);
+        tick();
+        eq("50 mph", turnTo(), "valid again");
+        for (int i = 0; i < 8; i++) {
+            tick();
+        }
+        eq("M50", turnTo(), "the car stopped sending: the street again after 3 s");
+        car(30f, 0, 1);
+        tick();
+        settings(f, "v=1\nseq=4\ncluster_speed=off\n", 4000000L);
+        tick();
+        eq("M50", turnTo(), "off again: the street alone");
+        reading(off);
+        f.delete();
     }
 
     /** The cluster functions sent something since the start. */
@@ -534,6 +613,7 @@ public final class ClusterCheck {
         carTakesOver();
         roundabouts();
         everyType();
+        speed();
         finish("cluster");
     }
 }

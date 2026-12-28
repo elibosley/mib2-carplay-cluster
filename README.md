@@ -17,6 +17,13 @@ turn arrows for CarPlay navigation. This add-on adds:
 - **Lanes:** the iPhone's lane guidance (Apple Maps, Google Maps) through the unit's own lane
   guidance function, when "lane guidance" is on in the car's navigation settings. Built and tested
   off the car; whether this cluster draws lanes is not known yet.
+- **Speed on the street line** (off by default): the car's own speed, as its sport screen gets it,
+  in front of the street name under the arrow ("52 km/h - Main Street") or in its place, sent again
+  when it changes, at most twice a second. Only during a CarPlay route, since the cluster shows its
+  navigation view only then. Switched on the wireless CarPlay settings page (Cluster > Speed on the
+  cluster), which writes `cluster_speed=front|instead` to `/mnt/persist/wlcp/settings`
+  (`cpnav.ClusterSpeed`). Built and tested off the car; whether this car sends the speed is not
+  known yet (the log says "cluster speed: first value ...").
 - **Wireless CarPlay** (`wireless/`): a port of
   [chrzanowy/mhi2-wireless-carplay](https://github.com/chrzanowy/mhi2-wireless-carplay) from MU1161
   to MU1427, with the same arrows over Wi-Fi.
