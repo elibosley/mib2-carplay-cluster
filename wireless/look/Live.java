@@ -25,13 +25,16 @@ public final class Live {
         route(d, System.currentTimeMillis());
         track(d);
         d.carPlay = CarPlay.connected();
+        d.car = CarFeed.CAR.copy();
         return !before.equals(key(d));
     }
 
     private static String key(Home.Data d) {
         return new StringBuffer().append(d.turnKnown).append('|').append(d.turnAngle).append('|').append(d.turnDistance)
                 .append('|').append(d.turnStreet).append('|').append(d.arrival).append('|').append(d.title).append('|')
-                .append(d.artist).append('|').append(d.carPlay).toString();
+                .append(d.artist).append('|').append(d.carPlay).append('|').append(d.car.any()).append('|').append(d.car.speedText())
+                .append('|').append(d.car.gearText()).append('|').append(d.car.rangeText()).append('|')
+                .append(d.car.temperatureText(d.car.outside)).append('|').append(d.car.open).toString();
     }
 
     static void route(Home.Data d, long now) {

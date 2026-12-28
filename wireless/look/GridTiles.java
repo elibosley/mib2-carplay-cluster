@@ -41,6 +41,10 @@ final class GridTiles implements HomeScreen.Tiles {
         return donor;
     }
 
+    public WidgetModel button() {
+        return HomeScreen.firstButton((WidgetModel) list);
+    }
+
     public void change(ContainerModel backdrop) throws Exception {
         int at = Widgets.indexOf(gridMenuKids, Widgets.find(gridMenu, "Background"));
         gridMenu.setChildren(Widgets.insert(gridMenuKids, at < 0 ? 0 : at + 1, (WidgetModel) backdrop));

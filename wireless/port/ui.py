@@ -268,6 +268,18 @@ ed(SRC+'SettingsPage.java',
             System.arraycopy(kids, 0, withCard, 1, kids.length);
             ((ContainerModel) row).setChildren(withCard);
             cards[i] = card;
+            // the factory's text colours are made for its silver bars: on the dark cards, the new look's own
+            name.set_colorForeground(new de.vw.mib.graphics.Color(new de.vw.mib.graphics.Color4b(com.wlcp.look.Look.TEXT)));
+            value.set_colorForeground(new de.vw.mib.graphics.Color(new de.vw.mib.graphics.Color4b(com.wlcp.look.Look.MUTED)));
+            // the button gives its label the colour of its state (textColors) as it changes: ours for every state
+            de.vw.mib.graphics.Color[] states = row.get_textColors();
+            if (states != null) {
+                de.vw.mib.graphics.Color[] light = new de.vw.mib.graphics.Color[states.length];
+                for (int k = 0; k < light.length; k++) {
+                    light[k] = new de.vw.mib.graphics.Color(new de.vw.mib.graphics.Color4b(com.wlcp.look.Look.TEXT));
+                }
+                row.set_textColors(light);
+            }
         }
 '''),
    ('            resizeBackground(rows[i]);\n','''            resizeBackground(rows[i]);

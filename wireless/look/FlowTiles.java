@@ -78,6 +78,10 @@ final class FlowTiles implements HomeScreen.Tiles {
         return donor;
     }
 
+    public WidgetModel button() {
+        return HomeScreen.need(carousel, "ButtonTuner");
+    }
+
     public void change(ContainerModel backdrop) throws Exception {
         this.backdrop = backdrop;
         WidgetModel shape = HomeScreen.need(carousel, "ButtonTuner");

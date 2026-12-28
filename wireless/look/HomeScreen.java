@@ -6,6 +6,8 @@ import de.vw.mib.graphics.Color4b;
 import de.vw.mib.graphics.font.FontAttribs;
 import de.vw.mib.timer.Timer;
 import de.vw.mib.view.internal.AbstractViewHandler;
+import de.vw.mib.widgets.controller.DefaultPushButtonController;
+import de.vw.mib.widgets.models.ButtonModel;
 import de.vw.mib.widgets.models.AbstractTextModel;
 import de.vw.mib.widgets.models.ContainerModel;
 import de.vw.mib.widgets.models.ViewModel;
@@ -46,6 +48,9 @@ public final class HomeScreen implements Runnable {
         /** the factory label our lines of text are copied from */
         WidgetModel donor();
 
+        /** a factory button our buttons are copied from (the car strip, the performance panel) */
+        WidgetModel button();
+
         /** puts our container (backdrop) into the view and makes the form's own changes; undo() must work after a throw */
         void change(ContainerModel backdrop) throws Exception;
 
@@ -67,6 +72,15 @@ public final class HomeScreen implements Runnable {
     private final Home.Data data = new Home.Data();
     private Timer timer;
     private boolean shownOnce;
+    // the performance panel (Perf): on top of the whole view, shown from the car strip; refreshed by a timer of its own
+    private final BackdropUI perfUi = new BackdropUI();
+    private ContainerModel perf;
+    private final AbstractTextModel[] perfLabels = new AbstractTextModel[Perf.TEXTS];
+    private WidgetModel[] viewKids;
+    private DefaultPushButtonController stripTap, perfTap;
+    private Released stripReleased, perfReleased;
+    private Timer perfTimer;
+    static long perfEvery = 250L;
 
     private HomeScreen(AbstractViewHandler handler, Tiles tiles) throws Exception {
         this.handler = handler;
@@ -161,6 +175,7 @@ public final class HomeScreen implements Runnable {
         boolean done = false;
         try {
             tiles.change(backdrop);
+            carParts();
             update(true);
             done = true;
         } finally {
@@ -172,6 +187,17 @@ public final class HomeScreen implements Runnable {
 
     private void undo() {
         stop();
+        closePerf();
+        CarFeed.stop();
+        unlisten(stripTap, stripReleased);
+        unlisten(perfTap, perfReleased);
+        try {
+            if (viewKids != null) {
+                handler.getView().setChildren(viewKids);
+            }
+        } catch (Throwable t) {
+            log("HOME_UNDO perf ".concat(String.valueOf(t)));
+        }
         try {
             tiles.undo();
         } catch (Throwable t) {
@@ -179,10 +205,157 @@ public final class HomeScreen implements Runnable {
         }
     }
 
+    // ---- the car strip and the performance panel
+
+    /** the strip's button under its labels, and the panel (hidden) as the view's last child */
+    private void carParts() throws Exception {
+        WidgetModel donorButton = tiles.button();
+        if (donorButton == null) {
+            throw new IllegalStateException("no button to copy");
+        }
+        WidgetModel strip = Widgets.copy(donorButton);
+        strip.set_name("WLCP_HOME_STRIP");
+        Widgets.geometry(strip, Home.LEFT_X, Home.STRIP_Y, Home.LEFT_W, Home.STRIP_H);
+        stripReleased = new Released(new Runnable() {
+            public void run() {
+                openPerf();
+            }
+        });
+        stripTap = tap(strip, stripReleased);
+        backdrop.setChildren(Widgets.insert(Widgets.children((WidgetModel) backdrop), 0, strip));
+
+        perf = Widgets.container("WLCP_PERF", perfUi, 0, 0, Home.WIDTH, Home.HEIGHT);
+        WidgetModel close = Widgets.copy(donorButton);
+        close.set_name("WLCP_PERF_CLOSE");
+        Widgets.geometry(close, 0, 0, Home.WIDTH, Home.HEIGHT);
+        perfReleased = new Released(new Runnable() {
+            public void run() {
+                closePerf();
+            }
+        });
+        perfTap = tap(close, perfReleased);
+        WidgetModel[] kids = new WidgetModel[1 + Perf.TEXTS];
+        kids[0] = close;
+        for (int i = 0; i < Perf.TEXTS; i++) {
+            perfLabels[i] = (AbstractTextModel) Widgets.copy(tiles.donor());
+            ((WidgetModel) perfLabels[i]).set_name("WLCP_PERF_TEXT");
+            kids[1 + i] = (WidgetModel) perfLabels[i];
+        }
+        perf.setChildren(kids);
+        ((WidgetModel) perf).set_visible(false);
+        ViewModel view = handler.getView();
+        viewKids = Widgets.children(view);
+        view.setChildren(Widgets.insert(viewKids, viewKids.length, (WidgetModel) perf));
+    }
+
+    /** a copied factory button that only says when it is released */
+    static DefaultPushButtonController tap(WidgetModel w, Released r) {
+        ButtonModel b = (ButtonModel) w;
+        DefaultPushButtonController c = new DefaultPushButtonController();
+        b.setController(c);
+        c.setWidget(b);
+        b.set_predictiveActivation(false);
+        b.set_buttonMode(ButtonModel.BUTTONMODE_DEFAULT);
+        b.set_interactive(true);
+        c.addOutEventListener(r);
+        return c;
+    }
+
+    static void unlisten(DefaultPushButtonController c, Released r) {
+        try {
+            if (c != null && r != null) {
+                c.removeOutEventListener(r);
+            }
+        } catch (Throwable t) {
+            // the copy goes with the view
+        }
+    }
+
+    /** the first factory button in w (the grid's tiles) */
+    static WidgetModel firstButton(WidgetModel w) {
+        if (w instanceof ButtonModel) {
+            return w;
+        }
+        WidgetModel[] k = Widgets.children(w);
+        for (int i = 0; i < k.length; i++) {
+            WidgetModel b = firstButton(k[i]);
+            if (b != null) {
+                return b;
+            }
+        }
+        return null;
+    }
+
+    boolean perfOpen() {
+        return perf != null && ((WidgetModel) perf).is_visible();
+    }
+
+    void openPerf() {
+        CarFeed.start();
+        updatePerf();
+        ((WidgetModel) perf).set_visible(true);
+        ((WidgetModel) perf).repaint();
+        try {
+            if (perfTimer == null) {
+                perfTimer = de.vw.mib.widgets.internal.ServiceManager.timerManager.createTimer("wlcp-perf", perfEvery, true,
+                        new Runnable() {
+                            public void run() {
+                                perfTick();
+                            }
+                        }, de.vw.mib.widgets.internal.ServiceManager.eventDispatcher);
+            }
+            if (!perfTimer.isRunning()) {
+                perfTimer.start();
+            }
+        } catch (Throwable t) {
+            log("HOME_PERF_TIMER ".concat(String.valueOf(t)));
+        }
+        log("HOME_PERF_OPEN");
+    }
+
+    void closePerf() {
+        try {
+            if (perfTimer != null) {
+                perfTimer.stop();
+            }
+        } catch (Throwable t) {
+            // nothing to do
+        }
+        if (perf != null && ((WidgetModel) perf).is_visible()) {
+            ((WidgetModel) perf).set_visible(false);
+            ((WidgetModel) handler.getView()).repaint();
+        }
+    }
+
+    void perfTick() {
+        try {
+            if (!handler.isActivated()) {
+                closePerf();
+                return;
+            }
+            updatePerf();
+        } catch (Throwable t) {
+            log("HOME_PERF_TICK ".concat(String.valueOf(t)));
+            closePerf();
+        }
+    }
+
+    void updatePerf() {
+        Car c = CarFeed.CAR.copy();
+        Perf.build(perfUi.scene(), c);
+        Home.Text[] t = Perf.texts(c);
+        for (int i = 0; i < t.length; i++) {
+            label(perfLabels[i], t[i], font);
+        }
+        ((WidgetModel) perf).repaint();
+    }
+
     // ---- live data
 
     private void activated() {
         tiles.activated();
+        closePerf();
+        CarFeed.start();
         update(true);
         if (!shownOnce) {
             shownOnce = true;
@@ -220,6 +393,8 @@ public final class HomeScreen implements Runnable {
         try {
             if (!handler.isActivated()) {
                 stop();
+                closePerf();
+                CarFeed.stop();
                 return;
             }
             tiles.tick();

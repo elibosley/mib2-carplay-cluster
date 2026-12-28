@@ -166,7 +166,7 @@ public final class LookCheck {
         ok(t5[0] + t5[2] == 800 - Home.PAD && t5[1] + t5[3] == Home.GRID_Y + Home.GRID_H && Home.LEFT_W > 250, "home: the grid's right edge on the margin, the left cards " + Home.LEFT_W + " wide");
         for (int k : new int[] {0, 1}) {
             Home.Data dd = k == 0 ? Home.example() : new Home.Data();
-            for (Home.Text t : Home.texts(dd)) ok(t.x >= Home.LEFT_X && t.x + t.w <= Home.LEFT_X + Home.LEFT_W && t.y >= Home.TURN_Y && t.y + t.h <= Home.MEDIA_Y + Home.MEDIA_H, "home: text inside the left column: " + t.text);
+            for (Home.Text t : Home.texts(dd)) ok(t.x >= Home.LEFT_X && t.x + t.w <= Home.LEFT_X + Home.LEFT_W && t.y >= Home.TURN_Y && t.y + t.h <= Home.STRIP_Y + Home.STRIP_H, "home: text inside the left column: " + t.text);
         }
 
         ok(Home.TURN_Y == Home.tile(0)[1] && Home.TURN_H == Home.TILE && Home.MEDIA_Y == Home.tile(3)[1] && Home.MEDIA_H == Home.TILE, "home: the two cards level with the two rows of tiles");
@@ -175,7 +175,10 @@ public final class LookCheck {
             ok(c[0] >= Home.LEFT_X + 8 && c[0] + c[2] <= Home.LEFT_X + Home.LEFT_W - 8 && c[1] >= Home.MEDIA_Y + Home.MEDIA_TOP_H && c[1] + c[3] <= Home.MEDIA_Y + Home.MEDIA_H - 4
                 && (k == 0 || c[0] >= Home.control(k - 1)[0] + Home.control(k - 1)[2]), "home: control " + k + " under the card's top part, apart: " + c[0] + "," + c[1]);
         }
-        for (Home.Text t : Home.texts(Home.example())) if (t.y >= Home.MEDIA_Y) ok(t.y + t.h <= Home.MEDIA_Y + Home.MEDIA_TOP_H, "home: now playing's text above the controls: " + t.text);
+        for (Home.Text t : Home.texts(Home.example())) {
+            if (t.y >= Home.STRIP_Y) ok(t.y + t.h <= Home.STRIP_Y + Home.STRIP_H, "home: the car strip's text inside the strip: " + t.text);
+            else if (t.y >= Home.MEDIA_Y) ok(t.y + t.h <= Home.MEDIA_Y + Home.MEDIA_TOP_H, "home: now playing's text above the controls: " + t.text);
+        }
         Scene tri = new Scene().triangle(10, 20, 15, 18, true, 0xFFFFFFFF); int widest = 0;
         for (int i = 0; i < tri.size(); i++) { ok(tri.x(i) == 10 && tri.y(i) >= 20 && tri.y(i) + tri.h(i) <= 38 && tri.w(i) <= 15, "a triangle stays in its box"); widest = Math.max(widest, tri.w(i)); }
         Scene left = new Scene().triangle(10, 20, 15, 18, false, 0xFFFFFFFF);

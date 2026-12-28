@@ -32,6 +32,7 @@ public final class DeskShot {
     /** -Dshots.tree=1: every widget drawn, with its place, to the check's output */
     static final boolean TREE = System.getProperty("shots.tree") != null;
     static Mcf mcf;
+    static LookCheck.Fake surface;
     static final Map<String, Font> fonts = new HashMap<>();
     /** what was drawn and what was left out, by kind: the last picture's legend */
     public static final Map<String, Integer> legend = new TreeMap<>();
@@ -55,14 +56,21 @@ public final class DeskShot {
     public static BufferedImage draw(WidgetModel root) throws Exception {
         if (mcf == null) mcf = new Mcf(new File(SKIN, "images.mcf"));
         legend.clear();
-        BufferedImage img = new BufferedImage(800, 480, BufferedImage.TYPE_INT_RGB);
-        LookCheck.Fake fake = new LookCheck.Fake(img);
+        // one surface for every picture: our painters keep the shapes they made, which draw into the surface they were made on
+        if (surface == null) surface = new LookCheck.Fake(new BufferedImage(800, 480, BufferedImage.TYPE_INT_RGB));
+        LookCheck.Fake fake = surface;
+        BufferedImage img = fake.img;
         fake.g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
         fake.g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+        fake.g.setTransform(new AffineTransform());
+        fake.g.setClip(null);
+        fake.g.setComposite(AlphaComposite.SrcOver);
         fake.g.setColor(Color.BLACK);
         fake.g.fillRect(0, 0, 800, 480);
         walk(fake, root, 1f, new Rectangle(0, 0, 800, 480), 0, 0);
-        return img;
+        BufferedImage copy = new BufferedImage(800, 480, BufferedImage.TYPE_INT_RGB);
+        copy.setData(img.getData());
+        return copy;
     }
 
     static void count(String what) { legend.merge(what, 1, Integer::sum); }
@@ -78,7 +86,7 @@ public final class DeskShot {
         g.setClip(clip);
         g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, Math.min(1f, a)));
         if (TREE) System.out.println("  " + w.getClass().getSimpleName() + " " + w.get_name() + " " + r.x + "," + r.y + " " + r.width + "x" + r.height + " alpha " + a
-            + (w instanceof AbstractTextModel ? " \"" + ((AbstractTextModel) w).get_text() + "\"" : ""));
+            + (w instanceof AbstractTextModel ? " \"" + ((AbstractTextModel) w).get_text() + "\" " + describe(((AbstractTextModel) w).get_colorForeground()) : ""));
         draw(f, w, r, a);
         Rectangle inner = w instanceof ListModel || w instanceof WidgetListModel || w.getClass().getName().contains("List") ? clip.intersection(r) : clip;
         if (w instanceof ContainerModel) {
@@ -125,6 +133,10 @@ public final class DeskShot {
             count("left out: " + w.getClass().getSimpleName());
         }
         if (w instanceof AbstractTextModel) text(g, (AbstractTextModel) w, r);
+    }
+
+    static String describe(de.vw.mib.graphics.Color c) {
+        return c == null ? "no colour" : "day " + c.getDayColor() + " night " + c.getNightColor() + " now " + c.getCurrentColor();
     }
 
     static Color color(de.vw.mib.graphics.Color c) {

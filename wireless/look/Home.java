@@ -23,6 +23,10 @@ public final class Home {
     public static final int MEDIA_TOP_H = 88, CONTROLS = 3, CONTROL_Y = MEDIA_Y + 94, CONTROL_W = 64, CONTROL_H = 46;
     /** the controls, left to right */
     public static final int PREVIOUS = 0, PLAY_PAUSE = 1, NEXT = 2;
+    /** the car strip: under Now Playing, as wide as the left column; a tap opens the performance panel (Perf) */
+    public static final int STRIP_Y = MEDIA_Y + MEDIA_H + GAP, STRIP_H = 58;
+    /** the strip's four cells, left to right: speed, gear, range, outside temperature; their widths */
+    static final int[] CELLS = {82, 44, 76, 56};
     /** where the factory's page dots go: under the grid, in its middle */
     public static final int DOTS_Y = GRID_Y + GRID_H + 26;
 
@@ -35,6 +39,8 @@ public final class Home {
         public String title = "", artist = "";
         /** a phone is connected: the controls show */
         public boolean carPlay;
+        /** what the car says (CarFeed), for the strip */
+        public Car car = new Car();
     }
 
     /** One line of text: its box, size in pixels, bold, colour, alignment (Scene.LEFT, CENTER, RIGHT). */
@@ -57,7 +63,7 @@ public final class Home {
     }
 
     /** how many lines texts() gives, always the same, so the unit keeps one label per line */
-    public static final int TEXTS = 6;
+    public static final int TEXTS = 10;
 
     private Home() {
     }
@@ -87,7 +93,28 @@ public final class Home {
         int mx = LEFT_X + 16 + 60 + 14, mw = LEFT_X + LEFT_W - 16 - mx;
         t[4] = new Text(mx, MEDIA_Y + 20, mw, 18, true, Look.TEXT, Scene.LEFT, playing ? d.title : "Nothing playing");
         t[5] = new Text(mx, MEDIA_Y + 48, mw, 15, false, Look.MUTED, Scene.LEFT, playing ? d.artist : "");
+        strip(t, 6, d.car);
         return t;
+    }
+
+    /** the strip's four lines from t[at] on: the four cells, or one line across (a door open, nothing from the car yet) */
+    static void strip(Text[] t, int at, Car c) {
+        int y = STRIP_Y + (STRIP_H - 26) / 2;
+        String one = c.open.length() > 0 ? c.open : !c.any() ? "Car" : null;
+        if (one != null) {
+            t[at] = new Text(LEFT_X + 20, y + 2, LEFT_W - 40, 17, c.open.length() > 0, c.open.length() > 0 ? Look.TEXT : Look.MUTED,
+                    Scene.LEFT, one);
+            for (int i = 1; i < CELLS.length; i++) {
+                t[at + i] = new Text(LEFT_X, y, 0, 18, true, Look.TEXT, Scene.LEFT, "");
+            }
+            return;
+        }
+        String[] v = {c.speedText(), c.gearText(), c.rangeText(), c.temperatureText(c.outside)};
+        int x = LEFT_X + 12;
+        for (int i = 0; i < CELLS.length; i++) {
+            t[at + i] = new Text(x, y, CELLS[i], 18, i < 2, i < 2 ? Look.TEXT : Look.MUTED, Scene.CENTER, v[i]);
+            x += CELLS[i];
+        }
     }
 
     /** Our shapes, back to front: the background, the two cards and the arrow, and the lines of text. */
@@ -105,6 +132,16 @@ public final class Home {
             s.rect(LEFT_X + 16, MEDIA_Y + MEDIA_TOP_H, LEFT_W - 32, 1, Look.LINE);
             for (int k = 0; k < CONTROLS; k++) {
                 controlIcon(s, control(k), k, accent);
+            }
+        }
+        s.card(LEFT_X, STRIP_Y, LEFT_W, STRIP_H, false);
+        if (d.car.open.length() > 0) {
+            s.round(LEFT_X + 8, STRIP_Y + 12, 4, STRIP_H - 24, 2, accent);
+        } else if (d.car.any()) {
+            int x = LEFT_X + 12;
+            for (int i = 0; i < CELLS.length - 1; i++) {
+                x += CELLS[i];
+                s.rect(x, STRIP_Y + 16, 1, STRIP_H - 32, Look.LINE);
             }
         }
         Text[] t = texts(d);

@@ -38,6 +38,9 @@ cable in, and the phone's Wi-Fi off or CarPlay disconnected. Any card in slot 1 
    phone connected: Maps opens CarPlay's maps, Now Playing CarPlay's Now Playing, and previous, play/pause and next
    under it work the phone's music. Without a phone: the cards open the car's navigation and media, no buttons. Then `wireless/unit.sh logs`
    (`HOME_ATTACHED` in the settings page's log).
+   Car strip (under Now Playing): speed, gear, range and outside temperature; open the boot and it says "Boot open".
+   Tap it: the performance panel. Drive a little with it open: boost, power, torque, G, pedals, revs and temperatures
+   should move. Tap to close. If the strip stays at "Car", run `wireless/unit.sh logs` and look for `CAR_FEED`.
 8. **Speed on the cluster**: settings page > Cluster > Speed on the cluster > Before the street name, then start a
    CarPlay route and drive: "52 km/h - street" under the arrow, changing with the speed. Needs the new cluster jar:
    `make package`, then `make -C wireless package`, then the update. If nothing shows, `wireless/unit.sh logs` and look for "cluster speed:".
@@ -46,8 +49,8 @@ cable in, and the phone's Wi-Fi off or CarPlay disconnected. Any card in slot 1 
    Knob: turn to turn, press to fire. Volume knob: walk forward and back (it doesn't change the volume while the game runs).
 11. **Pictures and car data** (docs/tools.md): `wireless/unit.sh shot home-new` on the new home screen, and
    `wireless/unit.sh shot settings-new` on the settings page with the new look. Compare them with
-   `make -C wireless shots`; on the desk, the new look's row texts come out dark on the dark cards. Then, on a short
-   drive, `wireless/unit.sh cardata 120`: speed, revs, gear and the rest, for the home screen's car items.
+   `make -C wireless shots`. Then, on a short drive, `wireless/unit.sh cardata 120`: what the car really sends, to check
+   the units and scales of the performance panel.
 12. **Logs after:** `wireless/unit.sh logs` and `tools/unit-ssh.sh logs`.
 
 ## Later, on its own: faster start

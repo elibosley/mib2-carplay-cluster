@@ -10,6 +10,7 @@ It is off as installed, and each screen has its own switch.
 | --- | --- | --- |
 | 1 | Our settings page (App-Connect > Settings > "Wireless CarPlay") | Built and checked on the desk; not tried in the car yet |
 | 2 | Home: the factory's MENU screen, carousel (`FLOWLISTMENU_DESKTOP`, this car) or grid (`SimpleGridMenu`) | Built and checked in both factory views on the desk; not tried in the car yet |
+| 2b | Home's car strip and the GTI performance panel (below) | Built and checked in both factory views on the desk; not tried in the car yet |
 | 3 | Media, then Car | Not started |
 
 Step 2 puts six tiles in three columns on the right and two live cards on the left, each as tall as a row of tiles:
@@ -36,6 +37,27 @@ playing is the car's own current track, the one its media screen shows.
 
 Step 1 draws a flat background behind the page (the factory's top bar stays) and puts a rounded card behind each row
 in place of the factory's grey bar and separator lines. A pressed row's card is lighter.
+
+## The car strip and the performance panel
+
+With `style home on`, the left column of Home has a third card under Now Playing: speed, gear (P, R, N, D3, S4 or the
+gear alone), range and outside temperature. If a door, the bonnet or the boot is open, the strip says so instead
+("Boot open"). Until the car has sent anything it says "Car".
+
+A tap on the strip opens the performance panel over the whole screen below the factory's top bar. A tap anywhere on the
+panel closes it, and so does leaving Home. While it is open it is updated four times a second:
+
+- **Boost, power, torque:** the value, a meter, and the highest since the unit started.
+- **G:** two rings (0.6 g and 1.2 g) and a dot where the car is pushed: right is right, up is forward.
+- **Pedals:** throttle and brake as bars.
+- **Engine:** revs with a meter, the gear, and the speed.
+- **Temperatures:** oil, coolant, outside, and the battery voltage.
+
+The values come from the car's own updates (`CarFeed`), the ones the factory's sport screen uses. They are asked for
+only while Home is on the screen, and given back when it goes. Units are taken as that screen takes them: boost is the
+absolute charge-air pressure in bar (1.0 is no boost), lateral G is in g, and longitudinal acceleration is in m/s2. The
+meters' full scales (1.6 bar of boost, 250 kW, 450 Nm, 7000 rpm, 60 for the brake) are guesses for a GTI. A recording
+from a drive (`wireless/unit.sh cardata`, [tools.md](tools.md)) shows what the Golf really sends.
 
 ## Switching it on and off
 
@@ -71,6 +93,8 @@ which ends CarPlay until the unit is back.
 - `HomeScreen`: puts the layout into the factory's MENU view through the settings page's hooks (`MenuHook`), and puts
   everything back when the view closes; `FlowTiles` and `GridTiles` do the tiles of each form. Its lines of text are copies of the factory's tile label, so they use the
   factory's font, at our sizes and colours.
+- `Car`, `CarFeed`, `Perf`: the car's values and their text; the car's updates into them while Home is shown; the
+  performance panel's layout. `Released`: a button of ours was released.
 - `Live`: the next turn from `/ramdisk/pps/cpnav/rg`, the factory's current track, and whether CarPlay is connected.
 - `CarPlay`: `com.wlcp.hmi.CarPlayApps` by name: connected, open an app, send a media button.
 - `Widgets`: finding and copying factory widgets.
@@ -90,7 +114,10 @@ A new screen builds a `Scene` from its data, and paints it from a UI on a contai
   number (CarPlay 1234002327, Radio 1234002332, ...), All apps brings back the carousel; with a stand-in phone, Maps
   and Now Playing open CarPlay's apps (3, 5), the three controls send previous, play/pause and next (10, 15, 9) and
   nothing goes to the car, and without it the controls hide and the cards are the car's own again. Both: the live text from a
-  route file, and the view exactly as the factory's when closed.
+  route file, and the view exactly as the factory's when closed. The car strip and panel, in both forms: stand-ins for
+  the car's three services get the unit's own listener objects with the attributes asked for; values sent through those
+  objects show on the strip; a finger on the strip (`DeskTouch`) opens the panel with every value; a finger on the panel
+  closes it; an open boot shows on the strip; and when Home goes, every attribute is given back.
 - `test/sim.sh`: `wl.sh style` on the simulated unit.
 - `make -C wireless shots`: the settings and home views drawn from their real widget trees, with the skin's own
   images and fonts, into `build/wireless/shots/`. `wireless/unit.sh shot` takes the same picture in the car. See

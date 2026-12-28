@@ -14,7 +14,73 @@ import de.vw.mib.widgets.controller.DefaultPushButtonController;
 public final class HomeCheck {
     static final String P = "/mnt/persist/wlcp/", RG = "/ramdisk/pps/cpnav/rg";
     static int n, bad;
-    static Runnable tick;
+    static Runnable tick, perfTick;
+
+    // ---- the car: stand-ins for its three services, which keep the unit's own listener objects CarFeed gives them
+    static final Map<String, Object> listening = new HashMap<>();
+    static final List<String> carCalls = new ArrayList<>();
+    static void fakeCar() {
+        try { de.vw.mib.asl.framework.internal.framework.reflection.util.StartupUtil.initialize(); }      // as the unit at its start
+        catch (Exception e) { throw new RuntimeException(e); }
+        com.wlcp.look.CarFeed.services = c -> (org.dsi.ifc.base.DSIBase) Proxy.newProxyInstance(ClassLoader.getSystemClassLoader(), new Class<?>[] {c}, (p, m, a) -> {
+            String n = c.getSimpleName();
+            if (m.getName().equals("hashCode")) return System.identityHashCode(p);
+            if (m.getName().equals("equals")) return p == a[0];
+            if (m.getName().equals("setNotification") && a != null && a.length == 2) { listening.put(n, a[1]); carCalls.add("set " + n + " " + Arrays.toString((int[]) a[0])); }
+            if (m.getName().equals("clearNotification") && a != null && a.length == 2) { listening.remove(n); carCalls.add("clear " + n); }
+            return null;
+        });
+    }
+    /** the car sends: 52 km/h in D3, 3200 rpm, 1.85 bar, 150 kW, 320 Nm, 0.3 g sideways and 2 m/s2 forward, 7.5 degrees outside */
+    static void drive(boolean bootOpen) {
+        org.dsi.ifc.carvehiclestates.DSICarVehicleStatesListener vs = (org.dsi.ifc.carvehiclestates.DSICarVehicleStatesListener) listening.get("DSICarVehicleStates");
+        org.dsi.ifc.carvehiclestates.DynamicVehicleInfoHighFrequent hi = new org.dsi.ifc.carvehiclestates.DynamicVehicleInfoHighFrequent();
+        hi.vehicleSpeed = new org.dsi.ifc.global.CarBCSpeed(1, 52f, 0);
+        hi.engineSpeed = 3200; hi.absChargingAirPressure = 1.85f; hi.currentOutputPower = 150f; hi.currentTorque = 320;
+        hi.lateralAcceleration = 0.3f; hi.longitudinalAcceleration = 2.0f; hi.acceleratorPosition = (byte) 64; hi.brakePressure = 0f;
+        vs.updateDynamicVehicleInfoHighFrequent(hi, 1);
+        org.dsi.ifc.carvehiclestates.DynamicVehicleInfoMidFrequent mid = new org.dsi.ifc.carvehiclestates.DynamicVehicleInfoMidFrequent();
+        mid.currentGear = 3; mid.automaticGearShiftTransMode = 4; mid.batteryVoltage = 14.1f;
+        vs.updateDynamicVehicleInfoMidFrequent(mid, 1);
+        org.dsi.ifc.carkombi.DSICarKombiListener k = (org.dsi.ifc.carkombi.DSICarKombiListener) listening.get("DSICarKombi");
+        k.updateBCOutsideTemperature(new org.dsi.ifc.global.CarBCTemperature(1, 7.5f, 0), 1);
+        k.updateBCOilTemperatureValue(new org.dsi.ifc.global.CarBCTemperature(1, 96f, 0), 1);
+        k.updateBCCoolantTemperature(new org.dsi.ifc.global.CarBCTemperature(1, 90f, 0), 1);
+        k.updateBCTotalCurrentRange(new org.dsi.ifc.global.CarBCDistance(1, 420.0, 0), 1);
+        org.dsi.ifc.carcomfort.DoorLockingLockStatus d = new org.dsi.ifc.carcomfort.DoorLockingLockStatus();
+        d.bootlid = bootOpen ? 1 : 0;
+        ((org.dsi.ifc.carcomfort.DSICarComfortListener) listening.get("DSICarComfort")).updateDoorLockingLockStatus(d, 1);
+    }
+    static String perfTexts(WidgetModel root) {
+        StringBuilder b = new StringBuilder();
+        for (WidgetModel w : named(root, "WLCP_PERF_TEXT")) if (w.is_visible()) b.append(((AbstractTextModel) w).get_text()).append('|');
+        return b.toString();
+    }
+    /** The car strip and the performance panel in view v, just activated: the car asked, the strip from its values, a finger
+     *  on the strip opens the panel, its numbers, a finger on the panel closes it, an open boot. shot: the desk shots' name. */
+    static void carParts(WidgetModel v, String r, String shot) throws Exception {
+        ok(com.wlcp.look.CarFeed.running() && carCalls.contains("set DSICarVehicleStates [14, 15]") && carCalls.contains("set DSICarKombi [8, 63, 64, 65, 69]")
+            && carCalls.contains("set DSICarComfort [7]"), r + "shown: the car asked for its values, with the unit's listener objects: " + carCalls);
+        ok(texts(v).endsWith("|Car|"), r + "nothing from the car yet: the strip says Car: " + texts(v));
+        drive(false); tick.run();
+        ok(texts(v).endsWith("Nothing playing|52 km/h|D3|420 km|8\u00b0C|"), r + "the strip: speed, gear, range, outside: " + texts(v));
+        WidgetModel strip = find(v, "WLCP_HOME_STRIP"), perf = find(v, "WLCP_PERF");
+        ok(strip != null && perf != null && strip.is_visible() && !perf.is_visible() && strip.getAbsY() == com.wlcp.look.Home.STRIP_Y, r + "the strip's button; the panel hidden");
+        com.wlcp.look.DeskShot.take(v, shot + "-strip");
+        ok(com.wlcp.look.DeskTouch.tap(strip) && perf.is_visible(), r + "a finger on the strip: the performance panel");
+        ok(perfTick != null, r + "the panel's own timer");
+        perfTick.run();
+        String pt = perfTexts(v);
+        for (String want : new String[] {"1.85 bar", "150 kW", "320 Nm", "max 1.85 bar", "3200", "D3", "0.36 g", "64 %", "96\u00b0C", "90\u00b0C", "8\u00b0C", "14.1 V", "rpm  -  52 km/h"})
+            ok(pt.contains("|" + want + "|"), r + "the panel shows " + want + ": " + pt);
+        for (WidgetModel w : named(v, "WLCP_PERF_TEXT")) if (w.is_visible())
+            ok(w.getAbsX() >= 16 && w.getAbsX() + w.get_width() <= 784 && w.getAbsY() >= 76 && w.getAbsY() + w.get_height() <= 470, r + "panel text on the screen: " + ((AbstractTextModel) w).get_text() + " " + w.getAbsX() + "," + w.getAbsY() + " " + w.get_width() + "x" + w.get_height());
+        com.wlcp.look.DeskShot.take(v, shot + "-perf");
+        ok(com.wlcp.look.DeskTouch.tap(v, 400, 300) && !perf.is_visible(), r + "a finger on the panel: closed");
+        drive(true); tick.run();
+        ok(texts(v).endsWith("Nothing playing|Boot open|"), r + "the boot open: the strip says so: " + texts(v));
+        drive(false); tick.run();
+    }
     static final List<Integer> sent = new ArrayList<>();
 
     static void ok(boolean c, String what) { n++; if (!c) { bad++; System.out.println("FAIL " + what); } }
@@ -101,7 +167,8 @@ public final class HomeCheck {
                 c.fire_press(); c.fire_release();
                 ok(sent.equals(Collections.singletonList(events[i])), r + "pressed: the car gets the factory's " + buttons[i] + " event: " + sent);
             }
-            ok(texts(v).equals("NEXT TURN|12 km  -  18 min|350 m|Main Street|Nothing playing|"), r + "the live cards: " + texts(v));
+            ok(texts(v).equals("NEXT TURN|12 km  -  18 min|350 m|Main Street|Nothing playing|Car|"), r + "the live cards: " + texts(v));
+            if (round == 1) { carParts(v, r, "home-new-carousel"); com.wlcp.look.CarFeed.CAR.clear(); tick.run(); }
             // CarPlay: the add-on's own class is there but no phone; then a stand-in phone
             List<WidgetModel> controls = named(v, "WLCP_HOME_CONTROL");
             boolean hidden = controls.size() == 3; for (WidgetModel w : controls) hidden &= !w.is_visible();
@@ -149,7 +216,7 @@ public final class HomeCheck {
         // the HMI's timers: the one the home screen asks for is kept, and run by hand below
         de.vw.mib.widgets.internal.ServiceManager.timerManager = (de.vw.mib.timer.TimerManager) Proxy.newProxyInstance(ClassLoader.getSystemClassLoader(),
             new Class<?>[] {de.vw.mib.timer.TimerManager.class}, (p, m, args) -> {
-                if (m.getName().equals("createTimer") && args.length == 5) tick = (Runnable) args[3];
+                if (m.getName().equals("createTimer") && args.length == 5) { if ("wlcp-perf".equals(args[0])) perfTick = (Runnable) args[3]; else tick = (Runnable) args[3]; }
                 return m.getReturnType().isInterface() ? SettingsCheck.stub(m.getReturnType()) : SettingsCheck.none(m.getReturnType());
             });
         de.vw.mib.widgets.internal.ServiceManager.eventDispatcher = (de.vw.mib.event.dispatcher.ViewEventDispatcher) Proxy.newProxyInstance(ClassLoader.getSystemClassLoader(),
@@ -158,6 +225,7 @@ public final class HomeCheck {
                 return SettingsCheck.none(m.getReturnType());
             });
         SettingsCheck.widgetServices();
+        fakeCar();
         AbstractViewHandler h = SettingsCheck.view(a[0], "Sgm");
         style(null);
         h.init(false);
@@ -194,19 +262,24 @@ public final class HomeCheck {
             h.activate();
             if (round == 1) com.wlcp.look.DeskShot.take(v, "home-new-grid-turn");
             String t = texts(v);
-            ok(t.equals("NEXT TURN|12 km  -  18 min|350 m|Main Street|Nothing playing|"), r + "the turn and nothing playing: " + t);
+            ok(t.equals("NEXT TURN|12 km  -  18 min|350 m|Main Street|Nothing playing|Car|"), r + "the turn and nothing playing: " + t);
             for (WidgetModel w : named(v, "WLCP_HOME_TEXT")) if (w.is_visible()) {
-                ok(w.getAbsX() >= 16 && w.getAbsX() + w.get_width() <= 290 && w.getAbsY() >= 76 && w.getAbsY() + w.get_height() <= 392, r + "text inside the left cards: " + ((AbstractTextModel) w).get_text() + " " + w.getAbsX() + "," + w.getAbsY() + " " + w.get_width() + "x" + w.get_height());
+                ok(w.getAbsX() >= 16 && w.getAbsX() + w.get_width() <= 290 && w.getAbsY() >= 76 && w.getAbsY() + w.get_height() <= 464, r + "text inside the left cards: " + ((AbstractTextModel) w).get_text() + " " + w.getAbsX() + "," + w.getAbsY() + " " + w.get_width() + "x" + w.get_height());
                 ok(((AbstractTextModel) w).get_font().getName().equals("VWThesis_MIB_Regular.ttf"), r + "in the factory's font");
             }
             ok(tick != null, r + "a timer for the live data");
+            if (round == 1) { carParts(v, r, "home-new-grid"); com.wlcp.look.CarFeed.CAR.clear(); tick.run(); }
             route("state:n:1\nman_type:n:1\nangle:n:-90\ndist_next:n:80\ndist_dest:n:900\ntime_dest:n:100\nroad::Quay\n");
             tick.run();
-            ok(texts(v).equals("NEXT TURN|900 m  -  2 min|80 m|Quay|Nothing playing|"), r + "the next second: the new turn: " + texts(v));
+            ok(texts(v).equals("NEXT TURN|900 m  -  2 min|80 m|Quay|Nothing playing|Car|"), r + "the next second: the new turn: " + texts(v));
             new File(RG).delete();
             tick.run();
-            ok(texts(v).equals("MAPS|Start a route on the phone|Nothing playing|"), r + "route gone: " + texts(v));
-            h.deactivate(); h.deinit();
+            ok(texts(v).equals("MAPS|Start a route on the phone|Nothing playing|Car|"), r + "route gone: " + texts(v));
+            carCalls.clear();
+            h.deactivate(); tick.run();
+            ok(!com.wlcp.look.CarFeed.running() && carCalls.containsAll(Arrays.asList("clear DSICarVehicleStates", "clear DSICarKombi", "clear DSICarComfort")),
+                r + "off the screen: every attribute given back to the car: " + carCalls);
+            h.deinit();
             String now = shape(v);
             ok(now.equals(closed), r + "closed: as the factory's closed view" + (now.equals(closed) ? "" : diff(closed, now)));
             ok(!new File(P + "HOME_TRY").exists(), r + "closed in order: the mark is gone");

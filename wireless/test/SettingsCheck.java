@@ -191,6 +191,17 @@ public final class SettingsCheck {
             ok(p.isPageVisible() && "Wireless CarPlay".equals(p.titleText()), r + "opens");
             if (round != 2) com.wlcp.look.DeskShot.take(h.getView(), "settings-" + (styled ? "new" : "factory") + "-main");
             {
+                // the rows' texts: the factory's dark on its silver bars, light on the new look's dark cards (the button's state colours too)
+                int light = 0, dark = 0;
+                for (WidgetModel w : all(h.getView())) {
+                    if (!w.is_visible() || !(w instanceof AbstractTextModel) || w.getParent() == null || !"DropDownButton".equals(w.getParent().get_name())
+                        || w.getParent().getParent() == null || !"PMCP_ROW_ITEM".equals(w.getParent().getParent().get_name())) continue;
+                    if (((AbstractTextModel) w).get_text() == null || ((AbstractTextModel) w).get_text().isEmpty()) continue;
+                    if (((AbstractTextModel) w).get_colorForeground().getCurrentColor().getRed() > 0xC0) light++; else dark++;
+                }
+                ok(styled ? light >= 12 && dark == 0 : dark >= 12 && light == 0, r + "row texts " + (styled ? "light on the cards" : "dark on the bars") + ": " + light + " light, " + dark + " dark");
+            }
+            {
                 int cards = 0, bars = 0, separators = 0, backdrops = 0, items = 0;
                 for (WidgetModel w : all(h.getView())) {
                     String nm = w.get_name() == null ? "" : w.get_name();
