@@ -2,6 +2,7 @@ package com.pmcp.ui;
 
 import de.vw.mib.view.internal.*;
 import de.vw.mib.widgets.models.*;
+import de.vw.mib.widgets.Scrollbar;
 import java.io.File;
 import java.lang.reflect.*;
 import java.nio.*;
@@ -119,6 +120,37 @@ public final class SettingsCheck {
 
     static String doomText() throws Exception { Method m = Class.forName("com.wlcp.hmi.Doom").getDeclaredMethod("text"); m.setAccessible(true); return (String) m.invoke(null); }
 
+    /** More rows than fit: the list scrolls to the last one, the scroll bar follows, and in the new look each card stays on
+     *  its row (it is the row's own first child, so it moves and is cut off with it) and the scroll bar stays in front. */
+    static void scrolls(SettingsPage p, int count, boolean styled, String r) throws Exception {
+        de.vw.mib.widgets.WidgetList list = p.rowList();
+        int range = count * SettingsPage.ROW_PITCH - list.get_height();
+        ok(list.get_itemCount() == count && range > 0 && list.getMaximum() == range, r + count + " rows scroll: range " + list.getMaximum() + " of " + range);
+        ScrollbarModel bar = p.scrollbar();
+        ok(bar != null && ((Scrollbar) bar).get_adjustableWidgetRef() == list && ((WidgetModel) bar).getParent().is_visible(), r + "the scroll bar is shown, bound to the list");
+        for (int i = 0; i < count; i++) ok(p.rotary("selectNext"), r + "knob step " + i);
+        ok(list.get_selectedIndex() == count - 1 && list.getViewport().y == list.getMaximum() && list.getLastFullyVisibleIndex() == count - 1,
+                r + "the knob reaches the last row, fully in view: y " + list.getViewport().y);
+        ok(((Scrollbar) bar).getValue() == list.getValue(), r + "the scroll bar follows");
+        WidgetModel[] items = kids((WidgetModel) list);
+        if (styled) {
+            int onRow = 0;
+            for (int i = 0; i < count; i++) {
+                WidgetModel row = kids(items[i])[0], card = kids(row)[0];
+                if ("WLCP_LOOK_CARD".equals(card.get_name()) && card.getAbsY() == row.getAbsY() && card.get_width() == row.get_width()
+                        && card.get_height() == row.get_height()) onRow++;
+            }
+            ok(onRow == count, r + "scrolled: every card on its row: " + onRow + " of " + count);
+            WidgetModel back = null, box = ((WidgetModel) bar).getParent();
+            for (WidgetModel w : all(box.getParent())) if ("WLCP_LOOK_BACKDROP".equals(w.get_name())) back = w;
+            WidgetModel[] page = kids(box.getParent());
+            ok(back != null && Arrays.asList(page).indexOf(back) >= 0 && Arrays.asList(page).indexOf(back) < Arrays.asList(page).indexOf(box)
+                    && Arrays.asList(page).indexOf(back) < Arrays.asList(page).indexOf(((WidgetModel) list).getParent()), r + "the backdrop is behind the rows and the scroll bar");
+        }
+        for (int i = 0; i < count; i++) p.rotary("selectPrevious");
+        ok(list.getViewport().y == 0, r + "back at the top");
+    }
+
     public static void main(String[] a) throws Exception {
         for (String d : new String[] {P, "/ramdisk/wlcp", "/mnt/ota/wlcp/logs"}) new File(d).mkdirs();
         Files.write(Paths.get(P + "settings"), "v=1\nseq=4\nphones=default\n".getBytes());
@@ -173,6 +205,7 @@ public final class SettingsCheck {
             for (int i = 0; i < rows.length && i < p.rowSlots(); i++) ok(p.rowVisible(i) && rows[i].equals(p.rowName(i)), r + "row " + i + " is " + p.rowName(i));
             ok(p.rowVisible(7) == doom && !p.rowVisible(8) && (!doom || "Doom".equals(p.rowName(7))), r + (doom ? "eight rows, the last is Doom" : "seven rows"));
             drawn(p, r + "main ");
+            scrolls(p, doom ? 8 : 7, styled, r);
             if (doom) {
                 p.action(SettingsPage.ACTION_ROW + 7); Thread.sleep(300);
                 ok(p.isPageVisible() && "Wireless CarPlay".equals(p.titleText()) && doomText().equals("Could not start"), r + "Doom tapped without a car around: " + doomText());
