@@ -157,6 +157,18 @@ cp $P/STYLE /tmp/s; wl style settings blue; ok '[ $rc = 1 ] && cmp -s /tmp/s $P/
 wl style settings off; wl style home off; ok '[ "$(cat $P/STYLE)" = green ]' "settings and home off: the accent stays"
 wl style off; ok '[ $rc = 0 ] && [ ! -e $P/STYLE ]' "style off: no file"
 wl style off; ok '[ $rc = 0 ] && [ ! -e $P/STYLE ]' "... again"
+# a picture of the screen (VW's dmdt; a stand-in that writes a PNG a moment later) and a car-data request
+mkdir -p /eso/bin/apps
+printf '#!/bin/sh\n[ "$1" = ts ] || exit 1\n[ "$2" = 0 ] || { echo "no display $2"; exit 2; }\n(sleep 1; printf "\\211PNG" > "$3") &\n' > /eso/bin/apps/dmdt; chmod +x /eso/bin/apps/dmdt
+wl shot; ok '[ $rc = 0 ] && grep -q WL_SHOT /tmp/out.txt && [ -s $U/ramdisk/wlcp/shot.png ]' "shot: the picture is in the ramdisk"
+wl shot 4; ok '[ $rc = 1 ] && grep -q "no display 4" /tmp/out.txt' "shot of a display that isn't there: refused, with dmdt's words"
+wl shot x; ok '[ $rc = 1 ] && grep -q usage /tmp/out.txt' "shot x: usage"
+mkdir -p $L; echo old > $L/cardata.log; wl cardata 30; ok '[ $rc = 0 ] && [ "$(cat $U/ramdisk/wlcp/cardata.request)" = 30 ] && [ ! -e $L/cardata.log ]' "cardata: the request is written, an old recording gone"
+wl cardata 601; ok '[ $rc = 1 ]' "cardata over 600 s: refused"
+wl cardata; ok '[ "$(cat $U/ramdisk/wlcp/cardata.request)" = 60 ]' "cardata: a minute by default"
+cp /pkg/cpnav-cluster-cable.jar $JAR; rm -f $U/ramdisk/wlcp/cardata.request
+wl cardata 5; ok '[ $rc = 1 ] && [ ! -e $U/ramdisk/wlcp/cardata.request ]' "cardata without the menu part: refused"
+cp $U$C/cpnav-cluster-wireless.jar $JAR
 wl style settings on
 wl page on; cp /pkg/cpnav-cluster-cable.jar $JAR
 # the stand-in is no factory file: remove must refuse rather than leave the car without Bluetooth

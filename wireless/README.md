@@ -30,7 +30,11 @@ make -C wireless fetch            # the pinned sources, once
 make -C wireless firmware BACKUP=/path/to/MU1427-...
 make -C wireless -j6 check        # everything below; also builds build/wireless/package
 make -C wireless card-full        # all of the project's installer tests; about 5 minutes, run it after changes to port/card.py
+make -C wireless shots            # pictures of the settings and home views, from their real widget trees (../docs/tools.md)
 ```
+
+In the car, `wireless/unit.sh shot` takes a picture of the screen, and `wireless/unit.sh cardata 120` records what
+the car tells the menus for two minutes. Both are described in [docs/tools.md](../docs/tools.md).
 
 | Check | What it shows |
 | --- | --- |
@@ -41,6 +45,7 @@ make -C wireless card-full        # all of the project's installer tests; about 
 | `look` | The steering wheel's side, icon and name: written by the guard's own code, read back by the receiver's own code |
 | `buttons` | The NAV, PHONE and MEDIA buttons with the unit's own button table, button code and CarPlay state, on its kind of Java |
 | `doom` | The menus' side of Doom with the unit's own touch panel, input and key lock code |
+| `cardata` | The car-data recorder with the unit's own listener objects for 13 car services, and its recording read back into the car's objects |
 | `route` | The arrows come out the same over Wi-Fi as over the cable |
 | `card-quick`, `card-full` | The project's installer tests on the ported installer |
 | `sim`, `rescue`, `update`, `mac` | `wl.sh`, the installer, the levels, the rescue card and the update card on a simulated unit; the Mac commands against one |

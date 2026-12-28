@@ -13,6 +13,9 @@
 #                                     if no card has game data yet
 #   wireless/unit.sh icon PICTURE     your own picture as the car's icon in CarPlay (made small enough here)
 #   wireless/unit.sh logs             the wireless logs, into build/logs/wireless-<time>/
+#   wireless/unit.sh shot [NAME]      a picture of the screen in the middle, into build/shots/<time>[-NAME].png (docs/tools.md)
+#   wireless/unit.sh cardata [SECONDS]  record what the car tells the menus for SECONDS (60), then into
+#                                     build/logs/cardata-<time>.txt; drive while it records
 #
 # Join the car's hotspot first. UNIT=<address> for another address.
 set -eu
@@ -127,6 +130,28 @@ icon)
 name)
     [ $# -ge 3 ] || { echo "usage: wireless/unit.sh name NAME MAKE [MODEL]" >&2; exit 1; }
     unit "/bin/ksh /net/mmx$D/wl.sh name '$2' '$3' '${4:-$2}'" ;;
+shot)
+    OUT=$R/build/shots
+    mkdir -p "$OUT"
+    F=$OUT/$(date +%Y%m%d-%H%M%S)${2:+-$2}.png
+    said=$(unit "/bin/ksh /net/mmx$D/wl.sh shot ${SHOT_DISPLAY:-0}" 2>&1)
+    case "$said" in *WL_SHOT*) ;; *) echo "$said" >&2; exit 1 ;; esac
+    unit "cat /ramdisk/wlcp/shot.png" > "$F"
+    [ "$(head -c 4 "$F" | od -An -tx1 | tr -d ' ')" = 89504e47 ] || { rm -f "$F"; echo "unit.sh: the picture did not copy" >&2; exit 1; }
+    echo "unit.sh: $F" ;;
+cardata)
+    S=${2:-60}
+    unit "/bin/ksh /net/mmx$D/wl.sh cardata $S"
+    OUT=$R/build/logs/cardata-$(date +%Y%m%d-%H%M%S).txt
+    mkdir -p "$R/build/logs"
+    echo "unit.sh: recording; drive as you like. Waiting $S s and a little more..."
+    i=0
+    until unit "[ -s /mnt/ota/wlcp/logs/cardata.log ]"; do
+        i=$((i + 5)); [ $i -le $((S + 30)) ] || { echo "unit.sh: no recording came; is the menu part running? (wireless/unit.sh logs)" >&2; exit 1; }
+        sleep 5
+    done
+    unit "cat /mnt/ota/wlcp/logs/cardata.log" > "$OUT"
+    echo "unit.sh: $(grep -c '^[0-9]' "$OUT") lines in $OUT"; tail -1 "$OUT" ;;
 logs)
     OUT=$R/build/logs/wireless-$(date +%Y%m%d-%H%M%S)
     mkdir -p "$OUT"
@@ -139,5 +164,5 @@ logs)
     unit "/bin/pidin -f an" > "$OUT/pidin.txt" 2>&1 || true
     unit "/bin/sloginfo" > "$OUT/sloginfo.txt" 2>&1 || true
     echo "unit.sh: logs in $OUT" ;;
-*) sed -n '2,18p' "$0"; exit 1 ;;
+*) sed -n '2,21p' "$0"; exit 1 ;;
 esac

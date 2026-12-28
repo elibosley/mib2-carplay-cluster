@@ -92,6 +92,9 @@ A new screen builds a `Scene` from its data, and paints it from a UI on a contai
   nothing goes to the car, and without it the controls hide and the cards are the car's own again. Both: the live text from a
   route file, and the view exactly as the factory's when closed.
 - `test/sim.sh`: `wl.sh style` on the simulated unit.
+- `make -C wireless shots`: the settings and home views drawn from their real widget trees, with the skin's own
+  images and fonts, into `build/wireless/shots/`. `wireless/unit.sh shot` takes the same picture in the car. See
+  [tools.md](tools.md).
 
 ## Not known until the car
 

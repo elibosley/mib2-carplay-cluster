@@ -19,8 +19,8 @@ LIBS = libwlcp_bthook.so libwlcp_bthook_probe.so libwlcp_bthook_reg.so libwlcp_b
 EMU = log probe arm register bridge old changed
 STAMP = 202612181200
 
-.PHONY: check image fetch firmware hook-host hmi ui page buttons doom crosscheck thunk $(EMU:%=emu-%) route look newlook home jar drive card-quick card-full package sim sim-ksh sim-mksh rescue rescue-ksh rescue-mksh update update-ksh update-mksh mac clean
-check: hook-host hmi ui page buttons doom crosscheck thunk $(EMU:%=emu-%) route look newlook home drive card-quick sim rescue update mac
+.PHONY: check image fetch firmware hook-host hmi ui page buttons doom crosscheck thunk $(EMU:%=emu-%) route look newlook home cardata shots jar drive card-quick card-full package sim sim-ksh sim-mksh rescue rescue-ksh rescue-mksh update update-ksh update-mksh mac clean
+check: hook-host hmi ui page buttons cardata doom crosscheck thunk $(EMU:%=emu-%) route look newlook home drive card-quick sim rescue update mac
 	@echo "WIRELESS CHECKS PASSED"
 
 image:
@@ -40,7 +40,7 @@ $(DL)/ok:
 	@echo "the sources are missing: run make -C wireless fetch" >&2; exit 1
 
 # the sources with our addresses and names; the identity tables come from the unit's own btstack
-$(OUT)/src.ok: $(DL)/ok port/bthook.py port/hmi.py port/page.py hmi/Buttons.java hmi/Button.java hmi/UiOnce.java hmi/Doom.java hmi/CarPlayApps.java $(FW)/btstack
+$(OUT)/src.ok: $(DL)/ok port/bthook.py port/hmi.py port/page.py hmi/Buttons.java hmi/Button.java hmi/UiOnce.java hmi/Doom.java hmi/CarPlayApps.java hmi/CarRecorder.java $(FW)/btstack
 	rm -rf $(SRC) && mkdir -p $(SRC) $(LIB) && cp -R $(DL)/wireless/. $(SRC)/ && rm -rf $(SRC)/.git
 	python3 -I port/bthook.py $(SRC) > $(OUT)/addresses.txt
 	python3 -I port/hmi.py $(SRC)
@@ -127,12 +127,29 @@ buttons: jar
 		com.wlcp.hmi.ButtonsCheck /fw/configurationmanager.res > $(OUT)/buttons.txt 2>&1 || { tail -20 $(OUT)/buttons.txt; exit 1; }
 	@tail -1 $(OUT)/buttons.txt
 
+# the car-data recorder from that jar with the unit's own listener proxies, and its recording read back (docs/tools.md)
+cardata: jar
+	$(DOCKER) -v $(OUT):/out:ro -v $(FW):/fw:ro $(J9) java -Xverify:all -Xbootclasspath/p:/out/cpnav-cluster-wireless.jar -Xbootclasspath/a:/fw/lsd.jar:/out/jartest \
+		com.wlcp.hmi.CarDataCheck > $(OUT)/cardata.txt 2>&1 || { grep -v "^  ok" $(OUT)/cardata.txt | tail -30; exit 1; }
+	@tail -1 $(OUT)/cardata.txt
+
 # the menu's side of Doom from that jar, with the unit's own touch panel, input manager and key lock
 # the home screen of the new look in the unit's own MENU grid view
 home: jar $(FW)/homeview.jar $(FW)/widgetfactory.res
 	$(DOCKER) -v $(OUT):/out:ro -v $(FW):/fw:ro $(J9) java -Xmx46m -Xverify:all -Xbootclasspath/p:/out/cpnav-cluster-wireless.jar \
 		-Xbootclasspath/a:/fw/lsd.jar:/fw/setupview.jar:/fw/homeview.jar:/out/jartest com.pmcp.ui.HomeCheck /fw/widgetfactory.res > $(OUT)/home.txt 2>&1 || { tail -20 $(OUT)/home.txt; exit 1; }
 	@echo "home screen in the unit's grid and carousel views, $$(tail -1 $(OUT)/home.txt)"
+# desk screenshots (docs/tools.md): the settings and home checks again, their views drawn into build/wireless/shots with the
+# skin's own images and fonts from firmware/skin (tools/import-firmware.sh). Not part of check: pictures to look at
+SHOT_RUN = $(DOCKER) -v $(OUT):/out -v $(FW):/fw:ro $(J9) java -Xmx384m -Djava.awt.headless=true -Dshots=/out/shots -Dskin=/fw/skin \
+	-Xbootclasspath/p:/out/cpnav-cluster-wireless.jar -Xbootclasspath/a:/fw/lsd.jar:/fw/setupview.jar:/fw/homeview.jar:/out/jartest
+shots: jar $(FW)/setupview.jar $(FW)/homeview.jar $(FW)/widgetfactory.res $(FW)/skin/images.mcf
+	rm -rf $(OUT)/shots && mkdir -p $(OUT)/shots
+	$(SHOT_RUN) com.pmcp.ui.SettingsCheck /fw/widgetfactory.res > $(OUT)/shots/page.txt 2>&1 || { tail -20 $(OUT)/shots/page.txt; exit 1; }
+	$(SHOT_RUN) com.pmcp.ui.HomeCheck /fw/widgetfactory.res > $(OUT)/shots/home.txt 2>&1 || { tail -20 $(OUT)/shots/home.txt; exit 1; }
+	@grep -h "^desk shot" $(OUT)/shots/page.txt $(OUT)/shots/home.txt | sed 's|/out/|build/wireless/|'
+$(FW)/skin/images.mcf:
+	@echo "$@ is missing: run tools/import-firmware.sh again (it now copies the skin's images and fonts)" >&2; exit 1
 newlook: jar test/LookCheck.java
 	mkdir -p $(OUT)/newlook
 	$(DOCKER) -v $(OUT):/out -v $(FW):/fw:ro $(J9) java -Djava.awt.headless=true -Xverify:all -Xbootclasspath/p:/out/cpnav-cluster-wireless.jar -Xbootclasspath/a:/fw/lsd.jar:/out/jartest \

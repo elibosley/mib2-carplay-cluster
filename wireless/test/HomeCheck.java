@@ -68,6 +68,7 @@ public final class HomeCheck {
         style(null);
         h.init(false); h.activate();
         ok("FLOWLISTMENU_DESKTOP".equals(h.getView().get_name()), "the unit's carousel view: " + h.getView().get_name());
+        com.wlcp.look.DeskShot.take(h.getView(), "home-factory-carousel");
         String[] buttons = {"ButtonSmartPhoneIntegration", "ButtonTuner", "ButtonPhone", "ButtonCar", "ButtonSetup", null, "ButtonNav", "ButtonMedia"};
         int[] events = new int[buttons.length];
         for (int i = 0; i < buttons.length; i++) events[i] = buttons[i] == null ? 0 : event(find(h.getView(), buttons[i]));
@@ -87,6 +88,7 @@ public final class HomeCheck {
             ok(tiles.size() == 6 && cards.size() == 2, r + "six tiles and two card buttons: " + tiles.size() + " " + cards.size());
             h.activate();
             ok(!carousel.is_visible() && home.is_visible(), r + "opened: still ours");
+            if (round == 1) com.wlcp.look.DeskShot.take(v, "home-new-carousel-turn");
             List<WidgetModel> ours = new ArrayList<>(tiles); ours.addAll(cards);
             for (int i = 0; i < ours.size(); i++) {
                 WidgetModel b = ours.get(i);
@@ -108,8 +110,12 @@ public final class HomeCheck {
             tick.run();
             boolean shown = true; for (WidgetModel w : controls) shown &= w.is_visible();
             ok(shown, r + "a phone: the controls show at the next second");
+            if (round == 1) com.wlcp.look.DeskShot.take(v, "home-new-carousel-carplay");
             sent.clear();
-            tap(cards.get(0)); tap(cards.get(1)); for (WidgetModel w : controls) tap(w);
+            // a finger: the unit's touch events into the view, which finds the card and the controls itself
+            boolean took = com.wlcp.look.DeskTouch.tap(cards.get(0)) & com.wlcp.look.DeskTouch.tap(cards.get(1));
+            for (WidgetModel w : controls) took &= com.wlcp.look.DeskTouch.tap(w);
+            ok(took, r + "a finger on the cards and the controls: the view takes every touch");
             ok(FakeCarPlay.did.equals(Arrays.asList("open3", "open5", "press10", "press15", "press9")) && sent.isEmpty(),
                 r + "a phone: Maps and Now Playing open CarPlay's apps, the controls go to the phone, nothing to the car: " + FakeCarPlay.did + " " + sent);
             FakeCarPlay.on = false; FakeCarPlay.did.clear(); sent.clear();
@@ -156,7 +162,7 @@ public final class HomeCheck {
         style(null);
         h.init(false);
         ok("SimpleGridMenu".equals(h.getView().get_name()), "the unit's grid view: " + h.getView().get_name());
-        String factory = shape(h.getView()); h.activate(); h.deactivate(); h.deinit(); String closed = shape(h.getView());
+        String factory = shape(h.getView()); h.activate(); com.wlcp.look.DeskShot.take(h.getView(), "home-factory-grid"); h.deactivate(); h.deinit(); String closed = shape(h.getView());
         ok(named(h.getView(), "WLCP_HOME").isEmpty() && !new File(P + "HOME_TRY").exists(), "no style: the factory's view, no mark");
         style("settings");
         h.init(false); ok(shape(h.getView()).equals(factory), "style without home: the factory's view"); h.deinit();
@@ -186,6 +192,7 @@ public final class HomeCheck {
             ok(tiles >= 9 && carded == tiles && shown == 0, r + "every tile a card, the factory's tile images hidden: " + carded + " of " + tiles + ", shown " + shown);
             ok(named(v, "Icon").size() >= tiles && named(v, "TextArea").size() >= tiles - 1, r + "the factory's icons and names stay");
             h.activate();
+            if (round == 1) com.wlcp.look.DeskShot.take(v, "home-new-grid-turn");
             String t = texts(v);
             ok(t.equals("NEXT TURN|12 km  -  18 min|350 m|Main Street|Nothing playing|"), r + "the turn and nothing playing: " + t);
             for (WidgetModel w : named(v, "WLCP_HOME_TEXT")) if (w.is_visible()) {

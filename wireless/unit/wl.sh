@@ -20,6 +20,10 @@
 #   ksh /mnt/ota/wlcp-card/wl.sh style settings|home|media on|off   the new look for that screen (docs/look.md; off as
 #                      style accent red|blue|white|green             installed), its accent colour, style off for none,
 #                      style                                         or what is set; from the next restart
+#   ksh /mnt/ota/wlcp-card/wl.sh shot [DISPLAY]    a picture of the screen (VW's dmdt; display 0, the one in the middle,
+#                                             as installed) to /ramdisk/wlcp/shot.png; changes nothing
+#   ksh /mnt/ota/wlcp-card/wl.sh cardata [SECONDS] the menu part records what the car tells it for SECONDS (60; at most 600)
+#                                             to /mnt/ota/wlcp/logs/cardata.log (docs/tools.md). Needs level bridge
 #
 # The levels are steps of getting it going on this firmware. Up to "register" only the Bluetooth
 # program is started with an add-on library that does a little more each time:
@@ -314,6 +318,31 @@ style)
     flush
     case "$2" in media) [ $3 = off ] || say "NOTE: the media screen is not built yet (docs/look.md); this only keeps the switch." ;; esac
     say "new look: ${new:-off}, from the next restart (hold the power button about 10 seconds)." ;;
+shot)
+    # dmdt asks the display manager (on the MMX) for the picture, which writes it a moment later
+    d=${2:-0}
+    case "$d" in *[!0-9]*|"") die "usage: wl.sh shot [DISPLAY]" ;; esac
+    mkdir -p $RAM; rm -f $RAM/shot.png
+    # as doom/unit/run.sh and VW's showscreen.sh start it
+    export IPL_CONFIG_DIR=/etc/eso/production LD_LIBRARY_PATH=/eso/lib:/armle/lib:/root/lib-target:/armle/lib/dll
+    on -f mmx /eso/bin/apps/dmdt ts $d /ramdisk/wlcp/shot.png > $RAM/shot.log 2>&1 || die "dmdt refused: $(cat $RAM/shot.log)"
+    i=0; was=-1
+    while [ $i -lt 20 ]; do
+        now=$(ls -l $RAM/shot.png 2>/dev/null); now=${now:-none}
+        [ "$now" != none ] && [ "$now" = "$was" ] && break
+        was=$now; i=$((i + 1)); sleep 1
+    done
+    [ -s $RAM/shot.png ] || die "no picture came from display $d ($(cat $RAM/shot.log))"
+    say "WL_SHOT /ramdisk/wlcp/shot.png" ;;
+cardata)
+    # com.wlcp.hmi.CarRecorder looks for the request every two seconds and writes the file when it is done
+    s=${2:-60}
+    case "$s" in *[!0-9]*|"") die "usage: wl.sh cardata [SECONDS]" ;; esac
+    [ "$s" -ge 1 ] && [ "$s" -le 600 ] || die "1 to 600 seconds"
+    [ "$(sha $JAR)" = "$(sha $PKG/cpnav-cluster-wireless.jar)" ] || die "the unit doesn't run this package's menu part: set level bridge first"
+    mkdir -p $RAM; rm -f $LOGS/cardata.log
+    echo $s > $RAM/cardata.request.new && mv -f $RAM/cardata.request.new $RAM/cardata.request || die "the request could not be written"
+    say "Recording the car's data for $s s; then it is in /mnt/ota/wlcp/logs/cardata.log (wireless/unit.sh logs)." ;;
 status)
     say "level: $(level_of)"
     case $(proven) in 2) say "passed: probe" ;; 3) say "passed: probe, arm" ;; 4) say "passed: probe, arm, register" ;; *) say "passed: none yet" ;; esac
@@ -331,6 +360,6 @@ status)
     [ ! -e $P/HOME_TRY ] || say "new look home screen: open right now, or it ended badly and stays off (style home on tries again)"
     /bin/ksh $PKG/wlcp/wlcp.sh wl-status ;;
 *)
-    say "usage: wl.sh install | level NAME | off | on | remove | status | name NAME MAKE [MODEL] | phones default|all | look drive|icon|name VALUE | button nav|phone|media carplay|last|car | page on|off | style SCREEN on|off"
+    say "usage: wl.sh install | level NAME | off | on | remove | status | name NAME MAKE [MODEL] | phones default|all | look drive|icon|name VALUE | button nav|phone|media carplay|last|car | page on|off | style SCREEN on|off | shot [DISPLAY] | cardata [SECONDS]"
     exit 1 ;;
 esac

@@ -44,7 +44,11 @@ cable in, and the phone's Wi-Fi off or CarPlay disconnected. Any card in slot 1 
 9. **Buttons**, phone connected: NAV, PHONE, MEDIA open CarPlay's maps, Phone, Music; held 2 seconds, the car's own.
 10. **Doom**, parked, handbrake on: the "Doom" row on the settings page. Release the handbrake: it ends by itself.
    Knob: turn to turn, press to fire. Volume knob: walk forward and back (it doesn't change the volume while the game runs).
-11. **Logs after:** `wireless/unit.sh logs` and `tools/unit-ssh.sh logs`.
+11. **Pictures and car data** (docs/tools.md): `wireless/unit.sh shot home-new` on the new home screen, and
+   `wireless/unit.sh shot settings-new` on the settings page with the new look. Compare them with
+   `make -C wireless shots`; on the desk, the new look's row texts come out dark on the dark cards. Then, on a short
+   drive, `wireless/unit.sh cardata 120`: speed, revs, gear and the rest, for the home screen's car items.
+12. **Logs after:** `wireless/unit.sh logs` and `tools/unit-ssh.sh logs`.
 
 ## Later, on its own: faster start
 

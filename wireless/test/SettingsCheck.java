@@ -55,6 +55,7 @@ public final class SettingsCheck {
         made.put("getWidgetTreeBuilder", builder); made.put("getListControlCache", cc.newInstance(ca));
         return proxy(ViewHandlerServices.class, (p, m, a) -> {
             Object o = made.get(m.getName()); if (o != null || made.containsKey(m.getName())) return o;
+            if (m.getName().equals("getSkinImagePool") && com.wlcp.look.DeskShot.on()) { made.put(m.getName(), com.wlcp.look.DeskShot.pool()); return made.get(m.getName()); }
             Class<?> r = m.getReturnType(); boolean texts = m.getName().equals("getI18nDatapool");
             o = !r.isInterface() ? null : proxy(r, (p2, m2, a2) -> {
                 Class<?> q = m2.getReturnType();
@@ -188,6 +189,7 @@ public final class SettingsCheck {
             p.action(SettingsPage.ACTION_EXT_OPEN);
             String[] rows = {"Status", "Wireless CarPlay", "Who can connect", "CarPlay look", "Buttons", "Paired phones", "Cluster"};
             ok(p.isPageVisible() && "Wireless CarPlay".equals(p.titleText()), r + "opens");
+            if (round != 2) com.wlcp.look.DeskShot.take(h.getView(), "settings-" + (styled ? "new" : "factory") + "-main");
             {
                 int cards = 0, bars = 0, separators = 0, backdrops = 0, items = 0;
                 for (WidgetModel w : all(h.getView())) {
@@ -221,15 +223,20 @@ public final class SettingsCheck {
             p.action(SettingsPage.ACTION_ROW + 6);
             ok("Cluster".equals(p.titleText()) && p.rowVisible(0) && "Speed on the cluster".equals(p.rowName(0)) && !p.rowVisible(1), r + "cluster page");
             drawn(p, r + "cluster ");
+            if (round != 2) com.wlcp.look.DeskShot.take(h.getView(), "settings-" + (styled ? "new" : "factory") + "-cluster");
             p.action(SettingsPage.ACTION_ROW);
             ok(p.isPopupVisible() && "Before the street name".equals(p.choiceText(1)) && p.choiceText(2) != null && p.choiceText(3) == null, r + "three speed choices");
+            if (round != 2) com.wlcp.look.DeskShot.take(h.getView(), "settings-" + (styled ? "new" : "factory") + "-cluster-choices");
             p.action(SettingsPage.ACTION_CHOICE + (round % 2 == 1 ? 1 : 2));
             String speed = "cluster_speed=" + (round % 2 == 1 ? "front" : "instead") + "\n";
             for (int i = 0; i < 40 && !settings().contains(speed); i++) Thread.sleep(100);
             ok(settings().contains(speed), r + speed.trim() + " is in the settings file");
             p.action(SettingsPage.ACTION_BACK);
-            // the look: one more page, a choice there is saved
-            p.action(SettingsPage.ACTION_ROW + 3);
+            // the look: one more page, a choice there is saved; opened by a finger on its row, through the list's own layout
+            {
+                WidgetModel l = (WidgetModel) p.rowList();
+                ok(com.wlcp.look.DeskTouch.tap(l, l.getAbsX() + 200, l.getAbsY() + 3 * SettingsPage.ROW_PITCH + SettingsPage.ROW_PITCH / 2), r + "a finger on the fourth row: the view takes it");
+            }
             String[] look = {"Steering wheel", "Car icon", "Name under the icon"};
             ok("CarPlay look".equals(p.titleText()) && !p.rowVisible(3), r + "look page");
             for (int i = 0; i < look.length; i++) ok(p.rowVisible(i) && look[i].equals(p.rowName(i)), r + "look row " + i + " is " + p.rowName(i));
