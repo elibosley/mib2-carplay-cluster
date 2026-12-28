@@ -203,6 +203,13 @@ public final class LookCheck {
         ok(!live.turnKnown, "arrived: no route");
         rg.delete(); Live.route(live, now); ok(!live.turnKnown, "no file: no route");
         Live.track(live); ok(live.title.equals("") && live.artist.equals(""), "no factory media here: nothing playing");
+        // the tile icons: our font has every glyph the code uses, and is small enough to sit beside each skin's own fonts
+        File icons = new File("/icons/" + Icons.FILE);
+        ok(icons.isFile() && icons.length() < 20000, "icons: the font is there, " + icons.length() + " bytes");
+        if (icons.isFile()) {
+            Font iconFont = Font.createFont(Font.TRUETYPE_FONT, icons);
+            for (char c : Icons.ALL) ok(iconFont.canDisplay(c), "icons: the font has " + Integer.toHexString(c));
+        }
         System.out.println("LookCheck: " + n + " checks, " + bad + " failed");
         System.exit(bad == 0 ? 0 : 1);
     }

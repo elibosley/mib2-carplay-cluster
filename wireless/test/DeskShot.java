@@ -187,6 +187,7 @@ public final class DeskShot {
         Font base = fonts.get(name);
         if (base == null) {
             File file = new File(SKIN, "Fonts/" + name);
+            if (!file.exists()) file = new File(Icons.root, "skin1/Fonts/" + name);   // ours, where the check put it
             base = file.exists() ? Font.createFont(Font.TRUETYPE_FONT, file) : new Font(Font.SANS_SERIF, Font.PLAIN, 1);
             if (!file.exists()) count("left out: font " + name);
             fonts.put(name, base);

@@ -36,8 +36,9 @@ for how in "on the MMX" "on the RCC"; do
     ok '[ $rc = 0 ] && grep -q WL_INSTALL_OK /tmp/out.txt && grep -q "Installed at level log" /tmp/out.txt' "installed, at level log"
     ok 'grep -q "Bluetooth stack wrapper" $BT && [ "$(sha $U/mnt/app/wlcp/bt/real/btstack)" = $FACTORY ] && [ -e $P/ENABLED ]' "the wrapper is in place, the factory file is kept"
     ok 'cmp -s $JAR /pkg/cpnav-cluster-cable.jar' "the cluster jar is untouched"
+    ok '( for k in 0 1 2 4; do cmp -s /pkg/icons/wlcp-icons.ttf $U/mnt/app/eso/hmi/lsd/Resources/skin$k/Fonts/wlcp-icons.ttf || exit 1; done )' "the tile icons in every skin"
     ok 'tail -1 /tmp/mounts | grep -q "mount -ur /mnt/app"' "/mnt/app is read-only again"
-    wl status; ok '[ $rc = 0 ] && grep -q "level: log" /tmp/out.txt && grep -q "arrows over the cable only" /tmp/out.txt' "status"
+    wl status; ok '[ $rc = 0 ] && grep -q "level: log" /tmp/out.txt && grep -q "arrows over the cable only" /tmp/out.txt && grep -q "tile icons: in 4 of 4 skins" /tmp/out.txt' "status"
     wl remove
     ok '[ $rc = 0 ] && [ "$(sha $BT)" = $FACTORY ] && [ ! -e $U/mnt/app/wlcp ]' "removed: the factory file is back"
     (cd $U/mnt && find app ota/cpnav -type f -exec sha1sum {} + | sort -k2) > /tmp/after.txt; grep -v ' persist/' /tmp/before.txt | diff - /tmp/after.txt > /tmp/out.txt

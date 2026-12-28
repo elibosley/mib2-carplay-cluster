@@ -20,4 +20,6 @@ P=$U/mnt/persist/wlcp
 L=$U/mnt/ota/wlcp/logs
 FACTORY=44468c5d799c37b1bacb7f6ff62ded98e06d4943
 cp /fw/btstack $BT; chmod 755 $BT
+# the skins' font folders as on MU1427 (skin0 has only Default.ttf)
+for k in 0 1 2 4; do mkdir -p $U/mnt/app/eso/hmi/lsd/Resources/skin$k/Fonts; echo vw > $U/mnt/app/eso/hmi/lsd/Resources/skin$k/Fonts/Default.ttf; done
 cp /pkg/cpnav-cluster-cable.jar $JAR; echo gate > $U/mnt/app/cpnav/gate.sh; echo 2 > $U/mnt/ota/cpnav/hmi_starts

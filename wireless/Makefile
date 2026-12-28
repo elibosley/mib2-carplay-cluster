@@ -135,13 +135,13 @@ cardata: jar
 
 # the menu's side of Doom from that jar, with the unit's own touch panel, input manager and key lock
 # the home screen of the new look in the unit's own MENU grid view
-home: jar $(FW)/homeview.jar $(FW)/widgetfactory.res
-	$(DOCKER) -v $(OUT):/out:ro -v $(FW):/fw:ro $(J9) java -Xmx46m -Xverify:all -Xbootclasspath/p:/out/cpnav-cluster-wireless.jar \
+home: jar $(FW)/homeview.jar $(FW)/widgetfactory.res look/icons/wlcp-icons.ttf
+	$(DOCKER) -v $(OUT):/out:ro -v $(FW):/fw:ro -v $(CURDIR)/look/icons:/icons:ro $(J9) java -Xmx46m -Xverify:all -Xbootclasspath/p:/out/cpnav-cluster-wireless.jar \
 		-Xbootclasspath/a:/fw/lsd.jar:/fw/setupview.jar:/fw/homeview.jar:/out/jartest com.pmcp.ui.HomeCheck /fw/widgetfactory.res > $(OUT)/home.txt 2>&1 || { tail -20 $(OUT)/home.txt; exit 1; }
 	@echo "home screen in the unit's grid and carousel views, $$(tail -1 $(OUT)/home.txt)"
 # desk screenshots (docs/tools.md): the settings and home checks again, their views drawn into build/wireless/shots with the
 # skin's own images and fonts from firmware/skin (tools/import-firmware.sh). Not part of check: pictures to look at
-SHOT_RUN = $(DOCKER) -v $(OUT):/out -v $(FW):/fw:ro $(J9) java -Xmx384m -Djava.awt.headless=true -Dshots=/out/shots -Dskin=/fw/skin \
+SHOT_RUN = $(DOCKER) -v $(OUT):/out -v $(FW):/fw:ro -v $(CURDIR)/look/icons:/icons:ro $(J9) java -Xmx384m -Djava.awt.headless=true -Dshots=/out/shots -Dskin=/fw/skin \
 	-Xbootclasspath/p:/out/cpnav-cluster-wireless.jar -Xbootclasspath/a:/fw/lsd.jar:/fw/setupview.jar:/fw/homeview.jar:/out/jartest
 shots: jar $(FW)/setupview.jar $(FW)/homeview.jar $(FW)/widgetfactory.res $(FW)/skin/images.mcf
 	rm -rf $(OUT)/shots && mkdir -p $(OUT)/shots
@@ -150,9 +150,9 @@ shots: jar $(FW)/setupview.jar $(FW)/homeview.jar $(FW)/widgetfactory.res $(FW)/
 	@grep -h "^desk shot" $(OUT)/shots/page.txt $(OUT)/shots/home.txt | sed 's|/out/|build/wireless/|'
 $(FW)/skin/images.mcf:
 	@echo "$@ is missing: run tools/import-firmware.sh again (it now copies the skin's images and fonts)" >&2; exit 1
-newlook: jar test/LookCheck.java
+newlook: jar test/LookCheck.java look/icons/wlcp-icons.ttf
 	mkdir -p $(OUT)/newlook
-	$(DOCKER) -v $(OUT):/out -v $(FW):/fw:ro $(J9) java -Djava.awt.headless=true -Xverify:all -Xbootclasspath/p:/out/cpnav-cluster-wireless.jar -Xbootclasspath/a:/fw/lsd.jar:/out/jartest \
+	$(DOCKER) -v $(OUT):/out -v $(FW):/fw:ro -v $(CURDIR)/look/icons:/icons:ro $(J9) java -Djava.awt.headless=true -Xverify:all -Xbootclasspath/p:/out/cpnav-cluster-wireless.jar -Xbootclasspath/a:/fw/lsd.jar:/out/jartest \
 		com.wlcp.look.LookCheck /out/newlook > $(OUT)/newlook.txt 2>&1 || { tail -20 $(OUT)/newlook.txt; exit 1; }
 	@tail -1 $(OUT)/newlook.txt
 doom: jar test/DoomCheck.java
@@ -174,13 +174,14 @@ card-quick card-full: card-%: $(OUT)/card.ok
 
 # what wireless/unit.sh copies to the unit
 PKG = $(OUT)/package
-package: $(OUT)/card.ok jar unit/wl.sh
+package: $(OUT)/card.ok jar unit/wl.sh look/icons/wlcp-icons.ttf
 	rm -rf $(PKG) && mkdir -p $(PKG)/level $(PKG)/wlcp
 	cp unit/wl.sh $(PKG)/ && cp $(OUT)/cpnav-cluster-wireless.jar $(PKG)/ && cp $(GAUGE) $(PKG)/cpnav-cluster-cable.jar
 	cp $(LIB)/libwlcp_bthook.so $(LIB)/libwlcp_bthook_probe.so $(LIB)/libwlcp_bthook_reg.so $(PKG)/level/
 	cp -R $(OUT)/wlcp/wlcp.sh $(OUT)/wlcp/bin $(OUT)/wlcp/payload $(PKG)/wlcp/
+	mkdir -p $(PKG)/icons && cp look/icons/wlcp-icons.ttf $(PKG)/icons/
 	mkdir -p $(PKG)/licenses && cp $(SRC)/LICENSE $(SRC)/NOTICE $(SRC)/airplayd/LICENSES/LGPL-2.1.txt $(SRC)/pairing/vendor/libsodium-LICENSE \
-		$(SRC)/audio/vendor/opus-COPYING $(SRC)/audio/vendor/faad2-COPYING $(PKG)/licenses/
+		$(SRC)/audio/vendor/opus-COPYING $(SRC)/audio/vendor/faad2-COPYING look/icons/LICENSE-Phosphor $(PKG)/licenses/
 	cd $(PKG) && find . -type f ! -name SHA1SUMS | sed 's|^\./||' | sort | xargs shasum > SHA1SUMS
 # install, every level, off, remove, on a simulated unit
 sim: sim-ksh sim-mksh

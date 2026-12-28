@@ -50,6 +50,9 @@ CP=$APP/cpnav
 JAR=$CP/cpnav-cluster.jar
 STARTS=$N/mnt/ota/cpnav/hmi_starts
 RAM=$N/ramdisk/wlcp
+# the home screen's tile icons (wireless/look/icons): a font of ours beside each skin's own fonts, opened by its name
+SKINS=$APP/eso/hmi/lsd/Resources
+ICONS=wlcp-icons.ttf
 
 say() { echo "$*"; }
 die() { say "STOP: $*"; on -f mmx mount -ur /mnt/app > /dev/null 2>&1; exit 1; }
@@ -206,6 +209,11 @@ install)
         jar cable || die "the cluster jar could not be put back; the Bluetooth program is unchanged"
         echo log > $P/BT_LEVEL
     fi
+    # the icons: in every skin or the home screen keeps the factory's pictures (com.wlcp.look.Icons), so nothing stops here
+    for f in $SKINS/skin*/Fonts; do
+        [ -d "$f" ] || continue
+        put $PKG/icons/$ICONS $f/$ICONS || say "NOTE: the tile icons did not copy to ${f#$N}; the home screen keeps the factory's icons"
+    done
     # the level first: the installer's last step switches the add-on on
     [ -n "$(level_of)" ] || echo log > $P/BT_LEVEL
     [ -n "$(level_of)" ] || die "the level could not be written; the Bluetooth program is unchanged"
@@ -232,6 +240,7 @@ remove)
     writable
     jar cable || say "NOTE: the cluster jar still has the wireless classes; they do nothing without the rest."
     rm -rf $LEVELS
+    rm -f $SKINS/skin*/Fonts/$ICONS
     /bin/ksh $PKG/wlcp/wlcp.sh wl-uninstall
     rc=$?
     [ $rc = 0 ] && rm -f $P/BT_LEVEL $P/BT_PROVEN $P/WL_JAR $P/HMI_DISABLED $P/SETTINGS_PAGE $P/SETTINGS_PAGE_TRY $P/STYLE $P/HOME_TRY
@@ -357,6 +366,9 @@ status)
     elif [ -e $P/SETTINGS_PAGE_TRY ]; then say "settings page on the screen: open right now, or it ended badly and stays off (wl.sh page on tries again)"
     else say "settings page on the screen: on"; fi
     say "new look: $(cat $P/STYLE 2>/dev/null || echo off)"
+    i=0; k=0
+    for f in $SKINS/skin*/Fonts; do [ -d "$f" ] || continue; k=$((k + 1)); [ "$(sha $f/$ICONS)" = "$(sha $PKG/icons/$ICONS)" ] && i=$((i + 1)); done
+    say "tile icons: in $i of $k skins"
     [ ! -e $P/HOME_TRY ] || say "new look home screen: open right now, or it ended badly and stays off (style home on tries again)"
     /bin/ksh $PKG/wlcp/wlcp.sh wl-status ;;
 *)

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 package com.wlcp.look;
 
+import de.vw.mib.graphics.font.FontAttribs;
 import de.vw.mib.widgets.controller.DefaultListItemController;
 import de.vw.mib.widgets.controller.DefaultPushButtonController;
 import de.vw.mib.widgets.controller.WidgetController;
@@ -21,17 +22,22 @@ import de.vw.mib.widgets.models.WidgetModel;
  *  CarPlay's maps, the top of Now Playing CarPlay's Now Playing, and three buttons under it send previous, play/pause and
  *  next to the phone; without CarPlay the cards open the car's own navigation and media, and the three buttons are hidden. "All apps" shows the factory's
  *  carousel instead of ours until the view opens again; that is also the way to every app that has no tile here, and to
- *  the knob (which turns the carousel only). Java 1.2 only. */
+ *  the knob (which turns the carousel only). The tiles' icons are our font's (Icons) when it is on the unit, else copies of
+ *  the factory's pictures. Java 1.2 only. */
 final class FlowTiles implements HomeScreen.Tiles {
     /** the factory buttons behind our tiles, in order; null: All apps */
     static final String[] BUTTONS = {"ButtonSmartPhoneIntegration", "ButtonTuner", "ButtonPhone", "ButtonCar", "ButtonSetup", null};
     static final String[] NAMES = {"CarPlay", "Radio", "Phone", "Car", "Settings", "All apps"};
+    /** each tile's icon in our font (Icons), used when the font is on the unit */
+    static final char[] GLYPHS = {Icons.PHONE_SCREEN, Icons.RADIO, Icons.PHONE, Icons.CAR, Icons.GEAR, Icons.APPS};
     /** the factory buttons behind the turn card and the media card */
     static final String NAV = "ButtonNav", MEDIA = "ButtonMedia";
     /** what a list item sends (and the view maps), and what a button sends */
     static final String ITEM_RELEASED = "buttonReleased", RELEASED = "released";
     /** the icon: as large as the factory's, near the tile's top; the name under it */
     static final int ICON = 102, NAME_Y = 112, NAME_H = 30, NAME_SIZE = 19;
+    /** our icon: its size in points, and the top of its label */
+    static final int GLYPH_SIZE = 56, GLYPH_Y = 22;
 
     private final ViewModel view;
     private final WidgetModel carousel, title, anchor, donor;
@@ -48,6 +54,8 @@ final class FlowTiles implements HomeScreen.Tiles {
     private final DefaultPushButtonController[] controllers = new DefaultPushButtonController[ALL];
     private final OutEventListener[] presses = new OutEventListener[ALL];
     private final StaticImageModel[] icons = new StaticImageModel[BUTTONS.length];
+    /** our font's icons in place of the factory's pictures */
+    private boolean glyphs;
     private ContainerModel backdrop;
     private boolean home = true;
     private boolean carPlay;
@@ -87,6 +95,8 @@ final class FlowTiles implements HomeScreen.Tiles {
         WidgetModel shape = HomeScreen.need(carousel, "ButtonTuner");
         WidgetModel icon = HomeScreen.need(shape, "Icon");
         WidgetModel[] added = new WidgetModel[ours.length];
+        glyphs = Icons.installed();
+        HomeScreen.log(glyphs ? "HOME_ICONS ours" : "HOME_ICONS factory: no ".concat(Icons.FILE).concat(" in every skin"));
         for (int i = 0; i < ours.length; i++) {
             boolean tile = i < BUTTONS.length;
             int[] at = tile ? Home.tile(i) : i == TURN
@@ -98,14 +108,24 @@ final class FlowTiles implements HomeScreen.Tiles {
             Widgets.geometry((WidgetModel) b, at[0], at[1], at[2], at[3]);
             if (tile) {
                 de.vw.mib.widgets.Container card = Widgets.container("WLCP_HOME_CARD", new CardUI().whole(), 0, 0, at[2], at[3]);
-                icons[i] = (StaticImageModel) Widgets.copy(icon);
-                ((WidgetModel) icons[i]).set_name("WLCP_HOME_ICON");
-                Widgets.geometry((WidgetModel) icons[i], (at[2] - ICON) / 2, 8, ICON, ICON);
+                WidgetModel picture;
+                if (glyphs) {
+                    AbstractTextModel g = (AbstractTextModel) Widgets.copy(donor);
+                    ((WidgetModel) g).set_name("WLCP_HOME_GLYPH");
+                    HomeScreen.label(g, new Home.Text(0, GLYPH_Y, at[2], GLYPH_SIZE, false, Look.TEXT, Scene.CENTER,
+                            String.valueOf(GLYPHS[i])), new FontAttribs(Icons.FILE, GLYPH_SIZE, g.get_font().getStyle()));
+                    picture = (WidgetModel) g;
+                } else {
+                    icons[i] = (StaticImageModel) Widgets.copy(icon);
+                    ((WidgetModel) icons[i]).set_name("WLCP_HOME_ICON");
+                    Widgets.geometry((WidgetModel) icons[i], (at[2] - ICON) / 2, 8, ICON, ICON);
+                    picture = (WidgetModel) icons[i];
+                }
                 AbstractTextModel name = (AbstractTextModel) Widgets.copy(donor);
                 ((WidgetModel) name).set_name("WLCP_HOME_NAME");
                 HomeScreen.label(name, new Home.Text(0, NAME_Y, at[2], NAME_SIZE, false, Look.TEXT, Scene.CENTER, NAMES[i]),
                         name.get_font());
-                ((ContainerModel) b).setChildren(new WidgetModel[] {card, (WidgetModel) icons[i], (WidgetModel) name});
+                ((ContainerModel) b).setChildren(new WidgetModel[] {card, picture, (WidgetModel) name});
             } else {
                 ((ContainerModel) b).setChildren(new WidgetModel[0]);
             }
@@ -174,7 +194,7 @@ final class FlowTiles implements HomeScreen.Tiles {
                 continue;
             }
             ((WidgetModel) ours[i]).set_visible(event(factory[i]) > 0);
-            if (i < icons.length && factory[i] != null) {
+            if (i < icons.length && icons[i] != null && factory[i] != null) {
                 WidgetModel icon = Widgets.find(factory[i], "Icon");
                 if (icon instanceof StaticImageModel) {
                     icons[i].set_image(((StaticImageModel) icon).get_image());

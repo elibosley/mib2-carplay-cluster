@@ -59,6 +59,18 @@ absolute charge-air pressure in bar (1.0 is no boost), lateral G is in g, and lo
 meters' full scales (1.6 bar of boost, 250 kW, 450 Nm, 7000 rpm, 60 for the brake) are guesses for a GTI. A recording
 from a drive (`wireless/unit.sh cardata`, [tools.md](tools.md)) shows what the Golf really sends.
 
+## The tile icons
+
+The carousel form's six tiles draw their icons with a font of ours, `wlcp-icons.ttf`: twelve icons of
+[Phosphor](https://phosphoricons.com) Light (MIT), 6 KB, made by `wireless/look/icons/make-font.sh`. The unit opens a
+font by its file name from the skin's own `Fonts` folder (it does so for `VWTextCarUI-Regular.ttf`, which its
+`Font.properties` doesn't name), so `wl.sh install` copies ours into each skin's folder
+(`/mnt/app/eso/hmi/lsd/Resources/skin*/Fonts`) and `wl.sh remove` takes it away; nothing of VW's changes. An icon is a
+label in that font, so it is white like the names and sharp at any size. Only when every skin has the font
+(`Icons.installed()`) are ours used; otherwise the tiles keep copies of the factory's pictures, and the log says
+`HOME_ICONS factory`. `wl.sh status` says "tile icons: in N of N skins". The grid form keeps the factory's pictures: its
+tiles are the factory's own, whichever apps the car has.
+
 ## Switching it on and off
 
 ```sh
@@ -126,8 +138,8 @@ A new screen builds a `Scene` from its data, and paints it from a UI on a contai
 ## Not known until the car
 
 - Whether the carousel's own entry animation shows it again over ours for a moment.
-- The factory icons in our tiles: they are copied from the carousel's items, which may get their pictures only while
-  the carousel runs.
+- Whether the unit's font system opens our icon font (the log says `HOME_ICONS ours` when it is installed; empty tiles
+  would mean it didn't: `wl.sh remove` takes it away again).
 - Whether the car's current track is CarPlay's song while CarPlay plays.
 - Whether the phone takes play/pause and skip from the car while CarPlay isn't on the screen (it should: the same
   messages a steering-wheel button sends).
@@ -138,5 +150,5 @@ A new screen builds a `Scene` from its data, and paints it from a UI on a contai
 - The CarPlay card taps in the grid form.
 - Play or pause as the icon, once the car tells us which.
 - Cover art, and a progress bar.
-- The factory's tile icons are still VW's glossy ones: a restyled skin would change them on every screen.
+- Icons of ours in the grid form, and on the other screens.
 - Step 3: Media.

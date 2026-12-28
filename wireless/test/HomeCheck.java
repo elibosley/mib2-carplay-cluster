@@ -143,8 +143,16 @@ public final class HomeCheck {
         ok(named(h.getView(), "WLCP_HOME").isEmpty(), "carousel, no style: the factory's view");
 
         style("home");
+        Path skins = Files.createTempDirectory("skins");
+        com.wlcp.look.Icons.root = skins.toString();
         for (int round = 1; round <= 2; round++) {
             String r = "carousel round " + round + ": ";
+            // round 1: our icon font in every skin (installed by wl.sh), round 2: in one skin only, so the factory's pictures
+            for (String k : new String[] {"skin0", "skin1", "skin2"}) Files.createDirectories(skins.resolve(k + "/Fonts"));
+            for (String k : round == 1 ? new String[] {"skin0", "skin1", "skin2"} : new String[] {"skin0"})
+                Files.copy(Paths.get("/icons/wlcp-icons.ttf"), skins.resolve(k + "/Fonts/wlcp-icons.ttf"), StandardCopyOption.REPLACE_EXISTING);
+            if (round == 2) Files.deleteIfExists(skins.resolve("skin1/Fonts/wlcp-icons.ttf"));
+            if (round == 2) Files.deleteIfExists(skins.resolve("skin2/Fonts/wlcp-icons.ttf"));
             route("state:n:1\nman_type:n:2\nangle:n:90\ndist_next:n:340\ndist_dest:n:12400\ntime_dest:n:1080\nroad::N7\nnext_road::Main Street\n");
             h.init(false);
             WidgetModel v = h.getView();
@@ -152,6 +160,11 @@ public final class HomeCheck {
             ok(home != null && home.getParent() == v && home.is_visible() && !carousel.is_visible(), r + "ours in the view, the carousel hidden");
             List<WidgetModel> tiles = named(v, "WLCP_HOME_TILE"), cards = named(v, "WLCP_HOME_CARD_BUTTON");
             ok(tiles.size() == 6 && cards.size() == 2, r + "six tiles and two card buttons: " + tiles.size() + " " + cards.size());
+            List<WidgetModel> glyphs = named(v, "WLCP_HOME_GLYPH"), pictures = named(v, "WLCP_HOME_ICON");
+            StringBuilder g = new StringBuilder(); boolean font = true;
+            for (WidgetModel w : glyphs) { g.append(Integer.toHexString(((AbstractTextModel) w).get_text().charAt(0))).append(' '); font &= "wlcp-icons.ttf".equals(((AbstractTextModel) w).get_font().getName()); }
+            if (round == 1) ok(glyphs.size() == 6 && pictures.isEmpty() && font && g.toString().equals("e1e0 e77e e3b8 e112 e270 e464 "), r + "our font in every skin: six icons in it, no factory pictures: " + g);
+            else ok(glyphs.isEmpty() && pictures.size() == 6, r + "our font not in every skin: the factory's pictures: " + pictures.size());
             h.activate();
             ok(!carousel.is_visible() && home.is_visible(), r + "opened: still ours");
             if (round == 1) com.wlcp.look.DeskShot.take(v, "home-new-carousel-turn");
