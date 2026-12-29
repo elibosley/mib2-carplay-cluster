@@ -6,6 +6,14 @@ package com.wlcp.look;
  *  turn) and Now Playing, with previous, play/pause and next while CarPlay is connected. Sizes at 800 x 480; the factory's
  *  top bar stays above.
  *
+ *  Four layouts (Look.layout(), the settings page's "Home screen" row), all down to the strip's bottom:
+ *    CLASSIC  as above, the car strip under the cards (as wide as the screen in the carousel form)
+ *    STRIP    the strip holds speed and gear and four bar gauges: boost, power, torque, revs
+ *    DIALS    Now Playing gives way to two dials of dots, boost and power
+ *    SPORT    the tiles in one row of icons, under it a card of three dials: boost, the gear with the revs, power
+ *  The grid form has the factory's own tiles and page dots under them, so there the strip stays as wide as the left column,
+ *  STRIP is CLASSIC and SPORT is DIALS (layoutFor). A tap on a gauge opens the performance panel (Perf).
+ *
  *  The tiles stay the factory's own (their touch, knob, icons, names, actions, paging), only moved and given a card
  *  (HomeScreen). What is ours is drawn from build(): the cards, the arrow, and the lines of text, which on the unit are
  *  clones of the factory's tile label (its font) placed where texts() says. */
@@ -29,6 +37,16 @@ public final class Home {
     static final int[] CELLS = {82, 44, 76, 56};
     /** where the factory's page dots go: under the grid, in its middle */
     public static final int DOTS_Y = GRID_Y + GRID_H + 26;
+    /** the layouts, as Look.LAYOUTS */
+    public static final int CLASSIC = 0, STRIP = 1, DIALS = 2, SPORT = 3;
+    /** the strip from margin to margin (carousel form) */
+    public static final int WIDE_W = WIDTH - 2 * PAD;
+    /** SPORT: six tiles in one row as wide as the grid, and the gauge card under them down to Now Playing's bottom */
+    public static final int SMALL = (GRID_W - 5 * GAP) / 6, SPORT_Y = GRID_Y + SMALL + GAP, SPORT_H = MEDIA_Y + MEDIA_H - SPORT_Y;
+    /** STRIP: the widths of speed, gear and the four gauges */
+    static final int[] GAUGE_CELLS = {110, 64, 142, 142, 142, 142};
+    /** the dials: SPORT's three and DIALS' two: radius, dots, a dot's radius */
+    static final int BIG_R = 67, BIG_DOTS = 29, SMALL_R = 48, SMALL_DOTS = 23, DOT = 4;
 
     /** What the screen shows; empty strings where nothing is known. */
     public static final class Data {
@@ -41,6 +59,9 @@ public final class Home {
         public boolean carPlay;
         /** what the car says (CarFeed), for the strip */
         public Car car = new Car();
+        /** the layout (CLASSIC, STRIP, DIALS, SPORT), and whether the strip is as wide as the screen (carousel form) */
+        public int layout;
+        public boolean wide;
     }
 
     /** One line of text: its box, size in pixels, bold, colour, alignment (Scene.LEFT, CENTER, RIGHT). */
@@ -63,7 +84,9 @@ public final class Home {
     }
 
     /** how many lines texts() gives, always the same, so the unit keeps one label per line */
-    public static final int TEXTS = 10;
+    public static final int TEXTS = 24;
+    /** where the strip's lines start (ten of them), and the gauges' (eight) */
+    static final int STRIP_TEXT = 6, GAUGE_TEXT = 16;
 
     private Home() {
     }
@@ -71,6 +94,27 @@ public final class Home {
     /** x, y, width, height of tile i in the grid's first page: three columns, two rows */
     public static int[] tile(int i) {
         return new int[] {GRID_X + (i % COLUMNS) * (TILE + GAP), GRID_Y + (i / COLUMNS) % ROWS * (TILE + GAP), TILE, TILE};
+    }
+
+    /** x, y, width, height of tile i in a layout: SPORT's row of small ones, else tile(i) */
+    public static int[] tile(int i, int layout) {
+        return layout == SPORT ? new int[] {GRID_X + i * (SMALL + GAP), GRID_Y, SMALL, SMALL} : tile(i);
+    }
+
+    /** the layout a form shows: the grid has no room for STRIP's or SPORT's */
+    public static int layoutFor(int asked, boolean wide) {
+        return asked < CLASSIC || asked > SPORT ? CLASSIC : wide ? asked : asked == SPORT ? DIALS : asked == STRIP ? CLASSIC : asked;
+    }
+
+    /** x, y, width, height of the car strip */
+    public static int[] strip(Data d) {
+        return new int[] {LEFT_X, STRIP_Y, d.wide ? WIDE_W : LEFT_W, STRIP_H};
+    }
+
+    /** x, y, width, height of the card of dials (a tap opens the performance panel), or null: none in this layout */
+    public static int[] gauges(Data d) {
+        return d.layout == DIALS ? new int[] {LEFT_X, MEDIA_Y, LEFT_W, MEDIA_H}
+                : d.layout == SPORT ? new int[] {GRID_X, SPORT_Y, GRID_W, SPORT_H} : null;
     }
 
     /** x, y, width, height of control k (PREVIOUS, PLAY_PAUSE, NEXT) on the Now Playing card */
@@ -89,31 +133,148 @@ public final class Home {
                 d.turnKnown ? d.turnDistance : "");
         t[3] = d.turnKnown ? new Text(x, TURN_Y + 110, w, 18, false, Look.TEXT, Scene.LEFT, d.turnStreet)
                 : new Text(x, TURN_Y + 62, w, 16, false, Look.MUTED, Scene.LEFT, "Start a route on the phone");
-        boolean playing = d.title.length() > 0;
+        boolean playing = d.title.length() > 0, media = d.layout != DIALS;
         int mx = LEFT_X + 16 + 60 + 14, mw = LEFT_X + LEFT_W - 16 - mx;
-        t[4] = new Text(mx, MEDIA_Y + 20, mw, 18, true, Look.TEXT, Scene.LEFT, playing ? d.title : "Nothing playing");
-        t[5] = new Text(mx, MEDIA_Y + 48, mw, 15, false, Look.MUTED, Scene.LEFT, playing ? d.artist : "");
-        strip(t, 6, d.car);
+        t[4] = new Text(mx, MEDIA_Y + 20, mw, 18, true, Look.TEXT, Scene.LEFT, !media ? "" : playing ? d.title : "Nothing playing");
+        t[5] = new Text(mx, MEDIA_Y + 48, mw, 15, false, Look.MUTED, Scene.LEFT, media && playing ? d.artist : "");
+        strip(t, STRIP_TEXT, d);
+        gauges(t, GAUGE_TEXT, d);
         return t;
     }
 
-    /** the strip's four lines from t[at] on: the four cells, or one line across (a door open, nothing from the car yet) */
-    static void strip(Text[] t, int at, Car c) {
+    /** the widths of the strip's cells */
+    static int[] cells(Data d) {
+        if (!d.wide) {
+            return CELLS;
+        }
+        if (d.layout == STRIP) {
+            return GAUGE_CELLS;
+        }
+        int[] w = new int[6];
+        for (int i = 0; i < w.length; i++) {
+            w[i] = (WIDE_W - 24) / w.length;
+        }
+        return w;
+    }
+
+    /** what the strip's cells say */
+    static String[] values(Data d) {
+        Car c = d.car;
+        if (!d.wide) {
+            return new String[] {c.speedText(), c.gearText(), c.rangeText(), c.temperatureText(c.outside)};
+        }
+        String oil = "Oil ".concat(c.temperatureText(c.oil)), coolant = "Coolant ".concat(c.temperatureText(c.coolant));
+        if (d.layout == SPORT) {
+            return new String[] {c.speedText(), c.rangeText(), c.temperatureText(c.outside), oil, coolant,
+                c.battery != c.battery ? Car.NONE : Car.number(c.battery, 1).concat(" V")};
+        }
+        return new String[] {c.speedText(), c.gearText(), c.rangeText(), c.temperatureText(c.outside), oil, coolant};
+    }
+
+    /** STRIP's four gauges: their names, what they say, how full */
+    static final String[] GAUGE_NAMES = {"BOOST  bar", "POWER  kW", "TORQUE  Nm", "REVS"};
+
+    static String[] gaugeValues(Car c) {
+        return new String[] {boost(c) != boost(c) ? Car.NONE : Car.number(boost(c), 2), c.power != c.power ? Car.NONE : Car.number(c.power, 0),
+            c.torque == Integer.MIN_VALUE ? Car.NONE : String.valueOf(c.torque), c.rpm < 0 ? Car.NONE : String.valueOf(c.rpm)};
+    }
+
+    static float[] gaugeParts(Car c) {
+        return new float[] {Perf.part(boost(c), Perf.BOOST_SCALE), Perf.part(c.power, Perf.POWER_SCALE),
+            Perf.part(c.torque == Integer.MIN_VALUE ? Float.NaN : c.torque, Perf.TORQUE_SCALE), Perf.part(c.rpm < 0 ? Float.NaN : c.rpm, Perf.RPM_SCALE)};
+    }
+
+    /** boost above the outside air (the car gives the absolute pressure) */
+    static float boost(Car c) {
+        return c.boost - Perf.AIR;
+    }
+
+    /** the strip's ten lines from t[at] on: its cells (STRIP: a name and a value for each gauge), or one line across (a door
+     *  open, nothing from the car yet) */
+    static void strip(Text[] t, int at, Data d) {
+        Car c = d.car;
+        int[] box = strip(d);
         int y = STRIP_Y + (STRIP_H - 26) / 2;
+        for (int i = 0; i < 10; i++) {
+            t[at + i] = new Text(LEFT_X, y, 0, 18, true, Look.TEXT, Scene.LEFT, "");
+        }
         String one = c.open.length() > 0 ? c.open : !c.any() ? "Car" : null;
         if (one != null) {
-            t[at] = new Text(LEFT_X + 20, y + 2, LEFT_W - 40, 17, c.open.length() > 0, c.open.length() > 0 ? Look.TEXT : Look.MUTED,
+            t[at] = new Text(LEFT_X + 20, y + 2, box[2] - 40, 17, c.open.length() > 0, c.open.length() > 0 ? Look.TEXT : Look.MUTED,
                     Scene.LEFT, one);
-            for (int i = 1; i < CELLS.length; i++) {
-                t[at + i] = new Text(LEFT_X, y, 0, 18, true, Look.TEXT, Scene.LEFT, "");
+            return;
+        }
+        int[] w = cells(d);
+        String[] v = values(d);
+        int x = LEFT_X + 12, bold = d.layout == SPORT && d.wide ? 1 : 2;
+        if (d.wide && d.layout == STRIP) {
+            String[] g = gaugeValues(c);
+            for (int i = 0; i < w.length; i++) {
+                if (i < 2) {
+                    t[at + i] = new Text(x, y, w[i], 18, true, Look.TEXT, Scene.CENTER, v[i]);
+                } else {
+                    t[at + 2 * i - 2] = new Text(x + 12, STRIP_Y + 8, w[i] - 24, 11, false, Look.MUTED, Scene.LEFT, GAUGE_NAMES[i - 2]);
+                    t[at + 2 * i - 1] = new Text(x + 12, STRIP_Y + 25, 62, 17, true, Look.TEXT, Scene.LEFT, g[i - 2]);
+                }
+                x += w[i];
             }
             return;
         }
-        String[] v = {c.speedText(), c.gearText(), c.rangeText(), c.temperatureText(c.outside)};
-        int x = LEFT_X + 12;
-        for (int i = 0; i < CELLS.length; i++) {
-            t[at + i] = new Text(x, y, CELLS[i], 18, i < 2, i < 2 ? Look.TEXT : Look.MUTED, Scene.CENTER, v[i]);
-            x += CELLS[i];
+        for (int i = 0; i < w.length; i++) {
+            t[at + i] = new Text(x, y, w[i], 18, i < bold, i < bold ? Look.TEXT : Look.MUTED, Scene.CENTER, v[i]);
+            x += w[i];
+        }
+    }
+
+    /** the dials' eight lines from t[at] on: DIALS' two values and units; SPORT's title, and its three */
+    static void gauges(Text[] t, int at, Data d) {
+        for (int i = 0; i < 8; i++) {
+            t[at + i] = new Text(LEFT_X, MEDIA_Y, 0, 12, false, Look.MUTED, Scene.LEFT, "");
+        }
+        Car c = d.car;
+        String[] g = gaugeValues(c);
+        if (d.layout == DIALS) {
+            int[] cx = dialsX();
+            int cy = MEDIA_Y + MEDIA_H / 2 + 4;
+            t[at] = new Text(cx[0] - 44, cy - 18, 88, 22, true, Look.TEXT, Scene.CENTER, g[0]);
+            t[at + 1] = new Text(cx[0] - 44, cy + 10, 88, 12, false, Look.MUTED, Scene.CENTER, "bar boost");
+            t[at + 2] = new Text(cx[1] - 44, cy - 18, 88, 22, true, Look.TEXT, Scene.CENTER, g[1]);
+            t[at + 3] = new Text(cx[1] - 44, cy + 10, 88, 12, false, Look.MUTED, Scene.CENTER, "kW");
+        } else if (d.layout == SPORT) {
+            int[] cx = sportX();
+            int cy = sportY();
+            t[at] = new Text(GRID_X + 20, SPORT_Y + 14, 200, 14, true, Look.MUTED, Scene.LEFT, "PERFORMANCE");
+            t[at + 1] = new Text(GRID_X + GRID_W - 220, SPORT_Y + 14, 200, 14, false, Look.MUTED, Scene.RIGHT, "Tap for more");
+            t[at + 2] = new Text(cx[0] - 56, cy - 22, 112, 26, true, Look.TEXT, Scene.CENTER, g[0]);
+            t[at + 3] = new Text(cx[0] - 56, cy + 14, 112, 12, false, Look.MUTED, Scene.CENTER, "bar boost");
+            t[at + 4] = new Text(cx[1] - 56, cy - 34, 112, 40, true, Look.accent(), Scene.CENTER, c.any() ? c.gearText() : Car.NONE);
+            t[at + 5] = new Text(cx[1] - 56, cy + 22, 112, 13, false, Look.MUTED, Scene.CENTER, g[3].equals(Car.NONE) ? "rpm" : g[3].concat(" rpm"));
+            t[at + 6] = new Text(cx[2] - 56, cy - 22, 112, 26, true, Look.TEXT, Scene.CENTER, g[1]);
+            t[at + 7] = new Text(cx[2] - 56, cy + 14, 112, 12, false, Look.MUTED, Scene.CENTER, "kW");
+        }
+    }
+
+    /** the centres of DIALS' two dials, of SPORT's three, and SPORT's height of them */
+    static int[] dialsX() {
+        return new int[] {LEFT_X + 72, LEFT_X + LEFT_W - 72};
+    }
+
+    static int[] sportX() {
+        int step = (GRID_W - 2 * (BIG_R + 20)) / 2;
+        return new int[] {GRID_X + BIG_R + 20, GRID_X + BIG_R + 20 + step, GRID_X + BIG_R + 20 + 2 * step};
+    }
+
+    static int sportY() {
+        return SPORT_Y + 40 + (SPORT_H - 40) / 2 + 4;
+    }
+
+    /** a dial: n dots on three quarters of a circle, open at the bottom, lit with the accent up to part, the last sixth white */
+    static void ring(Scene s, int cx, int cy, int r, int n, float part, int accent) {
+        int lit = Math.round(part * n);
+        for (int i = 0; i < n; i++) {
+            double a = Math.toRadians(135.0 + 270.0 * i / (n - 1));
+            s.circle(cx + (int) Math.round(r * Math.cos(a)), cy + (int) Math.round(r * Math.sin(a)), DOT,
+                    i >= lit ? Look.TRACK : i >= n - n / 6 ? Look.TEXT : accent);
         }
     }
 
@@ -126,22 +287,44 @@ public final class Home {
             arrow(s, LEFT_X + 20, TURN_Y + 38, d.turnAngle, accent);
         }
         s.card(LEFT_X, MEDIA_Y, LEFT_W, MEDIA_H, false);
-        s.round(LEFT_X + 16, MEDIA_Y + 16, 60, 60, 10, Look.TRACK);
-        s.circle(LEFT_X + 16 + 30, MEDIA_Y + 16 + 30, 10, d.title.length() > 0 ? accent : Look.MUTED);
-        if (d.carPlay) {
+        float[] part = gaugeParts(d.car);
+        if (d.layout == DIALS) {
+            int[] cx = dialsX();
+            ring(s, cx[0], MEDIA_Y + MEDIA_H / 2 + 4, SMALL_R, SMALL_DOTS, part[0], accent);
+            ring(s, cx[1], MEDIA_Y + MEDIA_H / 2 + 4, SMALL_R, SMALL_DOTS, part[1], accent);
+        } else {
+            s.round(LEFT_X + 16, MEDIA_Y + 16, 60, 60, 10, Look.TRACK);
+            s.circle(LEFT_X + 16 + 30, MEDIA_Y + 16 + 30, 10, d.title.length() > 0 ? accent : Look.MUTED);
+        }
+        if (d.layout == SPORT) {
+            s.card(GRID_X, SPORT_Y, GRID_W, SPORT_H, false);
+            int[] cx = sportX();
+            float[] three = {part[0], part[3], part[1]};
+            for (int k = 0; k < 3; k++) {
+                ring(s, cx[k], sportY(), BIG_R, BIG_DOTS, three[k], accent);
+            }
+        }
+        if (d.carPlay && d.layout != DIALS) {
             s.rect(LEFT_X + 16, MEDIA_Y + MEDIA_TOP_H, LEFT_W - 32, 1, Look.LINE);
             for (int k = 0; k < CONTROLS; k++) {
                 controlIcon(s, control(k), k, accent);
             }
         }
-        s.card(LEFT_X, STRIP_Y, LEFT_W, STRIP_H, false);
+        int[] box = strip(d);
+        s.card(box[0], box[1], box[2], box[3], false);
         if (d.car.open.length() > 0) {
             s.round(LEFT_X + 8, STRIP_Y + 12, 4, STRIP_H - 24, 2, accent);
         } else if (d.car.any()) {
+            int[] w = cells(d);
             int x = LEFT_X + 12;
-            for (int i = 0; i < CELLS.length - 1; i++) {
-                x += CELLS[i];
-                s.rect(x, STRIP_Y + 16, 1, STRIP_H - 32, Look.LINE);
+            for (int i = 0; i < w.length; i++) {
+                if (d.wide && d.layout == STRIP && i >= 2) {
+                    Perf.meter(s, x + 78, STRIP_Y + 31, w[i] - 92, part[i - 2], accent);
+                }
+                x += w[i];
+                if (i < w.length - 1) {
+                    s.rect(x, STRIP_Y + 16, 1, STRIP_H - 32, Look.LINE);
+                }
             }
         }
         Text[] t = texts(d);

@@ -77,6 +77,7 @@ This runs the settings and home checks again, and at set points it draws their v
 | `settings-factory-*.png`, `settings-new-*.png` | The settings page, main page, Cluster page and its choices, without and with the new look |
 | `home-factory-grid.png`, `home-new-grid-turn.png` | MENU, grid form: the factory's, and ours with a route |
 | `home-new-carousel-turn.png`, `home-new-carousel-carplay.png` | MENU, carousel form: ours with a route, then with a phone |
+| `home-{strip,dials,sport}-{carousel,grid}.png` | The Home layouts with values from the car stand-in |
 | `home-new-*-strip.png`, `home-new-*-perf.png` | Both forms with values from the car stand-in: the car strip, and the performance panel open |
 
 The views are the real ones: the unit's tree builder makes them from `viewhandler.zip`, and our code changes them as

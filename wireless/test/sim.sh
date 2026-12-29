@@ -158,6 +158,9 @@ cp $P/STYLE /tmp/s; wl style settings blue; ok '[ $rc = 1 ] && cmp -s /tmp/s $P/
 wl style settings off; wl style home off; ok '[ "$(cat $P/STYLE)" = green ]' "settings and home off: the accent stays"
 wl style off; ok '[ $rc = 0 ] && [ ! -e $P/STYLE ]' "style off: no file"
 wl style off; ok '[ $rc = 0 ] && [ ! -e $P/STYLE ]' "... again"
+wl style gauges sport; ok '[ $rc = 0 ] && grep -q "^home_gauges=sport$" $P/settings && [ ! -e $P/STYLE ]' "style gauges sport: the Home layout setting"
+wl style gauges classic; ok '[ $rc = 0 ] && grep -q "^home_gauges=classic$" $P/settings && [ $(grep -c home_gauges $P/settings) = 1 ]' "... another layout takes its place"
+cp $P/settings /tmp/s; wl style gauges big; ok '[ $rc = 1 ] && cmp -s /tmp/s $P/settings' "style gauges with another word: refused, nothing changed"
 # a picture of the screen (VW's dmdt; a stand-in that writes a PNG a moment later) and a car-data request
 mkdir -p /eso/bin/apps
 printf '#!/bin/sh\n[ "$1" = ts ] || exit 1\n[ "$2" = 0 ] || { echo "no display $2"; exit 2; }\n(sleep 1; printf "\\211PNG" > "$3") &\n' > /eso/bin/apps/dmdt; chmod +x /eso/bin/apps/dmdt

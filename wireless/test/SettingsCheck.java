@@ -216,11 +216,11 @@ public final class SettingsCheck {
             }
             ok(p.rowSlots() >= rows.length, r + "room for the rows: " + p.rowSlots());
             for (int i = 0; i < rows.length && i < p.rowSlots(); i++) ok(p.rowVisible(i) && rows[i].equals(p.rowName(i)), r + "row " + i + " is " + p.rowName(i));
-            ok(p.rowVisible(7) == doom && !p.rowVisible(8) && (!doom || "Doom".equals(p.rowName(7))), r + (doom ? "eight rows, the last is Doom" : "seven rows"));
+            ok("Home screen".equals(p.rowName(7)) && p.rowVisible(8) == doom && !p.rowVisible(9) && (!doom || "Doom".equals(p.rowName(8))), r + (doom ? "nine rows, Home screen, the last is Doom" : "eight rows, the last is Home screen"));
             drawn(p, r + "main ");
-            scrolls(p, doom ? 8 : 7, styled, r);
+            scrolls(p, doom ? 9 : 8, styled, r);
             if (doom) {
-                p.action(SettingsPage.ACTION_ROW + 7); Thread.sleep(300);
+                p.action(SettingsPage.ACTION_ROW + 8); Thread.sleep(300);
                 ok(p.isPageVisible() && "Wireless CarPlay".equals(p.titleText()) && doomText().equals("Could not start"), r + "Doom tapped without a car around: " + doomText());
             }
             String want = round % 2 == 1 ? "all" : "default";

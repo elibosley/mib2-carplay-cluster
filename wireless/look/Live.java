@@ -34,7 +34,17 @@ public final class Live {
                 .append('|').append(d.turnStreet).append('|').append(d.arrival).append('|').append(d.title).append('|')
                 .append(d.artist).append('|').append(d.carPlay).append('|').append(d.car.any()).append('|').append(d.car.speedText())
                 .append('|').append(d.car.gearText()).append('|').append(d.car.rangeText()).append('|')
-                .append(d.car.temperatureText(d.car.outside)).append('|').append(d.car.open).toString();
+                .append(d.car.temperatureText(d.car.outside)).append('|').append(d.car.open).append(texts(d)).toString();
+    }
+
+    /** every line the layout shows (its gauges' values among them) */
+    private static String texts(Home.Data d) {
+        StringBuffer b = new StringBuffer();
+        Home.Text[] t = Home.texts(d);
+        for (int i = 0; i < t.length; i++) {
+            b.append('|').append(t[i].text);
+        }
+        return b.toString();
     }
 
     static void route(Home.Data d, long now) {

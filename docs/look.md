@@ -59,6 +59,26 @@ absolute charge-air pressure in bar (1.0 is no boost), lateral G is in g, and lo
 meters' full scales (1.6 bar of boost, 250 kW, 450 Nm, 7000 rpm, 60 for the brake) are guesses for a GTI. A recording
 from a drive (`wireless/unit.sh cardata`, [tools.md](tools.md)) shows what the Golf really sends.
 
+## Home layouts
+
+Four layouts, picked on the settings page (Wireless CarPlay > Home screen) or with
+`wireless/unit.sh style gauges classic|strip|dials|sport`. Both write `home_gauges=` in the settings file; Home reads it
+when it is built, so a new choice shows from the next restart. Every layout fills the screen below the factory's top bar
+(y 76) to 16 pixels from the bottom; in the carousel form the car strip runs from margin to margin.
+
+| Layout | What changes |
+| --- | --- |
+| Classic | Maps, Now Playing, six tiles; the strip: speed, gear, range, outside, oil and coolant temperature |
+| Gauge strip | the strip holds speed, gear and four bar gauges: boost, power, torque, revs |
+| Gauge dials | Now Playing gives way to two dials, boost and power (no music buttons) |
+| Sport | the six tiles in one row of icons; under them a card of three dials: boost, the gear with the revs, power. The strip: speed, range, temperatures, battery |
+
+A dial is a ring of dots (the unit's graphics draws rectangles and circles, no arcs) lit with the accent up to the
+value, the last sixth white. Boost is shown above the outside air (the car sends the absolute pressure; 1.0 bar is taken
+off). With gauges on Home, it is updated four times a second, else once. A tap on the gauges or the strip opens the
+performance panel. The grid form keeps the factory's tiles and page dots, so there the strip stays in the left column,
+Gauge strip is Classic and Sport is Gauge dials. Pictures: `make -C wireless shots`, `home-{strip,dials,sport}-*.png`.
+
 ## The tile icons
 
 The carousel form's six tiles draw their icons with a font of ours, `wlcp-icons.ttf`: twelve icons of
@@ -151,4 +171,5 @@ A new screen builds a `Scene` from its data, and paints it from a UI on a contai
 - Play or pause as the icon, once the car tells us which.
 - Cover art, and a progress bar.
 - Icons of ours in the grid form, and on the other screens.
+- The gauges' full scales from a real drive (`unit.sh cardata`).
 - Step 3: Media.

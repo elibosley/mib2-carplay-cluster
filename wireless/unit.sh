@@ -5,7 +5,7 @@
 #   wireless/unit.sh copy             copy the package to /mnt/ota/wlcp-card; nothing starts using it
 #   wireless/unit.sh install          then: install | level NAME | off | on | remove | status |
 #                                     phones default/all | page on/off | look drive/icon/name VALUE | button nav/phone/media carplay/last/car,
-#                                     style settings/home/media on/off | style accent red/blue/white/green | style off (docs/look.md),
+#                                     style settings/home/media on/off | style accent red/blue/white/green | style gauges classic/strip/dials/sport | style off (docs/look.md),
 #                                     see unit/wl.sh, which runs on the unit
 #   wireless/unit.sh update           everything that is new, in the update card's order: copy, the arrows (tools/unit-ssh.sh
 #                                     push), install, the menu part again at level bridge, then Doom if built. Restart afterwards

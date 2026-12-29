@@ -362,3 +362,39 @@ ed('test/com/wlcp/hmi/TestApp.java',
 ed('test/com/wlcp/hmi/TestApp.java',
    ('check(m.length == 6 && m[0].value.equals(c[3])','check(m.length == 7 && m[0].value.equals(c[3])'),
    ('check(p.rows.size() == 6, "api 2: main page unchanged");','check(p.rows.size() == 7, "api 2: main page with the Cluster row");'))
+
+# ---- "Home screen": the new look's Home layout (home_gauges=, read by com.wlcp.look.Look when Home is built, so it shows
+# from the next restart): Classic, Gauge strip, Gauge dials or Sport (docs/look.md). Saved at once, no question.
+ed(S+'SettingsFile.java',
+   ('K_SPEED = 10, KEYS = 11;','K_SPEED = 10, K_HOME = 11, KEYS = 12;'),
+   ('"media_button", "cluster_speed"};','"media_button", "cluster_speed", "home_gauges"};'),
+   ('{"off", "front", "instead"}};','{"off", "front", "instead"}, {"classic", "strip", "dials", "sport"}};'),
+   ('final int[] look = {-1, -1, -1, -1, -1, -1, -1};','final int[] look = {-1, -1, -1, -1, -1, -1, -1, -1};'),
+   ('case K_MEDIA: case K_SPEED: s.look','case K_MEDIA: case K_SPEED: case K_HOME: s.look'))
+ed(S+'Texts.java',
+   ('    static final String ROW_RESTART =','''    static final String ROW_HOME = "Home screen";
+    static final String[] HOMES = {"Classic", "Gauge strip", "Gauge dials", "Sport"};
+    static final String ROW_RESTART ='''))
+ed(S+'AppModel.java',
+   ('final int[] pending = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1};','final int[] pending = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1};'),
+   ('        if (key == SettingsFile.K_SPEED) return Texts.SPEEDS;','        if (key == SettingsFile.K_SPEED) return Texts.SPEEDS;\n        if (key == SettingsFile.K_HOME) return Texts.HOMES;'),
+   ('''        RowSpec[] out = new RowSpec[s.doom ? 8 : 7];
+        out[6] = new RowSpec(BUTTON, Texts.ROW_CLUSTER, Texts.CHANGE, A_CLUSTER, null, -1);
+        if (s.doom) out[7] =''','''        RowSpec[] out = new RowSpec[s.doom ? 9 : 8];
+        out[6] = new RowSpec(BUTTON, Texts.ROW_CLUSTER, Texts.CHANGE, A_CLUSTER, null, -1);
+        out[7] = choice(s, ui, SettingsFile.K_HOME, Texts.ROW_HOME);
+        if (s.doom) out[8] ='''))
+ed('test/com/wlcp/hmi/TestApp.java',
+   ('check(m.length == 7 && m[0].value.equals(c[3])','check(m.length == 8 && m[0].value.equals(c[3])'),
+   ('check(p.rows.size() == 7, "api 2: main page with the Cluster row");','check(p.rows.size() == 8, "api 2: main page with the Cluster and Home screen rows");'),
+   ('''"api 2: speed saved, no restart");
+''','''"api 2: speed saved, no restart");
+        // the home screen's layout: four choices, saved at once, no question
+        p.goBack();
+        check(p.rows.get(7).label.equals("Home screen") && p.rows.get(7).value.equals("Classic"), "api 2: home screen row " + p.rows.get(7).value);
+        p.tap(7);
+        check(p.items.length == 4 && p.items[3].equals("Sport"), "api 2: four home layouts");
+        p.pick(3);
+        waitFor(() -> rt.snapshot().writeDone == 2, "api 2: home layout written");
+        check(get(d[0], "settings").endsWith("home_gauges=sport\\n") && !new File(d[1], "reset.request").exists() && p.rows.get(7).value.equals("Sport"), "api 2: home layout saved, no restart");
+'''))

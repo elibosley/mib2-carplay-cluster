@@ -40,6 +40,8 @@ cable in, and the phone's Wi-Fi off or CarPlay disconnected. Any card in slot 1 
    (`HOME_ATTACHED` in the settings page's log).
    Tile icons: thin white Phosphor icons on all six tiles (`unit.sh status`: "tile icons: in 4 of 4 skins"). Empty
    tiles mean the unit didn't open our font: take a `unit.sh shot` and the logs.
+   Home layouts: settings page > Home screen > Sport (or `unit.sh style gauges sport`), restart, MENU: icons in a row,
+   three dials; drive a little and watch them move. Then Gauge dials and Gauge strip the same way, and back to Classic.
    Car strip (under Now Playing): speed, gear, range and outside temperature; open the boot and it says "Boot open".
    Tap it: the performance panel. Drive a little with it open: boost, power, torque, G, pedals, revs and temperatures
    should move. Tap to close. If the strip stays at "Car", run `wireless/unit.sh logs` and look for `CAR_FEED`.

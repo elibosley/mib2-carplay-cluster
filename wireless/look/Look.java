@@ -88,6 +88,52 @@ public final class Look {
         }
     }
 
+    /** the Home layouts (home_gauges= in the project's settings file, from the settings page's "Home screen" row or
+     *  wireless/unit.sh style gauges): Classic, Gauge strip, Gauge dials, Sport */
+    public static final String[] LAYOUTS = {"classic", "strip", "dials", "sport"};
+    static String settings = "/mnt/persist/wlcp/settings";
+
+    /** The Home layout (an index of LAYOUTS); classic when it isn't set or can't be read. Asked once, when Home is built. */
+    public static int layout() {
+        String v = value(settings, "home_gauges=");
+        for (int i = 0; i < LAYOUTS.length; i++) {
+            if (LAYOUTS[i].equals(v)) {
+                return i;
+            }
+        }
+        return 0;
+    }
+
+    /** what follows key at the start of a line of the file (at most 4 KB read), or "" */
+    static String value(String file, String key) {
+        InputStream in = null;
+        try {
+            in = new FileInputStream(file);
+            byte[] b = new byte[4096];
+            int n = 0, k;
+            while (n < b.length && (k = in.read(b, n, b.length - n)) > 0) {
+                n += k;
+            }
+            String all = "\n".concat(new String(b, 0, n, "ISO-8859-1"));
+            int at = all.indexOf("\n".concat(key));
+            if (at < 0) {
+                return "";
+            }
+            int from = at + 1 + key.length(), end = all.indexOf('\n', from);
+            return all.substring(from, end < 0 ? all.length() : end).trim();
+        } catch (Throwable t) {
+            return "";
+        } finally {
+            try {
+                if (in != null) {
+                    in.close();
+                }
+            } catch (Throwable t) {
+                // nothing to do
+            }
+        }
+    }
+
     /** Read the file again at the next question (the tests; a view built right after unit.sh style). */
     public static void reset() {
         readAt = Long.MIN_VALUE;

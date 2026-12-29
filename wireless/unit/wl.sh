@@ -19,6 +19,7 @@
 #                                             installed); on also forgets an earlier failure. Needs level bridge
 #   ksh /mnt/ota/wlcp-card/wl.sh style settings|home|media on|off   the new look for that screen (docs/look.md; off as
 #                      style accent red|blue|white|green             installed), its accent colour, style off for none,
+#                      style gauges classic|strip|dials|sport        Home's layout (as the page's "Home screen" row),
 #                      style                                         or what is set; from the next restart
 #   ksh /mnt/ota/wlcp-card/wl.sh shot [DISPLAY]    a picture of the screen (VW's dmdt; display 0, the one in the middle,
 #                                             as installed) to /ramdisk/wlcp/shot.png; changes nothing
@@ -318,9 +319,13 @@ style)
         "settings on"|"home on"|"media on") for w in $old; do [ $w = $2 ] || new="$new $w"; done; new="$new $2"
             [ $2 != home ] || rm -f $P/HOME_TRY ;;     # on also forgets an earlier failure, as page on
         "settings off"|"home off"|"media off") for w in $old; do [ $w = $2 ] || new="$new $w"; done ;;
+        "gauges classic"|"gauges strip"|"gauges dials"|"gauges sport")
+            # the Home layout is a setting (the settings page's "Home screen" row writes it too), read when Home is built
+            setting home_gauges $3
+            say "Home layout: $3, from the next restart (hold the power button about 10 seconds)."; exit 0 ;;
         "accent red"|"accent blue"|"accent white"|"accent green")
             for w in $old; do case $w in red|blue|white|green) ;; *) new="$new $w" ;; esac; done; new="$new $3" ;;
-        *) die "usage: wl.sh style settings|home|media on|off, style accent red|blue|white|green, style off, style" ;;
+        *) die "usage: wl.sh style settings|home|media on|off, style accent red|blue|white|green, style gauges classic|strip|dials|sport, style off, style" ;;
     esac
     new=${new# }
     if [ -z "$new" ]; then rm -f $P/STYLE; else echo "$new" > $P/STYLE.new && mv -f $P/STYLE.new $P/STYLE; fi || die "the switch could not be written"

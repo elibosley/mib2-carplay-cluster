@@ -39,6 +39,8 @@ public final class HomeScreen implements Runnable {
     static String offSwitch = "/ramdisk/pmcp-ui-off";
     static long shownFor = 5000L;
     static long every = 1000L;
+    /** with gauges on Home: four times a second */
+    static long gaugeEvery = 250L;
     private static final Hashtable SCREENS = new Hashtable();
     private static boolean failed;
     private static int tries;
@@ -77,14 +79,16 @@ public final class HomeScreen implements Runnable {
     private ContainerModel perf;
     private final AbstractTextModel[] perfLabels = new AbstractTextModel[Perf.TEXTS];
     private WidgetModel[] viewKids;
-    private DefaultPushButtonController stripTap, perfTap;
-    private Released stripReleased, perfReleased;
+    private DefaultPushButtonController stripTap, perfTap, gaugesTap;
+    private Released stripReleased, perfReleased, gaugesReleased;
     private Timer perfTimer;
     static long perfEvery = 250L;
 
-    private HomeScreen(AbstractViewHandler handler, Tiles tiles) throws Exception {
+    private HomeScreen(AbstractViewHandler handler, Tiles tiles, int layout, boolean wide) throws Exception {
         this.handler = handler;
         this.tiles = tiles;
+        data.layout = layout;
+        data.wide = wide;
         WidgetModel donor = tiles.donor();
         if (!(donor instanceof AbstractTextModel)) {
             throw new IllegalStateException("no tile label to copy");
@@ -120,11 +124,13 @@ public final class HomeScreen implements Runnable {
             if (!Look.on("home") || new File(kill).exists() || new File(offSwitch).exists() || !mark()) {
                 return;
             }
-            Tiles tiles = GRID.equals(name) ? (Tiles) new GridTiles(view) : new FlowTiles(view);
-            HomeScreen s = new HomeScreen(handler, tiles);
+            boolean wide = FLOW.equals(name);
+            int layout = Home.layoutFor(Look.layout(), wide);
+            Tiles tiles = wide ? (Tiles) new FlowTiles(view, layout) : new GridTiles(view);
+            HomeScreen s = new HomeScreen(handler, tiles, layout, wide);
             s.change();
             SCREENS.put(handler, s);
-            log("HOME_ATTACHED ".concat(name));
+            log("HOME_ATTACHED ".concat(name).concat(" ").concat(Look.LAYOUTS[layout]));
         } catch (Throwable t) {
             failed = true;
             log("HOME_ATTACH_FAILED view stays factory: ".concat(String.valueOf(t)));
@@ -191,6 +197,7 @@ public final class HomeScreen implements Runnable {
         CarFeed.stop();
         unlisten(stripTap, stripReleased);
         unlisten(perfTap, perfReleased);
+        unlisten(gaugesTap, gaugesReleased);
         try {
             if (viewKids != null) {
                 handler.getView().setChildren(viewKids);
@@ -215,14 +222,25 @@ public final class HomeScreen implements Runnable {
         }
         WidgetModel strip = Widgets.copy(donorButton);
         strip.set_name("WLCP_HOME_STRIP");
-        Widgets.geometry(strip, Home.LEFT_X, Home.STRIP_Y, Home.LEFT_W, Home.STRIP_H);
-        stripReleased = new Released(new Runnable() {
+        int[] at = Home.strip(data);
+        Widgets.geometry(strip, at[0], at[1], at[2], at[3]);
+        Runnable open = new Runnable() {
             public void run() {
                 openPerf();
             }
-        });
+        };
+        stripReleased = new Released(open);
         stripTap = tap(strip, stripReleased);
         backdrop.setChildren(Widgets.insert(Widgets.children((WidgetModel) backdrop), 0, strip));
+        int[] g = Home.gauges(data);
+        if (g != null) {
+            WidgetModel gauges = Widgets.copy(donorButton);
+            gauges.set_name("WLCP_HOME_GAUGES");
+            Widgets.geometry(gauges, g[0], g[1], g[2], g[3]);
+            gaugesReleased = new Released(open);
+            gaugesTap = tap(gauges, gaugesReleased);
+            backdrop.setChildren(Widgets.insert(Widgets.children((WidgetModel) backdrop), 0, gauges));
+        }
 
         perf = Widgets.container("WLCP_PERF", perfUi, 0, 0, Home.WIDTH, Home.HEIGHT);
         WidgetModel close = Widgets.copy(donorButton);
@@ -367,7 +385,8 @@ public final class HomeScreen implements Runnable {
     private void start() {
         try {
             if (timer == null) {
-                timer = de.vw.mib.widgets.internal.ServiceManager.timerManager.createTimer("wlcp-home", every, true, this,
+                timer = de.vw.mib.widgets.internal.ServiceManager.timerManager.createTimer("wlcp-home",
+                        data.layout == Home.CLASSIC ? every : gaugeEvery, true, this,
                         de.vw.mib.widgets.internal.ServiceManager.eventDispatcher);
             }
             if (!timer.isRunning()) {

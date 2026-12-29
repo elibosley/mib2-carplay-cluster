@@ -36,8 +36,8 @@ final class FlowTiles implements HomeScreen.Tiles {
     static final String ITEM_RELEASED = "buttonReleased", RELEASED = "released";
     /** the icon: as large as the factory's, near the tile's top; the name under it */
     static final int ICON = 102, NAME_Y = 112, NAME_H = 30, NAME_SIZE = 19;
-    /** our icon: its size in points, and the top of its label */
-    static final int GLYPH_SIZE = 56, GLYPH_Y = 22;
+    /** our icon: its size in points, and the top of its label; in SPORT's small tiles */
+    static final int GLYPH_SIZE = 56, GLYPH_Y = 22, SMALL_GLYPH = 36, SMALL_NAME = 13;
 
     private final ViewModel view;
     private final WidgetModel carousel, title, anchor, donor;
@@ -56,12 +56,15 @@ final class FlowTiles implements HomeScreen.Tiles {
     private final StaticImageModel[] icons = new StaticImageModel[BUTTONS.length];
     /** our font's icons in place of the factory's pictures */
     private boolean glyphs;
+    /** the layout (Home.CLASSIC ...): SPORT's tiles are small; DIALS has no Now Playing */
+    private final int layout;
     private ContainerModel backdrop;
     private boolean home = true;
     private boolean carPlay;
 
-    FlowTiles(ViewModel view) {
+    FlowTiles(ViewModel view, int layout) {
         this.view = view;
+        this.layout = layout;
         carousel = HomeScreen.need(view, "TransformContainer");
         title = Widgets.find(view, "Title");
         anchor = HomeScreen.need(view, "Background_Spot");
@@ -99,14 +102,30 @@ final class FlowTiles implements HomeScreen.Tiles {
         HomeScreen.log(glyphs ? "HOME_ICONS ours" : "HOME_ICONS factory: no ".concat(Icons.FILE).concat(" in every skin"));
         for (int i = 0; i < ours.length; i++) {
             boolean tile = i < BUTTONS.length;
-            int[] at = tile ? Home.tile(i) : i == TURN
+            int[] at = tile ? Home.tile(i, layout) : i == TURN
                     ? new int[] {Home.LEFT_X, Home.TURN_Y, Home.LEFT_W, Home.TURN_H}
                     : i == MEDIA_CARD ? new int[] {Home.LEFT_X, Home.MEDIA_Y, Home.LEFT_W, Home.MEDIA_TOP_H}
                     : Home.control(i - CONTROL);
             ButtonModel b = (ButtonModel) Widgets.copy(shape);
             ((WidgetModel) b).set_name(tile ? "WLCP_HOME_TILE" : i < CONTROL ? "WLCP_HOME_CARD_BUTTON" : "WLCP_HOME_CONTROL");
             Widgets.geometry((WidgetModel) b, at[0], at[1], at[2], at[3]);
-            if (tile) {
+            if (tile && layout == Home.SPORT) {
+                // icon only; without our font the name, small, in its place (the factory's pictures don't fit)
+                de.vw.mib.widgets.Container card = Widgets.container("WLCP_HOME_CARD", new CardUI().whole(), 0, 0, at[2], at[3]);
+                AbstractTextModel g = (AbstractTextModel) Widgets.copy(donor);
+                if (glyphs) {
+                    ((WidgetModel) g).set_name("WLCP_HOME_GLYPH");
+                    int h = SMALL_GLYPH * 4 / 3 + 2;
+                    HomeScreen.label(g, new Home.Text(0, (at[3] - h) / 2 + 2, at[2], SMALL_GLYPH, false, Look.TEXT, Scene.CENTER,
+                            String.valueOf(GLYPHS[i])), new FontAttribs(Icons.FILE, SMALL_GLYPH, g.get_font().getStyle()));
+                } else {
+                    ((WidgetModel) g).set_name("WLCP_HOME_NAME");
+                    int h = SMALL_NAME * 4 / 3 + 2;
+                    HomeScreen.label(g, new Home.Text(0, (at[3] - h) / 2, at[2], SMALL_NAME, false, Look.TEXT, Scene.CENTER, NAMES[i]),
+                            g.get_font());
+                }
+                ((ContainerModel) b).setChildren(new WidgetModel[] {card, (WidgetModel) g});
+            } else if (tile) {
                 de.vw.mib.widgets.Container card = Widgets.container("WLCP_HOME_CARD", new CardUI().whole(), 0, 0, at[2], at[3]);
                 WidgetModel picture;
                 if (glyphs) {
@@ -193,7 +212,7 @@ final class FlowTiles implements HomeScreen.Tiles {
             if (i == BUTTONS.length - 1) {
                 continue;
             }
-            ((WidgetModel) ours[i]).set_visible(event(factory[i]) > 0);
+            ((WidgetModel) ours[i]).set_visible(event(factory[i]) > 0 && (i != MEDIA_CARD || layout != Home.DIALS));
             if (i < icons.length && icons[i] != null && factory[i] != null) {
                 WidgetModel icon = Widgets.find(factory[i], "Icon");
                 if (icon instanceof StaticImageModel) {
@@ -209,7 +228,7 @@ final class FlowTiles implements HomeScreen.Tiles {
     private void controls(boolean connected) {
         carPlay = connected;
         for (int i = CONTROL; i < ALL; i++) {
-            ((WidgetModel) ours[i]).set_visible(connected);
+            ((WidgetModel) ours[i]).set_visible(connected && layout != Home.DIALS);
         }
     }
 

@@ -63,9 +63,12 @@ public final class HomeCheck {
             && carCalls.contains("set DSICarComfort [7]"), r + "shown: the car asked for its values, with the unit's listener objects: " + carCalls);
         ok(texts(v).endsWith("|Car|"), r + "nothing from the car yet: the strip says Car: " + texts(v));
         drive(false); tick.run();
-        ok(texts(v).endsWith("Nothing playing|52 km/h|D3|420 km|8\u00b0C|"), r + "the strip: speed, gear, range, outside: " + texts(v));
+        boolean wide = shot.contains("carousel");
+        ok(texts(v).endsWith(wide ? "Nothing playing|52 km/h|D3|420 km|8\u00b0C|Oil 96\u00b0C|Coolant 90\u00b0C|" : "Nothing playing|52 km/h|D3|420 km|8\u00b0C|"),
+            r + "the strip: speed, gear, range, outside" + (wide ? ", oil, coolant" : "") + ": " + texts(v));
         WidgetModel strip = find(v, "WLCP_HOME_STRIP"), perf = find(v, "WLCP_PERF");
-        ok(strip != null && perf != null && strip.is_visible() && !perf.is_visible() && strip.getAbsY() == com.wlcp.look.Home.STRIP_Y, r + "the strip's button; the panel hidden");
+        ok(strip != null && perf != null && strip.is_visible() && !perf.is_visible() && strip.getAbsY() == com.wlcp.look.Home.STRIP_Y
+            && strip.get_width() == (wide ? 768 : com.wlcp.look.Home.LEFT_W), r + "the strip's button, " + (wide ? "margin to margin" : "the left column's width") + "; the panel hidden");
         com.wlcp.look.DeskShot.take(v, shot + "-strip");
         ok(com.wlcp.look.DeskTouch.tap(strip) && perf.is_visible(), r + "a finger on the strip: the performance panel");
         ok(perfTick != null, r + "the panel's own timer");
@@ -127,6 +130,70 @@ public final class HomeCheck {
 
     static WidgetModel find(WidgetModel root, String name) { List<WidgetModel> l = named(root, name); return l.isEmpty() ? null : l.get(0); }
     static int event(WidgetModel button) { WidgetModel item = button == null ? null : button.getParent(); return item == null || item.getController() == null ? 0 : item.getController().getOutEventMapping("buttonReleased"); }
+
+    /** The Home layouts (home_gauges= in the settings file): in the carousel each its own; in the grid STRIP is CLASSIC and
+     *  SPORT is DIALS. In each: what the gauges say, where the tiles are, a finger on the gauges opens the panel. */
+    static void layouts(String res) throws Exception {
+        Path skins = Files.createTempDirectory("skins2");
+        com.wlcp.look.Icons.root = skins.toString();
+        for (String k : new String[] {"skin1", "skin2"}) {
+            Files.createDirectories(skins.resolve(k + "/Fonts"));
+            Files.copy(Paths.get("/icons/wlcp-icons.ttf"), skins.resolve(k + "/Fonts/wlcp-icons.ttf"));
+        }
+        style("home");
+        route("state:n:1\nman_type:n:2\nangle:n:90\ndist_next:n:340\ndist_dest:n:12400\ntime_dest:n:1080\nroad::N7\nnext_road::Main Street\n");
+        for (String layout : new String[] {"strip", "dials", "sport", "nonsense"}) {
+            Files.write(Paths.get(P + "settings"), ("v=1\nseq=3\nhome_gauges=" + layout + "\n").getBytes("UTF-8"));
+            for (String form : new String[] {"Fd", "Sgm"}) {
+                boolean wide = form.equals("Fd");
+                String r = "layout " + layout + (wide ? ", carousel: " : ", grid: ");
+                AbstractViewHandler h = SettingsCheck.view(res, form);
+                h.init(false);
+                WidgetModel v = h.getView();
+                h.activate();
+                com.wlcp.look.CarFeed.CAR.clear();
+                drive(false); tick.run();
+                String t = texts(v);
+                String shown = layout.equals("nonsense") || !wide && layout.equals("strip") ? "classic" : !wide && layout.equals("sport") ? "dials" : layout;
+                WidgetModel gauges = find(v, "WLCP_HOME_GAUGES");
+                ok((gauges != null) == (shown.equals("dials") || shown.equals("sport")), r + "shown as " + shown + ": a button over the gauges or none");
+                if (shown.equals("strip")) {
+                    ok(t.endsWith("Nothing playing|52 km/h|D3|BOOST  bar|0.85|POWER  kW|150|TORQUE  Nm|320|REVS|3200|"), r + "speed, gear and four gauges: " + t);
+                } else if (shown.equals("dials")) {
+                    ok(t.contains("|Main Street|52 km/h|D3|") && !t.contains("Nothing playing") && t.endsWith("|0.85|bar boost|150|kW|"), r + "two dials in place of Now Playing: " + t);
+                    ok(gauges.getAbsX() == 16 && gauges.getAbsY() == com.wlcp.look.Home.MEDIA_Y, r + "the dials' button on Now Playing's card");
+                    if (wide) {
+                        boolean none = true;
+                        for (WidgetModel w : named(v, "WLCP_HOME_CARD_BUTTON")) if (w.getAbsY() == com.wlcp.look.Home.MEDIA_Y) none &= !w.is_visible();
+                        for (WidgetModel w : named(v, "WLCP_HOME_CONTROL")) none &= !w.is_visible();
+                        ok(none, r + "no Now Playing button and no controls under the dials");
+                    }
+                } else if (shown.equals("sport")) {
+                    ok(t.endsWith("Nothing playing|52 km/h|420 km|8\u00b0C|Oil 96\u00b0C|Coolant 90\u00b0C|14.1 V|PERFORMANCE|Tap for more|0.85|bar boost|D3|3200 rpm|150|kW|"), r + "the strip and three dials: " + t);
+                    List<WidgetModel> tiles = named(v, "WLCP_HOME_TILE");
+                    boolean row = tiles.size() == 6;
+                    for (int i = 0; i < tiles.size(); i++) row &= tiles.get(i).getAbsY() == 76 && tiles.get(i).getAbsX() == 306 + i * 82 && tiles.get(i).get_width() == 68;
+                    ok(row && named(v, "WLCP_HOME_GLYPH").size() == 6 && named(v, "WLCP_HOME_NAME").isEmpty(), r + "six small tiles in one row, icons only");
+                    ok(gauges.getAbsX() == 306 && gauges.getAbsY() == 158 && gauges.getAbsY() + gauges.get_height() == 390, r + "the gauge card under the tiles, down to Now Playing's bottom");
+                } else {
+                    ok(t.contains("|52 km/h|D3|420 km|8\u00b0C|"), r + "the classic strip: " + t);
+                }
+                for (WidgetModel w : named(v, "WLCP_HOME_TEXT")) if (w.is_visible())
+                    ok(w.getAbsX() >= 16 && w.getAbsX() + w.get_width() <= 784 && w.getAbsY() >= 76 && w.getAbsY() + w.get_height() <= 464, r + "text on the screen: " + ((AbstractTextModel) w).get_text());
+                if (gauges != null) {
+                    WidgetModel perf = find(v, "WLCP_PERF");
+                    ok(com.wlcp.look.DeskTouch.tap(gauges) && perf.is_visible(), r + "a finger on the gauges: the performance panel");
+                    com.wlcp.look.DeskTouch.tap(v, 400, 300);
+                }
+                if (!layout.equals("nonsense")) com.wlcp.look.DeskShot.take(v, "home-" + layout + (wide ? "-carousel" : "-grid"));
+                h.deactivate(); h.deinit();
+                ok(named(v, "WLCP_HOME").isEmpty() && named(v, "WLCP_HOME_GAUGES").isEmpty(), r + "closed: ours gone");
+            }
+        }
+        new File(P + "settings").delete();
+        com.wlcp.look.CarFeed.CAR.clear();
+        style(null);
+    }
 
     /** The carousel form of the MENU screen (Fd): buttons of ours that send the factory's events. */
     static void flow(String res) throws Exception {
@@ -300,6 +367,7 @@ public final class HomeCheck {
         style(null);
         h.init(false); ok(shape(h.getView()).equals(factory), "style off again: the factory's view"); h.deinit();
         flow(a[0]);
+        layouts(a[0]);
         System.out.println("HomeCheck: " + n + " checks, " + bad + " failed");
         System.exit(bad == 0 ? 0 : 1);
     }
