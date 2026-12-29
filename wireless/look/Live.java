@@ -14,6 +14,8 @@ import java.io.FileInputStream;
  *  wireless/np in wlcpd: the factory then only knows "Apple CarPlay"). Java 1.2 only. */
 public final class Live {
     static String rgFile = "/ramdisk/pps/cpnav/rg", npFile = "/ramdisk/wlcp/nowplaying";
+    /** the route, the song, CarPlay and the clock are read at most this often (ms); the car's values at every call */
+    public static long slowEvery = 500L;
     /** an older file is a route that ended without saying so (as RouteTracker.STALE_MS) */
     static final long STALE_MS = 30000L;
 
@@ -23,11 +25,15 @@ public final class Live {
     /** Fills d with the next turn and now playing; true when something changed since the last call with the same d. */
     public static boolean read(Home.Data d) {
         String before = key(d);
-        route(d, System.currentTimeMillis());
-        d.carPlay = CarPlay.connected();
-        track(d);
+        long now = System.currentTimeMillis();
+        if (now - d.slowAt >= slowEvery || now < d.slowAt) {
+            d.slowAt = now;
+            route(d, now);
+            d.carPlay = CarPlay.connected();
+            track(d);
+            d.clock = clock();
+        }
         d.car = CarFeed.CAR.copy();
-        d.clock = clock();
         return !before.equals(key(d));
     }
 

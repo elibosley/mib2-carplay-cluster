@@ -71,6 +71,21 @@ public final class Scene {
         return n;
     }
 
+    /** A sum over every shape (its kind, place, size, radius and colour; not the text): the same sum, the same picture. */
+    public int sum() {
+        int h = n;
+        for (int i = 0; i < n; i++) {
+            h = 31 * h + kind(i);
+            h = 31 * h + x(i);
+            h = 31 * h + y(i);
+            h = 31 * h + w(i);
+            h = 31 * h + h(i);
+            h = 31 * h + r(i);
+            h = 31 * h + color(i);
+        }
+        return h;
+    }
+
     /** Counts every change, so a painter knows when to set its shapes again. */
     public int changes() {
         return changes;

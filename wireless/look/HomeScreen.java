@@ -40,7 +40,7 @@ public final class HomeScreen implements Runnable {
     static long shownFor = 5000L;
     static long every = 1000L;
     /** with gauges on Home: four times a second */
-    static long gaugeEvery = 250L;
+    static long gaugeEvery = 100L;
     private static final Hashtable SCREENS = new Hashtable();
     private static boolean failed;
     private static int tries;
@@ -82,7 +82,7 @@ public final class HomeScreen implements Runnable {
     private DefaultPushButtonController stripTap, perfTap, gaugesTap;
     private Released stripReleased, perfReleased, gaugesReleased;
     private Timer perfTimer;
-    static long perfEvery = 250L;
+    static long perfEvery = 100L;
 
     private HomeScreen(AbstractViewHandler handler, Tiles tiles, int layout, boolean wide) throws Exception {
         this.handler = handler;
@@ -95,6 +95,13 @@ public final class HomeScreen implements Runnable {
         }
         font = (FontAttribs) ((AbstractTextModel) donor).get_font().clone();
         backdrop = Widgets.container("WLCP_HOME", backdropUi, 0, 0, Home.WIDTH, Home.HEIGHT);
+        BackdropUI.Gate gate = new BackdropUI.Gate() {
+            public boolean paint() {
+                return shown();
+            }
+        };
+        backdropUi.gate = gate;
+        perfUi.gate = gate;
         WidgetModel[] kids = new WidgetModel[Home.TEXTS];
         for (int i = 0; i < kids.length; i++) {
             labels[i] = (AbstractTextModel) Widgets.copy(donor);
@@ -140,6 +147,14 @@ public final class HomeScreen implements Runnable {
     public static void refresh(AbstractViewHandler handler) {
         if (SCREENS.isEmpty()) {
             return;
+        }
+        if (viewsSaid < 300) { // which screen came, for the logs: what is over CarPlay when it shows nothing (car 2026-12-29)
+            try {
+                viewsSaid++;
+                log("VIEW ".concat(String.valueOf(handler.getView().get_name())).concat(CarPlay.connected() ? " carplay" : ""));
+            } catch (Throwable t) {
+                // diagnostics only
+            }
         }
         try {
             HomeScreen s = (HomeScreen) SCREENS.get(handler);
@@ -359,13 +374,22 @@ public final class HomeScreen implements Runnable {
     }
 
     void updatePerf() {
+        long t0 = System.currentTimeMillis();
         Car c = CarFeed.CAR.copy();
         Perf.build(perfUi.scene(), c);
         Home.Text[] t = Perf.texts(c);
+        boolean again = Look.theme != perfTheme || !perfOpen();
+        perfTheme = Look.theme;
         for (int i = 0; i < t.length; i++) {
-            label(perfLabels[i], t[i], font);
+            label(perfLabels[i], t[i], font, again ? null : perfShown[i]);
+            perfShown[i] = t[i];
         }
-        ((WidgetModel) perf).repaint();
+        int sum = perfUi.scene().sum();
+        if (again || sum != perfSum) {
+            perfSum = sum;
+            ((WidgetModel) perf).repaint();
+        }
+        slow("HOME_PERF_SLOW ", t0);
     }
 
     // ---- live data
@@ -426,18 +450,76 @@ public final class HomeScreen implements Runnable {
 
     /** The data, and if it changed (or always), our shapes and labels from it. */
     void update(boolean always) {
+        if (perfOpen() && !always) {
+            return; // the panel covers it: nothing of Home to show
+        }
+        long t0 = System.currentTimeMillis();
         if (!Live.read(data) && !always) {
             return;
         }
         Home.build(backdropUi.scene(), data);
         Home.Text[] t = Home.texts(data);
+        boolean again = always || Look.theme != shownTheme;
+        shownTheme = Look.theme;
         for (int i = 0; i < t.length; i++) {
-            label(labels[i], t[i], font);
+            label(labels[i], t[i], font, again ? null : homeShown[i]);
+            homeShown[i] = t[i];
         }
-        ((WidgetModel) backdrop).repaint();
+        int sum = backdropUi.scene().sum();
+        if (again || sum != homeSum) {
+            homeSum = sum;
+            ((WidgetModel) backdrop).repaint();
+        }
+        slow("HOME_SLOW ", t0);
     }
 
-    /** a copied factory label as t says, in the factory's font at t's size */
+    /** the first few refreshes that took long, for the logs (the screen feels slow when they are many) */
+    private int slowSaid;
+
+    private void slow(String what, long t0) {
+        long ms = System.currentTimeMillis() - t0;
+        if (ms >= 60 && slowSaid < 30) {
+            slowSaid++;
+            log(what.concat(String.valueOf(ms)).concat(" ms"));
+        }
+    }
+
+    private static int viewsSaid;
+    private int hiddenSaid;
+
+    /** whether our shapes may be drawn: not while another view has the screen and a phone is connected (CarPlay's picture is
+     *  under the HMI's: our opaque background over it was a black, or pink, CarPlay; car 2026-12-29) */
+    boolean shown() {
+        if (handler.isActivated() || !CarPlay.connected()) {
+            return true;
+        }
+        if (hiddenSaid < 20) {
+            hiddenSaid++;
+            log("HOME_PAINT_HIDDEN (not active, CarPlay connected): not drawn");
+        }
+        return false;
+    }
+
+    // what the labels and shapes show now, so a refresh only touches what changed
+    private final Home.Text[] homeShown = new Home.Text[Home.TEXTS], perfShown = new Home.Text[Perf.TEXTS];
+    private int homeSum, perfSum, shownTheme = -1, perfTheme = -1;
+
+    /** a copied factory label as t says, in the factory's font at t's size; with before (what it showed) the same look, only
+     *  its text: every set can make the unit lay the label out and draw it again */
+    static void label(AbstractTextModel l, Home.Text t, FontAttribs font, Home.Text before) {
+        if (t.sameLook(before)) {
+            if (!t.text.equals(l.get_text())) {
+                l.set_text(t.text);
+            }
+            boolean shown = t.text.length() > 0;
+            if (((WidgetModel) l).is_visible() != shown) {
+                ((WidgetModel) l).set_visible(shown);
+            }
+            return;
+        }
+        label(l, t, font);
+    }
+
     static void label(AbstractTextModel l, Home.Text t, FontAttribs font) {
         WidgetModel w = (WidgetModel) l;
         Widgets.geometry(w, t.x, t.y, t.w, t.h);

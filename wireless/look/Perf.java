@@ -19,7 +19,7 @@ public final class Perf {
     static final int G_W = ROW2_H, PEDALS_W = 150, ENGINE_W = 196, TEMPS_W = W - G_W - PEDALS_W - ENGINE_W - 3 * GAP;
     /** the meters' full scales: boost above the air around (bar), power (kW), torque (Nm), revs; the G circle's edge (g); brake */
     static final float BOOST_SCALE = 1.6f, POWER_SCALE = 250f, TORQUE_SCALE = 450f, RPM_SCALE = 7000f, G_SCALE = 1.2f,
-            BRAKE_SCALE = 60f;
+            BRAKE_SCALE = 60f, SPEED_SCALE = 260f, SPEED_SCALE_MPH = 160f;
     static final float AIR = 1.0f;
     static final int BRAKE = 0xFFFF5252;
     public static final int TEXTS = 29;

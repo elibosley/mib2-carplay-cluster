@@ -225,7 +225,7 @@ public final class HomeCheck {
                         ok(none, r + "no Now Playing button and no controls under the dials");
                     }
                 } else if (shown.equals("sport")) {
-                    ok(t.endsWith("Nothing playing|52 km/h|420 km|8\u00b0C|Oil 96\u00b0C|Coolant 90\u00b0C|14.1 V|PERFORMANCE|Tap for more|0.85|bar boost|D3|3200 rpm|150|kW|8\u00b0C|"), r + "the strip and three dials: " + t);
+                    ok(t.endsWith("Nothing playing|150 kW|420 km|8\u00b0C|Oil 96\u00b0C|Coolant 90\u00b0C|14.1 V|PERFORMANCE|Tap for more|0.85|bar boost|52|km/h   D3|3200|rpm|8\u00b0C|"), r + "the strip and three dials (boost, speed, revs): " + t);
                     List<WidgetModel> tiles = named(v, "WLCP_HOME_TILE");
                     boolean row = tiles.size() == 6;
                     for (int i = 0; i < tiles.size(); i++) row &= tiles.get(i).getAbsY() == 76 && tiles.get(i).getAbsX() == 306 + i * 82 && tiles.get(i).get_width() == 68;
@@ -322,6 +322,15 @@ public final class HomeCheck {
             ok(took, r + "a finger on the cards and the controls: the view takes every touch");
             ok(FakeCarPlay.did.equals(Arrays.asList("open3", "open5", "press10", "press15", "press9")) && sent.isEmpty(),
                 r + "a phone: Maps and Now Playing open CarPlay's apps, the controls go to the phone, nothing to the car: " + FakeCarPlay.did + " " + sent);
+            {   // CarPlay over Home (the view stays, not active): our background must not cover the phone's picture
+                com.wlcp.look.BackdropUI ui = (com.wlcp.look.BackdropUI) ((de.vw.mib.widgets.Container) home).getUI();
+                ok(ui.gate != null && ui.gate.paint(), r + "active: Home paints");
+                h.deactivate();
+                ok(!ui.gate.paint(), r + "not active with CarPlay connected: Home does not paint over CarPlay");
+                FakeCarPlay.on = false; ok(ui.gate.paint(), r + "not active, no phone: as before"); FakeCarPlay.on = true;
+                h.activate();
+                ok(ui.gate.paint(), r + "active again: Home paints");
+            }
             FakeCarPlay.on = false; FakeCarPlay.did.clear(); sent.clear();
             tap(cards.get(0));
             ok(FakeCarPlay.did.equals(Arrays.asList("open3")) && sent.equals(Collections.singletonList(events[6])), r + "CarPlay gone: Maps is the car's navigation again: " + sent);
@@ -350,6 +359,7 @@ public final class HomeCheck {
     public static void main(String[] a) throws Exception {
         for (String d : new String[] {P, "/ramdisk/wlcp", "/mnt/ota/wlcp/logs"}) new File(d).mkdirs();
         new File(P + "HOME_TRY").delete(); new File(RG).delete();
+        com.wlcp.look.Live.slowEvery = 0;   // every tick reads everything here: the checks change the route between ticks
         // the HMI's timers: the one the home screen asks for is kept, and run by hand below
         de.vw.mib.widgets.internal.ServiceManager.timerManager = (de.vw.mib.timer.TimerManager) Proxy.newProxyInstance(ClassLoader.getSystemClassLoader(),
             new Class<?>[] {de.vw.mib.timer.TimerManager.class}, (p, m, args) -> {

@@ -154,6 +154,15 @@ public final class Car {
 
     static final String NONE = "-";
 
+    /** the speed alone, "52"; NONE while unknown */
+    public String speedNumber() {
+        return speed != speed ? NONE : String.valueOf(Math.round(speed));
+    }
+
+    public String speedUnit() {
+        return mph ? "mph" : "km/h";
+    }
+
     public String speedText() {
         return speed != speed ? NONE : String.valueOf(Math.round(speed)).concat(mph ? " mph" : " km/h");
     }

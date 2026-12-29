@@ -10,7 +10,8 @@ package com.wlcp.look;
  *    CLASSIC  as above, the car strip under the cards (as wide as the screen in the carousel form)
  *    STRIP    the strip holds speed and gear and four bar gauges: boost, power, torque, revs
  *    DIALS    Now Playing gives way to two dials of dots, boost and power
- *    SPORT    the tiles in one row of icons, under it a card of three dials: boost, the gear with the revs, power
+ *    SPORT    the tiles in one row of icons, under it a card of three dials: boost, the speed with the gear, the revs;
+ *             the power in the strip
  *  The grid form has the factory's own tiles and page dots under them, so there the strip stays as wide as the left column,
  *  STRIP is CLASSIC and SPORT is DIALS (layoutFor). A tap on a gauge opens the performance panel (Perf).
  *
@@ -55,6 +56,8 @@ public final class Home {
         public int turnAngle;
         public String turnDistance = "", turnStreet = "", arrival = "";
         public String title = "", artist = "";
+        /** when Live last read the route, the song, CarPlay and the clock */
+        public long slowAt = Long.MIN_VALUE / 2;
         /** the car's clock (Live.clock), "" while unknown */
         public String clock = "";
         /** a phone is connected: the controls show */
@@ -68,6 +71,12 @@ public final class Home {
 
     /** One line of text: its box, size in pixels, bold, colour, alignment (Scene.LEFT, CENTER, RIGHT). */
     public static final class Text {
+        /** the same box, size, weight, colour and alignment as o (the text may differ) */
+        boolean sameLook(Text o) {
+            return o != null && x == o.x && y == o.y && w == o.w && h == o.h && size == o.size && color == o.color && align == o.align
+                    && bold == o.bold;
+        }
+
         public final int x, y, w, h, size, color, align;
         public final boolean bold;
         public final String text;
@@ -178,7 +187,7 @@ public final class Home {
         }
         String oil = "Oil ".concat(c.temperatureText(c.oil)), coolant = "Coolant ".concat(c.temperatureText(c.coolant));
         if (d.layout == SPORT) {
-            return new String[] {c.speedText(), c.rangeText(), c.temperatureText(c.outside), oil, coolant,
+            return new String[] {c.power != c.power ? Car.NONE : Car.number(c.power, 0).concat(" kW"), c.rangeText(), c.temperatureText(c.outside), oil, coolant,
                 c.battery != c.battery ? Car.NONE : Car.number(c.battery, 1).concat(" V")};
         }
         return new String[] {c.speedText(), c.gearText(), c.rangeText(), c.temperatureText(c.outside), oil, coolant};
@@ -260,10 +269,12 @@ public final class Home {
             t[at + 1] = new Text(GRID_X + GRID_W - 220, SPORT_Y + 14, 200, 14, false, Look.MUTED, Scene.RIGHT, "Tap for more");
             t[at + 2] = new Text(cx[0] - 56, cy - 22, 112, 26, true, Look.TEXT, Scene.CENTER, g[0]);
             t[at + 3] = new Text(cx[0] - 56, cy + 14, 112, 12, false, Look.MUTED, Scene.CENTER, "bar boost");
-            t[at + 4] = new Text(cx[1] - 56, cy - 34, 112, 40, true, Look.accent(), Scene.CENTER, c.any() ? c.gearText() : Car.NONE);
-            t[at + 5] = new Text(cx[1] - 56, cy + 22, 112, 13, false, Look.MUTED, Scene.CENTER, g[3].equals(Car.NONE) ? "rpm" : g[3].concat(" rpm"));
-            t[at + 6] = new Text(cx[2] - 56, cy - 22, 112, 26, true, Look.TEXT, Scene.CENTER, g[1]);
-            t[at + 7] = new Text(cx[2] - 56, cy + 14, 112, 12, false, Look.MUTED, Scene.CENTER, "kW");
+            t[at + 4] = new Text(cx[1] - 56, cy - 34, 112, 40, true, Look.TEXT, Scene.CENTER, c.speedNumber());
+            String gear = c.any() ? c.gearText() : "";
+            t[at + 5] = new Text(cx[1] - 56, cy + 22, 112, 13, true, Look.accent(), Scene.CENTER,
+                    gear.length() > 0 ? c.speedUnit().concat("   ").concat(gear) : c.speedUnit());
+            t[at + 6] = new Text(cx[2] - 56, cy - 22, 112, 26, true, Look.TEXT, Scene.CENTER, g[3]);
+            t[at + 7] = new Text(cx[2] - 56, cy + 14, 112, 12, false, Look.MUTED, Scene.CENTER, "rpm");
         }
     }
 
@@ -351,7 +362,7 @@ public final class Home {
         if (d.layout == SPORT) {
             s.card(GRID_X, SPORT_Y, GRID_W, SPORT_H, false);
             int[] cx = sportX();
-            float[] three = {part[0], part[3], part[1]};
+            float[] three = {part[0], Perf.part(d.car.speed, d.car.mph ? Perf.SPEED_SCALE_MPH : Perf.SPEED_SCALE), part[3]};
             for (int k = 0; k < 3; k++) {
                 ring(s, cx[k], sportY(), BIG_R, BIG_DOTS, three[k], accent);
             }
