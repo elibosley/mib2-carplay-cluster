@@ -145,3 +145,162 @@ for d,_,fs in os.walk(root):
         if f.endswith(('.java','.sh')):
             p = os.path.join(d,f); t = open(p).read(); n = t.replace('lsd-mu1161.jar','lsd.jar').replace('MU1161','MU1427')
             if n != t: open(p,'w').write(n)
+
+# now playing over Wi-Fi (wireless/np): the phone's song, from the file libwlcp_np writes in wlcpd, to the HMI as the cable's
+# DSICarplay gives it (updateNowPlayingData, updatePlaybackState): the cluster's media line (CarPlayNowPlaying of the dial
+# arrows' jar subscribes to it) and the factory's own CarPlay media. Read on the poll thread at most once a second; sent when it
+# changed; an empty song when the file went (the session ended). No song text is logged.
+ed('src/com/wlcp/hmi/CpPort.java',
+   ('    void unduckAudio(DSIListener given, int durationMs) throws Exception;\n',
+    '''    void unduckAudio(DSIListener given, int durationMs) throws Exception;
+
+    /** DSICarplayListener.updateNowPlayingData(TrackData, 1) and updatePlaybackState(PlaybackInfo, 1), same path: the phone's
+     *  song over Wi-Fi (wireless/np); status as DSICarplay.PLAYBACKSTATE_* (the iAP2 values are the same) */
+    void nowPlaying(DSIListener given, String title, String artist, String album, int durationMs, int status, String app) throws Exception;
+'''))
+ed('src/com/wlcp/hmi/FactoryCp.java',
+   ('''    public void unduckAudio(DSIListener given, int durationMs) throws Exception {
+        notifier(given).unduckAudio(durationMs);
+    }
+''', '''    public void unduckAudio(DSIListener given, int durationMs) throws Exception {
+        notifier(given).unduckAudio(durationMs);
+    }
+
+    public void nowPlaying(DSIListener given, String title, String artist, String album, int durationMs, int status, String app)
+            throws Exception {
+        DSICarplayListener n = notifier(given);
+        n.updateNowPlayingData(new org.dsi.ifc.carplay.TrackData(title, durationMs, album, artist, "", ""), 1);
+        n.updatePlaybackState(new org.dsi.ifc.carplay.PlaybackInfo(status, 0, 0, app), 1);
+    }
+'''))
+ed('src/com/wlcp/hmi/CpRuntime.java',
+   ('''                duck(now);
+            } else {
+                audioIdle();''', '''                duck(now);
+                nowPlaying(now);
+            } else {
+                audioIdle();'''),
+   ('''    /** why null: airplayd's unduck; else wl's own (safety).''', '''    // ---- now playing over Wi-Fi (wireless/np)
+    static String npFile = "/ramdisk/wlcp/nowplaying";
+    static long npEvery = 1000L;
+    private long npAt = Long.MIN_VALUE / 2;
+    private String npSent = "";
+    private boolean npFailed;
+
+    private void nowPlaying(long now) {
+        if (now - npAt < npEvery && now >= npAt) return;
+        npAt = now;
+        boolean st;
+        DSIListener l;
+        synchronized (lock) {
+            st = started;
+            l = listener;
+        }
+        if (!st) return;
+        String text = npRead(npFile);
+        if (text.equals(npSent)) return;
+        npSent = text;
+        String title = npValue(text, "title=");
+        int status = npNumber(npValue(text, "status="));
+        try {
+            port.nowPlaying(l, title, npValue(text, "artist="), npValue(text, "album="), npNumber(npValue(text, "duration=")),
+                    status < 0 || status > 4 ? 0 : status, npValue(text, "app="));
+            npFailed = false;
+            log("nowPlaying: ".concat(title.length() > 0 ? "a song" : "none").concat(", status ").concat(String.valueOf(status)));
+        } catch (Throwable t) {
+            if (!npFailed) log("nowPlaying failed: ".concat(String.valueOf(t)));
+            npFailed = true;
+        }
+    }
+
+    /** the file as UTF-8, "" when it is not there or not readable */
+    static String npRead(String path) {
+        java.io.FileInputStream in = null;
+        try {
+            java.io.File f = new java.io.File(path);
+            long n = f.length();
+            if (n <= 0 || n > 4096) return "";
+            in = new java.io.FileInputStream(f);
+            byte[] b = new byte[(int) n];
+            int got = 0;
+            while (got < b.length) {
+                int r = in.read(b, got, b.length - got);
+                if (r < 0) break;
+                got += r;
+            }
+            return new String(b, 0, got, "UTF8");
+        } catch (Throwable t) {
+            return "";
+        } finally {
+            try {
+                if (in != null) in.close();
+            } catch (Throwable t) {
+                // nothing to do
+            }
+        }
+    }
+
+    /** the rest of the line key starts ("title="), "" when there is none */
+    static String npValue(String text, String key) {
+        int at = text.startsWith(key) ? 0 : text.indexOf("\\n".concat(key));
+        if (at < 0) return "";
+        at = at == 0 && text.startsWith(key) ? key.length() : at + 1 + key.length();
+        int end = text.indexOf('\\n', at);
+        return (end < 0 ? text.substring(at) : text.substring(at, end)).trim();
+    }
+
+    static int npNumber(String s) {
+        try {
+            return s.length() == 0 ? 0 : Integer.parseInt(s);
+        } catch (Throwable t) {
+            return 0;
+        }
+    }
+
+    /** why null: airplayd's unduck; else wl's own (safety).'''))
+ed('test/com/wlcp/hmi/TestCp.java',
+   ('''        public void oemAppSelected(DSIListener given) {''', '''        public void nowPlaying(DSIListener given, String title, String artist, String album, int durationMs, int status, String app) {
+            ev.add("cp nowPlaying " + title + "|" + artist + "|" + album + "|" + durationMs + "|" + status + "|" + app + (given == GIVEN ? " (given)" : ""));
+        }
+
+        public void oemAppSelected(DSIListener given) {'''),
+   ('''        duckingSafety();
+''', '''        duckingSafety();
+        nowPlayingOverWifi();
+'''),
+   ('''    static void ducking() throws Exception {''', '''    static void nowPlayingOverWifi() throws Exception {
+        java.io.File f = java.io.File.createTempFile("nowplaying", "");
+        f.delete();
+        CpRuntime.npFile = f.getPath();
+        CpRuntime.npEvery = 0;
+        Env e = new Env();
+        e.rt.attach(false);
+        e.write(UP_B);
+        e.step();
+        e.ev();
+        java.nio.file.Files.write(f.toPath(), "v=1\\ntitle=Caf\\u00e9\\nartist=Bj\\u00f6rk\\nalbum=A\\napp=Music\\nstatus=1\\nduration=200000\\n".getBytes("UTF-8"));
+        e.step();
+        check(!e.ev().contains("cp nowPlaying"), "before startService: no song");
+        e.start();
+        String got = e.ev();
+        e.cmds();
+        e.step();
+        got = got.concat(e.ev());
+        check(got.contains("cp nowPlaying Caf\\u00e9|Bj\\u00f6rk|A|200000|1|Music (given)"), "the song to the HMI on the given listener: " + got);
+        check(!e.logText().contains("Caf"), "no song text in the log");
+        e.step();
+        check(!e.ev().contains("cp nowPlaying"), "unchanged: not again");
+        java.nio.file.Files.write(f.toPath(), "v=1\\ntitle=Caf\\u00e9\\nartist=Bj\\u00f6rk\\nalbum=A\\napp=Music\\nstatus=2\\nduration=200000\\n".getBytes("UTF-8"));
+        e.step();
+        check(e.ev().contains("cp nowPlaying Caf\\u00e9|Bj\\u00f6rk|A|200000|2|Music (given)"), "paused: sent again");
+        f.delete();
+        e.step();
+        check(e.ev().contains("cp nowPlaying |||0|0| (given)"), "the file gone (session over): an empty song");
+        java.nio.file.Files.write(f.toPath(), "title=x\\nstatus=9\\nduration=z\\n".getBytes("UTF-8"));
+        e.step();
+        check(e.ev().contains("cp nowPlaying x|||0|0| (given)"), "odd values: status and duration 0");
+        f.delete();
+        CpRuntime.npEvery = 1000L;
+    }
+
+    static void ducking() throws Exception {'''))

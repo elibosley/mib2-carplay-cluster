@@ -122,10 +122,12 @@ Over the cable the unit's own iPod program asks the phone for the song; over Wi-
 CarPlay". Now wlcp-guard starts `wlcpd` with `send_subscriptions = yes` (it asks the phone for now playing, among the five update
 subscriptions) and with `np/np.c` (`libwlcp_np.so`, in `/mnt/app/wlcp/level`) loaded into it. The library looks at the bytes wlcpd
 reads from the session link, after wlcpd has read them, and writes title, artist, album, the app and the playback status to
-`/ramdisk/wlcp/nowplaying`; it sends nothing and changes no byte. Home's Now Playing card shows it while CarPlay is connected.
+`/ramdisk/wlcp/nowplaying`; it sends nothing and changes no byte. Home's Now Playing card shows it while CarPlay is connected,
+and the menu part's stand-in DSICarplay (`port/hmi.py`, CpRuntime.nowPlaying) gives it to the HMI as the cable's DSICarplay does
+(`updateNowPlayingData`, `updatePlaybackState`, at most once a second when it changed): the cluster's media line takes it from there
+(the dial arrows' CarPlayNowPlaying subscribes to it), and so may the factory's own CarPlay media.
 `wl.sh status` says whether it is on, with the last line of `/ramdisk/wlcp/np.log` (no song text is logged). To switch it off:
-create `/mnt/persist/wlcp/NOW_PLAYING_OFF` (from wlcpd's next start). Not yet: the factory's media screen and the cluster's media
-line still say "Apple CarPlay".
+create `/mnt/persist/wlcp/NOW_PLAYING_OFF` (from wlcpd's next start).
 
 ### Update over the hotspot
 
