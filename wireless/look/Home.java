@@ -6,7 +6,7 @@ package com.wlcp.look;
  *  turn) and Now Playing, with previous, play/pause and next while CarPlay is connected. Sizes at 800 x 480; the factory's
  *  top bar stays above.
  *
- *  Four layouts (Look.layout(), the settings page's "Home screen" row), all down to the strip's bottom:
+ *  Four layouts (Look.layout(), the settings page's Home screen > Layout), all down to the strip's bottom:
  *    CLASSIC  as above, the car strip under the cards (as wide as the screen in the carousel form)
  *    STRIP    the strip holds speed and gear and four bar gauges: boost, power, torque, revs
  *    DIALS    Now Playing gives way to two dials of dots, boost and power
@@ -274,14 +274,49 @@ public final class Home {
         for (int i = 0; i < n; i++) {
             double a = Math.toRadians(135.0 + 270.0 * i / (n - 1));
             s.circle(cx + (int) Math.round(r * Math.cos(a)), cy + (int) Math.round(r * Math.sin(a)), DOT,
-                    i >= lit ? Look.TRACK : i >= n - n / 6 ? Look.TEXT : accent);
+                    i >= lit ? Look.TRACK : i >= n - n / 6 ? Look.HOT : accent);
         }
+    }
+
+    /** soft dots on the background, where the theme has them (Sakura): they show between the cards and above them */
+    static final int[] DECOR = {58, 30, 22, 168, 54, 9, 300, 24, 14, 432, 48, 7, 560, 28, 18, 700, 52, 11, 772, 16, 7, 236, 12, 5,
+        640, 10, 5, 110, 66, 4, 500, 66, 4};
+
+    static void decor(Scene s) {
+        if (Look.DECOR == 0) {
+            return;
+        }
+        for (int i = 0; i < DECOR.length; i += 3) {
+            s.circle(DECOR[i], DECOR[i + 1], DECOR[i + 2], Look.DECOR);
+        }
+    }
+
+    /** a little face in the 60-pixel square at (x, y), where Now Playing has no cover (Sakura): a round head, two eyes,
+     *  pink cheeks, a small mouth; eyes closed (happy) while something plays */
+    static void mascot(Scene s, int x, int y, boolean playing, int accent) {
+        s.circle(x + 30, y + 33, 21, 0xFFFFFFFF);
+        s.circle(x + 30, y + 33, 19, 0xFFFFF7FA);
+        if (playing) {
+            s.rect(x + 19, y + 29, 7, 2, Look.TEXT);
+            s.rect(x + 34, y + 29, 7, 2, Look.TEXT);
+        } else {
+            s.circle(x + 22, y + 30, 3, Look.TEXT);
+            s.circle(x + 38, y + 30, 3, Look.TEXT);
+            s.circle(x + 23, y + 29, 1, 0xFFFFFFFF);
+            s.circle(x + 39, y + 29, 1, 0xFFFFFFFF);
+        }
+        s.circle(x + 16, y + 38, 4, 0xFFFFB8D2);
+        s.circle(x + 44, y + 38, 4, 0xFFFFB8D2);
+        s.circle(x + 30, y + 40, 2, accent);
+        s.circle(x + 50, y + 12, 3, accent);
+        s.circle(x + 55, y + 19, 2, Look.HOT);
     }
 
     /** Our shapes, back to front: the background, the two cards and the arrow, and the lines of text. */
     public static Scene build(Scene s, Data d) {
         int accent = Look.accent();
         s.clear().rect(0, 0, WIDTH, HEIGHT, Look.BACKGROUND);
+        decor(s);
         s.card(LEFT_X, TURN_Y, LEFT_W, TURN_H, false);
         if (d.turnKnown) {
             arrow(s, LEFT_X + 20, TURN_Y + 38, d.turnAngle, accent);
@@ -294,7 +329,11 @@ public final class Home {
             ring(s, cx[1], MEDIA_Y + MEDIA_H / 2 + 4, SMALL_R, SMALL_DOTS, part[1], accent);
         } else {
             s.round(LEFT_X + 16, MEDIA_Y + 16, 60, 60, 10, Look.TRACK);
-            s.circle(LEFT_X + 16 + 30, MEDIA_Y + 16 + 30, 10, d.title.length() > 0 ? accent : Look.MUTED);
+            if (Look.mascot()) {
+                mascot(s, LEFT_X + 16, MEDIA_Y + 16, d.title.length() > 0, accent);
+            } else {
+                s.circle(LEFT_X + 16 + 30, MEDIA_Y + 16 + 30, 10, d.title.length() > 0 ? accent : Look.MUTED);
+            }
         }
         if (d.layout == SPORT) {
             s.card(GRID_X, SPORT_Y, GRID_W, SPORT_H, false);

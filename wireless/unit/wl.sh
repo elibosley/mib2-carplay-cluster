@@ -19,7 +19,8 @@
 #                                             installed); on also forgets an earlier failure. Needs level bridge
 #   ksh /mnt/ota/wlcp-card/wl.sh style settings|home|media on|off   the new look for that screen (docs/look.md; off as
 #                      style accent red|blue|white|green             installed), its accent colour, style off for none,
-#                      style gauges classic|strip|dials|sport        Home's layout (as the page's "Home screen" row),
+#                      style gauges classic|strip|dials|sport        Home's layout (as the page's Home screen > Layout),
+#                      style theme night|sakura|neon|daylight|racing the colours and fonts (Home screen > Theme),
 #                      style                                         or what is set; from the next restart
 #   ksh /mnt/ota/wlcp-card/wl.sh shot [DISPLAY]    a picture of the screen (VW's dmdt; display 0, the one in the middle,
 #                                             as installed) to /ramdisk/wlcp/shot.png; changes nothing
@@ -51,9 +52,8 @@ CP=$APP/cpnav
 JAR=$CP/cpnav-cluster.jar
 STARTS=$N/mnt/ota/cpnav/hmi_starts
 RAM=$N/ramdisk/wlcp
-# the home screen's tile icons (wireless/look/icons): a font of ours beside each skin's own fonts, opened by its name
+# the new look's fonts (wireless/look/fonts: tile icons, the themes' text), beside each skin's own fonts, opened by name
 SKINS=$APP/eso/hmi/lsd/Resources
-ICONS=wlcp-icons.ttf
 
 say() { echo "$*"; }
 die() { say "STOP: $*"; on -f mmx mount -ur /mnt/app > /dev/null 2>&1; exit 1; }
@@ -210,10 +210,13 @@ install)
         jar cable || die "the cluster jar could not be put back; the Bluetooth program is unchanged"
         echo log > $P/BT_LEVEL
     fi
-    # the icons: in every skin or the home screen keeps the factory's pictures (com.wlcp.look.Icons), so nothing stops here
+    # the fonts: one missing in a skin and the screens use the factory's font or pictures for it (com.wlcp.look.Icons), so
+    # nothing stops here
     for f in $SKINS/skin*/Fonts; do
         [ -d "$f" ] || continue
-        put $PKG/icons/$ICONS $f/$ICONS || say "NOTE: the tile icons did not copy to ${f#$N}; the home screen keeps the factory's icons"
+        for t in $PKG/fonts/wlcp-*.ttf; do
+            put $t $f/${t##*/} || say "NOTE: ${t##*/} did not copy to ${f#$N}; the new look does without it"
+        done
     done
     # the level first: the installer's last step switches the add-on on
     [ -n "$(level_of)" ] || echo log > $P/BT_LEVEL
@@ -241,7 +244,7 @@ remove)
     writable
     jar cable || say "NOTE: the cluster jar still has the wireless classes; they do nothing without the rest."
     rm -rf $LEVELS
-    rm -f $SKINS/skin*/Fonts/$ICONS
+    rm -f $SKINS/skin*/Fonts/wlcp-*.ttf
     /bin/ksh $PKG/wlcp/wlcp.sh wl-uninstall
     rc=$?
     [ $rc = 0 ] && rm -f $P/BT_LEVEL $P/BT_PROVEN $P/WL_JAR $P/HMI_DISABLED $P/SETTINGS_PAGE $P/SETTINGS_PAGE_TRY $P/STYLE $P/HOME_TRY
@@ -323,9 +326,13 @@ style)
             # the Home layout is a setting (the settings page's "Home screen" row writes it too), read when Home is built
             setting home_gauges $3
             say "Home layout: $3, from the next restart (hold the power button about 10 seconds)."; exit 0 ;;
+        "theme night"|"theme sakura"|"theme neon"|"theme daylight"|"theme racing")
+            # a setting, as the page's Home screen > Theme; the screens read it within two seconds
+            setting theme $3
+            say "Theme: $3. It shows on the new look's screens within a few seconds; its fonts and icons from the next restart."; exit 0 ;;
         "accent red"|"accent blue"|"accent white"|"accent green")
             for w in $old; do case $w in red|blue|white|green) ;; *) new="$new $w" ;; esac; done; new="$new $3" ;;
-        *) die "usage: wl.sh style settings|home|media on|off, style accent red|blue|white|green, style gauges classic|strip|dials|sport, style off, style" ;;
+        *) die "usage: wl.sh style settings|home|media on|off, style accent red|blue|white|green, style gauges classic|strip|dials|sport, style theme night|sakura|neon|daylight|racing, style off, style" ;;
     esac
     new=${new# }
     if [ -z "$new" ]; then rm -f $P/STYLE; else echo "$new" > $P/STYLE.new && mv -f $P/STYLE.new $P/STYLE; fi || die "the switch could not be written"
@@ -372,8 +379,12 @@ status)
     else say "settings page on the screen: on"; fi
     say "new look: $(cat $P/STYLE 2>/dev/null || echo off)"
     i=0; k=0
-    for f in $SKINS/skin*/Fonts; do [ -d "$f" ] || continue; k=$((k + 1)); [ "$(sha $f/$ICONS)" = "$(sha $PKG/icons/$ICONS)" ] && i=$((i + 1)); done
-    say "tile icons: in $i of $k skins"
+    for f in $SKINS/skin*/Fonts; do
+        [ -d "$f" ] || continue; k=$((k + 1)); all=1
+        for t in $PKG/fonts/wlcp-*.ttf; do [ "$(sha $f/${t##*/})" = "$(sha $t)" ] || all=0; done
+        i=$((i + all))
+    done
+    say "the new look's fonts: in $i of $k skins"
     [ ! -e $P/HOME_TRY ] || say "new look home screen: open right now, or it ended badly and stays off (style home on tries again)"
     /bin/ksh $PKG/wlcp/wlcp.sh wl-status ;;
 *)

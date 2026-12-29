@@ -166,11 +166,13 @@ public final class SettingsCheck {
         touch("HMI_DISABLED"); plain(h, widgets, "wl.sh off"); rm("HMI_DISABLED");
 
         long before = used();
-        for (int round = 1; round <= 3; round++) {
+        for (int round = 1; round <= 4; round++) {
             String r = "round " + round + ": ";
             boolean doom = round == 2;              // the game is on the unit
-            boolean styled = round == 3;            // wireless/unit.sh style settings on
-            if (styled) Files.write(Paths.get(P + "STYLE"), "settings blue\n".getBytes()); else rm("STYLE");
+            boolean styled = round >= 3;            // wireless/unit.sh style settings on; round 4 in the light Sakura theme
+            boolean sakura = round == 4;
+            if (styled) Files.write(Paths.get(P + "STYLE"), (sakura ? "settings\n" : "settings blue\n").getBytes()); else rm("STYLE");
+            if (sakura) { String old = new File(P + "settings").exists() ? settings() : "v=1\n"; Files.write(Paths.get(P + "settings"), (old + "theme=sakura\n").getBytes()); }
             com.wlcp.look.Look.reset();
             File game = new File("/mnt/persist/wlcp/doom"); game.mkdirs();
             for (String f : new String[] {"run.sh", "doom"}) if (doom) new File(game, f).createNewFile(); else new File(game, f).delete();
@@ -189,7 +191,7 @@ public final class SettingsCheck {
             p.action(SettingsPage.ACTION_EXT_OPEN);
             String[] rows = {"Status", "Wireless CarPlay", "Who can connect", "CarPlay look", "Buttons", "Paired phones", "Cluster"};
             ok(p.isPageVisible() && "Wireless CarPlay".equals(p.titleText()), r + "opens");
-            if (round != 2) com.wlcp.look.DeskShot.take(h.getView(), "settings-" + (styled ? "new" : "factory") + "-main");
+            if (round != 2) com.wlcp.look.DeskShot.take(h.getView(), "settings-" + (sakura ? "sakura" : styled ? "new" : "factory") + "-main");
             {
                 // the rows' texts: the factory's dark on its silver bars, light on the new look's dark cards (the button's state colours too)
                 int light = 0, dark = 0;
@@ -199,7 +201,7 @@ public final class SettingsCheck {
                     if (((AbstractTextModel) w).get_text() == null || ((AbstractTextModel) w).get_text().isEmpty()) continue;
                     if (((AbstractTextModel) w).get_colorForeground().getCurrentColor().getRed() > 0xC0) light++; else dark++;
                 }
-                ok(styled ? light >= 12 && dark == 0 : dark >= 12 && light == 0, r + "row texts " + (styled ? "light on the cards" : "dark on the bars") + ": " + light + " light, " + dark + " dark");
+                ok(styled && !sakura ? light >= 12 && dark == 0 : dark >= 12 && light == 0, r + "row texts " + (styled && !sakura ? "light on the dark cards" : "dark on light") + ": " + light + " light, " + dark + " dark");
             }
             {
                 int cards = 0, bars = 0, separators = 0, backdrops = 0, items = 0;
@@ -234,10 +236,10 @@ public final class SettingsCheck {
             p.action(SettingsPage.ACTION_ROW + 6);
             ok("Cluster".equals(p.titleText()) && p.rowVisible(0) && "Speed on the cluster".equals(p.rowName(0)) && !p.rowVisible(1), r + "cluster page");
             drawn(p, r + "cluster ");
-            if (round != 2) com.wlcp.look.DeskShot.take(h.getView(), "settings-" + (styled ? "new" : "factory") + "-cluster");
+            if (round != 2 && !sakura) com.wlcp.look.DeskShot.take(h.getView(), "settings-" + (styled ? "new" : "factory") + "-cluster");
             p.action(SettingsPage.ACTION_ROW);
             ok(p.isPopupVisible() && "Before the street name".equals(p.choiceText(1)) && p.choiceText(2) != null && p.choiceText(3) == null, r + "three speed choices");
-            if (round != 2) com.wlcp.look.DeskShot.take(h.getView(), "settings-" + (styled ? "new" : "factory") + "-cluster-choices");
+            if (round != 2 && !sakura) com.wlcp.look.DeskShot.take(h.getView(), "settings-" + (styled ? "new" : "factory") + "-cluster-choices");
             p.action(SettingsPage.ACTION_CHOICE + (round % 2 == 1 ? 1 : 2));
             String speed = "cluster_speed=" + (round % 2 == 1 ? "front" : "instead") + "\n";
             for (int i = 0; i < 40 && !settings().contains(speed); i++) Thread.sleep(100);
@@ -256,7 +258,7 @@ public final class SettingsCheck {
             ok(p.isPopupVisible() && "GTI".equals(p.choiceText(3)) && p.choiceText(4) != null && p.choiceText(5) == null, r + "five names");
             inside(p.choiceList(), r + "names");
             p.action(SettingsPage.ACTION_CHOICE + round);
-            String name = "icon_name=" + new String[] {"", "VW", "Golf", "GTI"}[round] + "\n";
+            String name = "icon_name=" + new String[] {"", "VW", "Golf", "GTI", "Car"}[round] + "\n";
             for (int i = 0; i < 40 && !settings().contains(name); i++) Thread.sleep(100);
             ok(settings().contains(name) && settings().contains("phones=" + want + "\n"), r + name.trim() + " is in the settings file");
             p.action(SettingsPage.ACTION_BACK);

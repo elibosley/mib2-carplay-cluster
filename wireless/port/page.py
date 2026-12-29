@@ -363,38 +363,64 @@ ed('test/com/wlcp/hmi/TestApp.java',
    ('check(m.length == 6 && m[0].value.equals(c[3])','check(m.length == 7 && m[0].value.equals(c[3])'),
    ('check(p.rows.size() == 6, "api 2: main page unchanged");','check(p.rows.size() == 7, "api 2: main page with the Cluster row");'))
 
-# ---- "Home screen": the new look's Home layout (home_gauges=, read by com.wlcp.look.Look when Home is built, so it shows
-# from the next restart): Classic, Gauge strip, Gauge dials or Sport (docs/look.md). Saved at once, no question.
+# ---- "Home screen": a page of two choices for the new look: Layout (home_gauges=, read when Home is built, so from the
+# next restart: Classic, Gauge strip, Gauge dials, Sport) and Theme (theme=, read by the new look's screens within two
+# seconds: Night, Sakura, Neon, Daylight, Racing; docs/look.md). Saved at once, no question.
 ed(S+'SettingsFile.java',
-   ('K_SPEED = 10, KEYS = 11;','K_SPEED = 10, K_HOME = 11, KEYS = 12;'),
-   ('"media_button", "cluster_speed"};','"media_button", "cluster_speed", "home_gauges"};'),
-   ('{"off", "front", "instead"}};','{"off", "front", "instead"}, {"classic", "strip", "dials", "sport"}};'),
-   ('final int[] look = {-1, -1, -1, -1, -1, -1, -1};','final int[] look = {-1, -1, -1, -1, -1, -1, -1, -1};'),
-   ('case K_MEDIA: case K_SPEED: s.look','case K_MEDIA: case K_SPEED: case K_HOME: s.look'))
+   ('K_SPEED = 10, KEYS = 11;','K_SPEED = 10, K_HOME = 11, K_THEME = 12, KEYS = 13;'),
+   ('"media_button", "cluster_speed"};','"media_button", "cluster_speed", "home_gauges", "theme"};'),
+   ('{"off", "front", "instead"}};','{"off", "front", "instead"}, {"classic", "strip", "dials", "sport"}, {"night", "sakura", "neon", "daylight", "racing"}};'),
+   ('final int[] look = {-1, -1, -1, -1, -1, -1, -1};','final int[] look = {-1, -1, -1, -1, -1, -1, -1, -1, -1};'),
+   ('case K_MEDIA: case K_SPEED: s.look','case K_MEDIA: case K_SPEED: case K_HOME: case K_THEME: s.look'))
 ed(S+'Texts.java',
-   ('    static final String ROW_RESTART =','''    static final String ROW_HOME = "Home screen";
-    static final String[] HOMES = {"Classic", "Gauge strip", "Gauge dials", "Sport"};
-    static final String ROW_RESTART ='''))
+   ('    static final String ROW_RESTART =',
+    '    static final String ROW_HOME = "Home screen", ROW_LAYOUT = "Layout", ROW_THEME = "Theme";\n'
+    '    static final String[] HOMES = {"Classic", "Gauge strip", "Gauge dials", "Sport"};\n'
+    '    static final String[] THEMES = {"Night", "Sakura", "Neon", "Daylight", "Racing"};\n'
+    '    static final String ROW_RESTART ='))
 ed(S+'AppModel.java',
-   ('final int[] pending = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1};','final int[] pending = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1};'),
-   ('        if (key == SettingsFile.K_SPEED) return Texts.SPEEDS;','        if (key == SettingsFile.K_SPEED) return Texts.SPEEDS;\n        if (key == SettingsFile.K_HOME) return Texts.HOMES;'),
-   ('''        RowSpec[] out = new RowSpec[s.doom ? 8 : 7];
-        out[6] = new RowSpec(BUTTON, Texts.ROW_CLUSTER, Texts.CHANGE, A_CLUSTER, null, -1);
-        if (s.doom) out[7] =''','''        RowSpec[] out = new RowSpec[s.doom ? 9 : 8];
-        out[6] = new RowSpec(BUTTON, Texts.ROW_CLUSTER, Texts.CHANGE, A_CLUSTER, null, -1);
-        out[7] = choice(s, ui, SettingsFile.K_HOME, Texts.ROW_HOME);
-        if (s.doom) out[8] ='''))
+   ('VIEW_BUTTONS = 6, VIEW_CLUSTER = 7;','VIEW_BUTTONS = 6, VIEW_CLUSTER = 7, VIEW_HOME = 8;'),
+   ('A_CLUSTER = 9, A_CHOICE = 10;','A_CLUSTER = 9, A_HOME = 10, A_CHOICE = 11;'),
+   ('final int[] pending = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1};','final int[] pending = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1};'),
+   (': view == VIEW_CLUSTER ? Texts.ROW_CLUSTER :',': view == VIEW_CLUSTER ? Texts.ROW_CLUSTER : view == VIEW_HOME ? Texts.ROW_HOME :'),
+   ('        if (key == SettingsFile.K_SPEED) return Texts.SPEEDS;',
+    '        if (key == SettingsFile.K_SPEED) return Texts.SPEEDS;\n'
+    '        if (key == SettingsFile.K_HOME) return Texts.HOMES;\n'
+    '        if (key == SettingsFile.K_THEME) return Texts.THEMES;'),
+   ('        if (ui.view == VIEW_CLUSTER) return',
+    '        if (ui.view == VIEW_HOME) return new RowSpec[] {choice(s, ui, SettingsFile.K_HOME, Texts.ROW_LAYOUT),\n'
+    '            choice(s, ui, SettingsFile.K_THEME, Texts.ROW_THEME)};\n'
+    '        if (ui.view == VIEW_CLUSTER) return'),
+   ('        RowSpec[] out = new RowSpec[s.doom ? 8 : 7];\n'
+    '        out[6] = new RowSpec(BUTTON, Texts.ROW_CLUSTER, Texts.CHANGE, A_CLUSTER, null, -1);\n'
+    '        if (s.doom) out[7] =',
+    '        RowSpec[] out = new RowSpec[s.doom ? 9 : 8];\n'
+    '        out[6] = new RowSpec(BUTTON, Texts.ROW_CLUSTER, Texts.CHANGE, A_CLUSTER, null, -1);\n'
+    '        out[7] = new RowSpec(BUTTON, Texts.ROW_HOME, Texts.CHANGE, A_HOME, null, -1);\n'
+    '        if (s.doom) out[8] ='))
+ed(S+'AppView.java',
+   ('        } else if (action == AppModel.A_CLUSTER) {',
+    '        } else if (action == AppModel.A_HOME) {\n'
+    '            ui.view = AppModel.VIEW_HOME;\n'
+    '            show();\n'
+    '        } else if (action == AppModel.A_CLUSTER) {'))
 ed('test/com/wlcp/hmi/TestApp.java',
    ('check(m.length == 7 && m[0].value.equals(c[3])','check(m.length == 8 && m[0].value.equals(c[3])'),
    ('check(p.rows.size() == 7, "api 2: main page with the Cluster row");','check(p.rows.size() == 8, "api 2: main page with the Cluster and Home screen rows");'),
-   ('''"api 2: speed saved, no restart");
-''','''"api 2: speed saved, no restart");
-        // the home screen's layout: four choices, saved at once, no question
-        p.goBack();
-        check(p.rows.get(7).label.equals("Home screen") && p.rows.get(7).value.equals("Classic"), "api 2: home screen row " + p.rows.get(7).value);
-        p.tap(7);
-        check(p.items.length == 4 && p.items[3].equals("Sport"), "api 2: four home layouts");
-        p.pick(3);
-        waitFor(() -> rt.snapshot().writeDone == 2, "api 2: home layout written");
-        check(get(d[0], "settings").endsWith("home_gauges=sport\\n") && !new File(d[1], "reset.request").exists() && p.rows.get(7).value.equals("Sport"), "api 2: home layout saved, no restart");
-'''))
+   ('"api 2: speed saved, no restart");\n',
+    '"api 2: speed saved, no restart");\n'
+    '        // the home screen: a page of two choices, layout and theme, saved at once, no question\n'
+    '        p.goBack();\n'
+    '        check(p.rows.get(7).label.equals("Home screen"), "api 2: home screen row");\n'
+    '        p.tap(7);\n'
+    '        check(p.title.equals("Home screen") && p.texts().equals(List.of("Layout=Classic", "Theme=Night")), "api 2: home screen page " + p.texts());\n'
+    '        p.tap(0);\n'
+    '        check(p.items.length == 4 && p.items[3].equals("Sport"), "api 2: four layouts");\n'
+    '        p.pick(3);\n'
+    '        waitFor(() -> rt.snapshot().writeDone == 2, "api 2: layout written");\n'
+    '        p.tap(1);\n'
+    '        check(p.items.length == 5 && p.items[1].equals("Sakura"), "api 2: five themes");\n'
+    '        p.pick(1);\n'
+    '        waitFor(() -> rt.snapshot().writeDone == 3, "api 2: theme written");\n'
+    '        check(get(d[0], "settings").endsWith("home_gauges=sport\\ntheme=sakura\\n") && !new File(d[1], "reset.request").exists()\n'
+    '            && p.texts().equals(List.of("Layout=Sport", "Theme=Sakura")), "api 2: layout and theme saved, no restart " + p.texts());\n'))

@@ -131,6 +131,61 @@ public final class HomeCheck {
     static WidgetModel find(WidgetModel root, String name) { List<WidgetModel> l = named(root, name); return l.isEmpty() ? null : l.get(0); }
     static int event(WidgetModel button) { WidgetModel item = button == null ? null : button.getParent(); return item == null || item.getController() == null ? 0 : item.getController().getOutEventMapping("buttonReleased"); }
 
+    /** The themes (theme= in the settings file): their colours, and their fonts once every skin has them. */
+    static void themes(String res) throws Exception {
+        Path skins = Files.createTempDirectory("skins3");
+        com.wlcp.look.Icons.root = skins.toString();
+        for (String k : new String[] {"skin1", "skin2"}) {
+            Files.createDirectories(skins.resolve(k + "/Fonts"));
+            for (File f : new File("/fonts").listFiles()) if (f.getName().startsWith("wlcp-")) Files.copy(f.toPath(), skins.resolve(k + "/Fonts/" + f.getName()));
+        }
+        com.wlcp.look.Icons.forget();
+        style("home");
+        route("state:n:1\nman_type:n:2\nangle:n:90\ndist_next:n:340\ndist_dest:n:12400\ntime_dest:n:1080\nroad::N7\nnext_road::Main Street\n");
+        String[][] want = {{"night", null, "wlcp-icons.ttf"}, {"sakura", "wlcp-fredoka.ttf", "wlcp-icons-fill.ttf"}, {"neon", "wlcp-orbitron.ttf", "wlcp-icons.ttf"},
+            {"daylight", null, "wlcp-icons.ttf"}, {"racing", null, "wlcp-icons.ttf"}};
+        int night = 0;
+        for (String[] w : want) {
+            for (String layout : new String[] {"sport", "classic"}) {
+                String r = "theme " + w[0] + ", " + layout + ": ";
+                Files.write(Paths.get(P + "settings"), ("v=1\nseq=3\nhome_gauges=" + layout + "\ntheme=" + w[0] + "\n").getBytes("UTF-8"));
+                com.wlcp.look.Look.reset();
+                AbstractViewHandler h = SettingsCheck.view(res, "Fd");
+                h.init(false);
+                WidgetModel v = h.getView();
+                h.activate();
+                drive(false); tick.run();
+                ok(com.wlcp.look.Look.theme().equals(w[0]), r + "the theme in use: " + com.wlcp.look.Look.theme());
+                if (w[0].equals("night")) night = com.wlcp.look.Look.BACKGROUND;
+                else ok(com.wlcp.look.Look.BACKGROUND != night, r + "its own background");
+                boolean font = true, icons = true;
+                for (WidgetModel t : named(v, "WLCP_HOME_TEXT")) if (t.is_visible()) font &= w[1] == null ? !((AbstractTextModel) t).get_font().getName().startsWith("wlcp-") : w[1].equals(((AbstractTextModel) t).get_font().getName());
+                List<WidgetModel> glyphs = named(v, "WLCP_HOME_GLYPH");
+                for (WidgetModel g : glyphs) icons &= w[2].equals(((AbstractTextModel) g).get_font().getName());
+                ok(font, r + "the text in " + (w[1] == null ? "the factory's font" : w[1]));
+                ok(glyphs.size() == 6 && icons, r + "the icons from " + w[2]);
+                com.wlcp.look.DeskShot.take(v, "theme-" + w[0] + "-" + layout);
+                h.deactivate(); h.deinit();
+            }
+        }
+        // a theme whose font a skin lacks: the factory's font, the outline icons
+        Files.delete(skins.resolve("skin2/Fonts/wlcp-fredoka.ttf"));
+        Files.delete(skins.resolve("skin2/Fonts/wlcp-icons-fill.ttf"));
+        com.wlcp.look.Icons.forget();
+        Files.write(Paths.get(P + "settings"), "v=1\nseq=3\ntheme=sakura\n".getBytes("UTF-8"));
+        com.wlcp.look.Look.reset();
+        AbstractViewHandler h = SettingsCheck.view(res, "Fd");
+        h.init(false); h.activate(); tick.run();
+        boolean factory = true;
+        for (WidgetModel t : named(h.getView(), "WLCP_HOME_TEXT")) if (t.is_visible()) factory &= !((AbstractTextModel) t).get_font().getName().startsWith("wlcp-");
+        for (WidgetModel g : named(h.getView(), "WLCP_HOME_GLYPH")) factory &= "wlcp-icons.ttf".equals(((AbstractTextModel) g).get_font().getName());
+        ok(factory && com.wlcp.look.Look.theme().equals("sakura"), "theme sakura without its fonts in every skin: its colours, the factory's font, the outline icons");
+        h.deactivate(); h.deinit();
+        new File(P + "settings").delete();
+        com.wlcp.look.Look.reset(); com.wlcp.look.Look.theme();
+        style(null);
+    }
+
     /** The Home layouts (home_gauges= in the settings file): in the carousel each its own; in the grid STRIP is CLASSIC and
      *  SPORT is DIALS. In each: what the gauges say, where the tiles are, a finger on the gauges opens the panel. */
     static void layouts(String res) throws Exception {
@@ -138,8 +193,9 @@ public final class HomeCheck {
         com.wlcp.look.Icons.root = skins.toString();
         for (String k : new String[] {"skin1", "skin2"}) {
             Files.createDirectories(skins.resolve(k + "/Fonts"));
-            Files.copy(Paths.get("/icons/wlcp-icons.ttf"), skins.resolve(k + "/Fonts/wlcp-icons.ttf"));
+            Files.copy(Paths.get("/fonts/wlcp-icons.ttf"), skins.resolve(k + "/Fonts/wlcp-icons.ttf"));
         }
+        com.wlcp.look.Icons.forget();
         style("home");
         route("state:n:1\nman_type:n:2\nangle:n:90\ndist_next:n:340\ndist_dest:n:12400\ntime_dest:n:1080\nroad::N7\nnext_road::Main Street\n");
         for (String layout : new String[] {"strip", "dials", "sport", "nonsense"}) {
@@ -217,9 +273,10 @@ public final class HomeCheck {
             // round 1: our icon font in every skin (installed by wl.sh), round 2: in one skin only, so the factory's pictures
             for (String k : new String[] {"skin0", "skin1", "skin2"}) Files.createDirectories(skins.resolve(k + "/Fonts"));
             for (String k : round == 1 ? new String[] {"skin0", "skin1", "skin2"} : new String[] {"skin0"})
-                Files.copy(Paths.get("/icons/wlcp-icons.ttf"), skins.resolve(k + "/Fonts/wlcp-icons.ttf"), StandardCopyOption.REPLACE_EXISTING);
+                Files.copy(Paths.get("/fonts/wlcp-icons.ttf"), skins.resolve(k + "/Fonts/wlcp-icons.ttf"), StandardCopyOption.REPLACE_EXISTING);
             if (round == 2) Files.deleteIfExists(skins.resolve("skin1/Fonts/wlcp-icons.ttf"));
             if (round == 2) Files.deleteIfExists(skins.resolve("skin2/Fonts/wlcp-icons.ttf"));
+            com.wlcp.look.Icons.forget();
             route("state:n:1\nman_type:n:2\nangle:n:90\ndist_next:n:340\ndist_dest:n:12400\ntime_dest:n:1080\nroad::N7\nnext_road::Main Street\n");
             h.init(false);
             WidgetModel v = h.getView();
@@ -368,6 +425,7 @@ public final class HomeCheck {
         h.init(false); ok(shape(h.getView()).equals(factory), "style off again: the factory's view"); h.deinit();
         flow(a[0]);
         layouts(a[0]);
+        themes(a[0]);
         System.out.println("HomeCheck: " + n + " checks, " + bad + " failed");
         System.exit(bad == 0 ? 0 : 1);
     }

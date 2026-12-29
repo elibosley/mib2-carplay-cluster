@@ -204,12 +204,22 @@ public final class LookCheck {
         rg.delete(); Live.route(live, now); ok(!live.turnKnown, "no file: no route");
         Live.track(live); ok(live.title.equals("") && live.artist.equals(""), "no factory media here: nothing playing");
         // the tile icons: our font has every glyph the code uses, and is small enough to sit beside each skin's own fonts
-        File icons = new File("/icons/" + Icons.FILE);
+        File icons = new File("/fonts/" + Icons.FILE);
         ok(icons.isFile() && icons.length() < 20000, "icons: the font is there, " + icons.length() + " bytes");
         if (icons.isFile()) {
             Font iconFont = Font.createFont(Font.TRUETYPE_FONT, icons);
             for (char c : Icons.ALL) ok(iconFont.canDisplay(c), "icons: the font has " + Integer.toHexString(c));
         }
+        // the themes' fonts: the filled icons have every glyph, the text fonts every character a screen shows
+        File fill = new File("/fonts/" + Icons.FILL);
+        ok(fill.isFile(), "icons: the filled font is there");
+        if (fill.isFile()) { Font ff = Font.createFont(Font.TRUETYPE_FONT, fill); for (char c : Icons.ALL) ok(ff.canDisplay(c), "filled icons: " + Integer.toHexString(c)); }
+        for (String name : new String[] {"wlcp-fredoka.ttf", "wlcp-orbitron.ttf"}) {
+            File tf = new File("/fonts/" + name);
+            ok(tf.isFile() && tf.length() < 60000, "theme font " + name + ": " + tf.length() + " bytes");
+            if (tf.isFile()) { Font f2 = Font.createFont(Font.TRUETYPE_FONT, tf); ok(f2.canDisplayUpTo("Main Street 12 km - 18 min 0.85 bar 96\u00b0C D3 Nothing playing") < 0, "theme font " + name + " has what the screens show"); }
+        }
+        ok(Look.THEMES.length == Look.COLOURS.length && Look.THEMES.length == Look.FONTS.length && Look.THEMES.length == Look.ICON_FONTS.length, "themes: colours, fonts and icons for each");
         System.out.println("LookCheck: " + n + " checks, " + bad + " failed");
         System.exit(bad == 0 ? 0 : 1);
     }

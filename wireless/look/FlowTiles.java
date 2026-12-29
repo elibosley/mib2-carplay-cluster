@@ -98,7 +98,8 @@ final class FlowTiles implements HomeScreen.Tiles {
         WidgetModel shape = HomeScreen.need(carousel, "ButtonTuner");
         WidgetModel icon = HomeScreen.need(shape, "Icon");
         WidgetModel[] added = new WidgetModel[ours.length];
-        glyphs = Icons.installed();
+        String iconFont = Look.iconFont();
+        glyphs = Icons.installed(iconFont);
         HomeScreen.log(glyphs ? "HOME_ICONS ours" : "HOME_ICONS factory: no ".concat(Icons.FILE).concat(" in every skin"));
         for (int i = 0; i < ours.length; i++) {
             boolean tile = i < BUTTONS.length;
@@ -116,8 +117,8 @@ final class FlowTiles implements HomeScreen.Tiles {
                 if (glyphs) {
                     ((WidgetModel) g).set_name("WLCP_HOME_GLYPH");
                     int h = SMALL_GLYPH * 4 / 3 + 2;
-                    HomeScreen.label(g, new Home.Text(0, (at[3] - h) / 2 + 2, at[2], SMALL_GLYPH, false, Look.TEXT, Scene.CENTER,
-                            String.valueOf(GLYPHS[i])), new FontAttribs(Icons.FILE, SMALL_GLYPH, g.get_font().getStyle()));
+                    HomeScreen.label(g, new Home.Text(0, (at[3] - h) / 2 + 2, at[2], SMALL_GLYPH, false, Look.ICON, Scene.CENTER,
+                            String.valueOf(GLYPHS[i])), new FontAttribs(iconFont, SMALL_GLYPH, g.get_font().getStyle()));
                 } else {
                     ((WidgetModel) g).set_name("WLCP_HOME_NAME");
                     int h = SMALL_NAME * 4 / 3 + 2;
@@ -131,8 +132,8 @@ final class FlowTiles implements HomeScreen.Tiles {
                 if (glyphs) {
                     AbstractTextModel g = (AbstractTextModel) Widgets.copy(donor);
                     ((WidgetModel) g).set_name("WLCP_HOME_GLYPH");
-                    HomeScreen.label(g, new Home.Text(0, GLYPH_Y, at[2], GLYPH_SIZE, false, Look.TEXT, Scene.CENTER,
-                            String.valueOf(GLYPHS[i])), new FontAttribs(Icons.FILE, GLYPH_SIZE, g.get_font().getStyle()));
+                    HomeScreen.label(g, new Home.Text(0, GLYPH_Y, at[2], GLYPH_SIZE, false, Look.ICON, Scene.CENTER,
+                            String.valueOf(GLYPHS[i])), new FontAttribs(iconFont, GLYPH_SIZE, g.get_font().getStyle()));
                     picture = (WidgetModel) g;
                 } else {
                     icons[i] = (StaticImageModel) Widgets.copy(icon);

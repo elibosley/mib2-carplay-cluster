@@ -442,7 +442,7 @@ public final class HomeScreen implements Runnable {
         WidgetModel w = (WidgetModel) l;
         Widgets.geometry(w, t.x, t.y, t.w, t.h);
         w.set_visible(t.text.length() > 0);
-        FontAttribs f = new FontAttribs(font.getName(), t.size, font.getStyle());
+        FontAttribs f = new FontAttribs(Look.font(font.getName()), Look.fontSize(font.getName(), t.size), font.getStyle());
         if (!f.equals(l.get_font())) {
             l.set_font(f);
         }

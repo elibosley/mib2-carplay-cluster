@@ -36,9 +36,9 @@ for how in "on the MMX" "on the RCC"; do
     ok '[ $rc = 0 ] && grep -q WL_INSTALL_OK /tmp/out.txt && grep -q "Installed at level log" /tmp/out.txt' "installed, at level log"
     ok 'grep -q "Bluetooth stack wrapper" $BT && [ "$(sha $U/mnt/app/wlcp/bt/real/btstack)" = $FACTORY ] && [ -e $P/ENABLED ]' "the wrapper is in place, the factory file is kept"
     ok 'cmp -s $JAR /pkg/cpnav-cluster-cable.jar' "the cluster jar is untouched"
-    ok '( for k in 0 1 2 4; do cmp -s /pkg/icons/wlcp-icons.ttf $U/mnt/app/eso/hmi/lsd/Resources/skin$k/Fonts/wlcp-icons.ttf || exit 1; done )' "the tile icons in every skin"
+    ok '( for k in 0 1 2 4; do for t in /pkg/fonts/wlcp-*.ttf; do cmp -s $t $U/mnt/app/eso/hmi/lsd/Resources/skin$k/Fonts/${t##*/} || exit 1; done; done ) && [ $(ls /pkg/fonts/wlcp-*.ttf | wc -l) = 4 ]' "the four fonts in every skin"
     ok 'tail -1 /tmp/mounts | grep -q "mount -ur /mnt/app"' "/mnt/app is read-only again"
-    wl status; ok '[ $rc = 0 ] && grep -q "level: log" /tmp/out.txt && grep -q "arrows over the cable only" /tmp/out.txt && grep -q "tile icons: in 4 of 4 skins" /tmp/out.txt' "status"
+    wl status; ok '[ $rc = 0 ] && grep -q "level: log" /tmp/out.txt && grep -q "arrows over the cable only" /tmp/out.txt && grep -q "fonts: in 4 of 4 skins" /tmp/out.txt' "status"
     wl remove
     ok '[ $rc = 0 ] && [ "$(sha $BT)" = $FACTORY ] && [ ! -e $U/mnt/app/wlcp ]' "removed: the factory file is back"
     (cd $U/mnt && find app ota/cpnav -type f -exec sha1sum {} + | sort -k2) > /tmp/after.txt; grep -v ' persist/' /tmp/before.txt | diff - /tmp/after.txt > /tmp/out.txt
@@ -160,6 +160,8 @@ wl style off; ok '[ $rc = 0 ] && [ ! -e $P/STYLE ]' "style off: no file"
 wl style off; ok '[ $rc = 0 ] && [ ! -e $P/STYLE ]' "... again"
 wl style gauges sport; ok '[ $rc = 0 ] && grep -q "^home_gauges=sport$" $P/settings && [ ! -e $P/STYLE ]' "style gauges sport: the Home layout setting"
 wl style gauges classic; ok '[ $rc = 0 ] && grep -q "^home_gauges=classic$" $P/settings && [ $(grep -c home_gauges $P/settings) = 1 ]' "... another layout takes its place"
+wl style theme sakura; ok '[ $rc = 0 ] && grep -q "^theme=sakura$" $P/settings && grep -q "^home_gauges=classic$" $P/settings' "style theme sakura: a setting, the layout kept"
+cp $P/settings /tmp/s; wl style theme pink; ok '[ $rc = 1 ] && cmp -s /tmp/s $P/settings' "style theme with another word: refused"
 cp $P/settings /tmp/s; wl style gauges big; ok '[ $rc = 1 ] && cmp -s /tmp/s $P/settings' "style gauges with another word: refused, nothing changed"
 # a picture of the screen (VW's dmdt; a stand-in that writes a PNG a moment later) and a car-data request
 mkdir -p /eso/bin/apps

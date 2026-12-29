@@ -79,16 +79,36 @@ off). With gauges on Home, it is updated four times a second, else once. A tap o
 performance panel. The grid form keeps the factory's tiles and page dots, so there the strip stays in the left column,
 Gauge strip is Classic and Sport is Gauge dials. Pictures: `make -C wireless shots`, `home-{strip,dials,sport}-*.png`.
 
+## Themes
+
+Five themes, picked on the settings page (Wireless CarPlay > Home screen > Theme) or with
+`wireless/unit.sh style theme night|sakura|neon|daylight|racing`. Both write `theme=` in the settings file; the new
+look's screens read it within two seconds, so the colours change at once, the fonts and icons from the next restart.
+
+| Theme | Look |
+| --- | --- |
+| Night | as before: dark cards, red accent, VW's font, outline icons |
+| Sakura | cute pastel: pink background with soft dots, white cards, plum text, pink accent and lilac dial tops, the rounded Fredoka font, filled icons, and a little face where Now Playing has no cover |
+| Neon | synthwave: deep purple, pink accent, cyan icons and dial tops, the Orbitron-based "Wlcp Neon" font (86% size: it is wide) |
+| Daylight | light grey and white with blue: for sun on the screen |
+| Racing | black and GTI red, red card edges |
+
+`style accent ...` still overrides a theme's accent. The fonts are ours (`wireless/look/fonts`, made by
+`make-fonts.sh`: Fredoka and Orbitron, SIL OFL 1.1; Orbitron's reserved name is replaced in our cut) and go beside each
+skin's fonts with the icons; a theme whose font isn't in every skin uses VW's font and the outline icons. The settings
+page takes a theme's colours too; in the light themes the factory's own shading over its list shows as grey at the
+sides. Pictures: `make -C wireless shots`, `theme-*.png` and `settings-sakura-main.png`.
+
 ## The tile icons
 
 The carousel form's six tiles draw their icons with a font of ours, `wlcp-icons.ttf`: twelve icons of
-[Phosphor](https://phosphoricons.com) Light (MIT), 6 KB, made by `wireless/look/icons/make-font.sh`. The unit opens a
+[Phosphor](https://phosphoricons.com) Light (MIT), 6 KB, made by `wireless/look/fonts/make-fonts.sh`. The unit opens a
 font by its file name from the skin's own `Fonts` folder (it does so for `VWTextCarUI-Regular.ttf`, which its
 `Font.properties` doesn't name), so `wl.sh install` copies ours into each skin's folder
 (`/mnt/app/eso/hmi/lsd/Resources/skin*/Fonts`) and `wl.sh remove` takes it away; nothing of VW's changes. An icon is a
 label in that font, so it is white like the names and sharp at any size. Only when every skin has the font
 (`Icons.installed()`) are ours used; otherwise the tiles keep copies of the factory's pictures, and the log says
-`HOME_ICONS factory`. `wl.sh status` says "tile icons: in N of N skins". The grid form keeps the factory's pictures: its
+`HOME_ICONS factory`. `wl.sh status` says "the new look's fonts: in N of N skins". The grid form keeps the factory's pictures: its
 tiles are the factory's own, whichever apps the car has.
 
 ## Switching it on and off

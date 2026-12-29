@@ -55,6 +55,7 @@ public final class Perf {
     public static Scene build(Scene s, Car c) {
         int accent = Look.accent();
         s.clear().rect(0, 0, Home.WIDTH, Home.HEIGHT, Look.BACKGROUND);
+        Home.decor(s);
         float[] big = {part(c.boost - AIR, BOOST_SCALE), part(c.power, POWER_SCALE), part(c.torque == Integer.MIN_VALUE ? Float.NaN : c.torque, TORQUE_SCALE)};
         for (int i = 0; i < 3; i++) {
             s.card(x(i), ROW1_Y, BIG_W, ROW1_H, false);

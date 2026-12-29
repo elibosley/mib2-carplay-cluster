@@ -239,9 +239,11 @@ GPL-3.0-or-later (`LICENSE`). Third-party parts keep their own licenses, listed 
   project. Its settings page (`ui/`), which is based on `IndependentMenuViewBridge` from
   [omonob/MHI2-Carplay-Maps](https://github.com/omonob/MHI2-Carplay-Maps) (GPL-3.0), is fetched at a
   pinned commit, changed by `wireless/port/ui.py` and packed with the wireless menu part.
-- [Phosphor Icons](https://phosphoricons.com), MIT: twelve icons of Phosphor Light in
-  `wireless/look/icons/wlcp-icons.ttf` (made by `make-font.sh` there; license in `LICENSE-Phosphor`), the home screen's
-  tile icons.
+- [Phosphor Icons](https://phosphoricons.com), MIT: twelve icons of Phosphor Light and Fill in
+  `wireless/look/fonts/` (made by `make-fonts.sh` there; license in `LICENSE-Phosphor`), the home screen's tile icons.
+- [Fredoka](https://github.com/hafontia/Fredoka-One) and [Orbitron](https://github.com/theleagueof/orbitron), SIL OFL 1.1:
+  Latin cuts in `wireless/look/fonts/` for the Sakura and Neon themes (licenses beside them; the Orbitron cut is renamed
+  "Wlcp Neon", as its reserved font name requires).
 - [ozkl/doomgeneric](https://github.com/ozkl/doomgeneric), GPL-2.0-or-later (Doom by id Software, Chocolate Doom by Simon Howard), and
   the game data of [Freedoom](https://freedoom.github.io), BSD-3-Clause: fetched at pinned versions by `doom/fetch.sh`, not stored here.
 - [MacsInSpace/mib2-android-auto-vc](https://github.com/MacsInSpace/mib2-android-auto-vc), MIT
