@@ -180,7 +180,9 @@ public final class LookCheck {
         ok(t5[0] + t5[2] == 800 - Home.PAD && t5[1] + t5[3] == Home.GRID_Y + Home.GRID_H && Home.LEFT_W > 250, "home: the grid's right edge on the margin, the left cards " + Home.LEFT_W + " wide");
         for (int k : new int[] {0, 1}) {
             Home.Data dd = k == 0 ? Home.example() : new Home.Data();
-            for (Home.Text t : Home.texts(dd)) ok(t.x >= Home.LEFT_X && t.x + t.w <= Home.LEFT_X + Home.LEFT_W && t.y >= Home.TURN_Y && t.y + t.h <= Home.STRIP_Y + Home.STRIP_H, "home: text inside the left column: " + t.text);
+            Home.Text[] all = Home.texts(dd);
+            for (int i = Home.TOP_TEXT; i < all.length; i++) ok(all[i].y >= 0 && all[i].y + all[i].h <= Home.GRID_Y && all[i].x >= Home.PAD && all[i].x + all[i].w <= Home.WIDTH - Home.PAD, "home: the top bar above the cards: " + all[i].text);
+            for (Home.Text t : java.util.Arrays.copyOf(all, Home.TOP_TEXT)) ok(t.x >= Home.LEFT_X && t.x + t.w <= Home.LEFT_X + Home.LEFT_W && t.y >= Home.TURN_Y && t.y + t.h <= Home.STRIP_Y + Home.STRIP_H, "home: text inside the left column: " + t.text);
         }
 
         ok(Home.TURN_Y == Home.tile(0)[1] && Home.TURN_H == Home.TILE && Home.MEDIA_Y == Home.tile(3)[1] && Home.MEDIA_H == Home.TILE, "home: the two cards level with the two rows of tiles");

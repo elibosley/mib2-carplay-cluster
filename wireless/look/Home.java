@@ -55,6 +55,8 @@ public final class Home {
         public int turnAngle;
         public String turnDistance = "", turnStreet = "", arrival = "";
         public String title = "", artist = "";
+        /** the car's clock (Live.clock), "" while unknown */
+        public String clock = "";
         /** a phone is connected: the controls show */
         public boolean carPlay;
         /** what the car says (CarFeed), for the strip */
@@ -84,9 +86,11 @@ public final class Home {
     }
 
     /** how many lines texts() gives, always the same, so the unit keeps one label per line */
-    public static final int TEXTS = 24;
-    /** where the strip's lines start (ten of them), and the gauges' (eight) */
-    static final int STRIP_TEXT = 6, GAUGE_TEXT = 16;
+    public static final int TEXTS = 27;
+    /** where the strip's lines start (ten of them), the gauges' (eight), and the top bar's (three) */
+    static final int STRIP_TEXT = 6, GAUGE_TEXT = 16, TOP_TEXT = 24;
+    /** the top bar over the cards (our own: the factory's status line does not show over this screen, car 2026-12-29) */
+    public static final int TOP_Y = 18, CLOCK_W = 96;
 
     private Home() {
     }
@@ -139,7 +143,16 @@ public final class Home {
         t[5] = new Text(mx, MEDIA_Y + 48, mw, 15, false, Look.MUTED, Scene.LEFT, media && playing ? d.artist : "");
         strip(t, STRIP_TEXT, d);
         gauges(t, GAUGE_TEXT, d);
+        top(t, TOP_TEXT, d);
         return t;
+    }
+
+    /** the top bar's three lines from t[at] on: the clock, CarPlay while a phone is connected, the outside temperature */
+    static void top(Text[] t, int at, Data d) {
+        t[at] = new Text(PAD, TOP_Y, CLOCK_W, 26, true, Look.TEXT, Scene.LEFT, d.clock);
+        t[at + 1] = new Text(PAD + CLOCK_W, TOP_Y + 6, 200, 16, true, Look.MUTED, Scene.LEFT, d.carPlay ? "CarPlay" : "");
+        String outside = d.car.outside != d.car.outside ? "" : d.car.temperatureText(d.car.outside);
+        t[at + 2] = new Text(WIDTH - PAD - 200, TOP_Y + 4, 200, 20, false, Look.TEXT, Scene.RIGHT, outside);
     }
 
     /** the widths of the strip's cells */
@@ -419,6 +432,7 @@ public final class Home {
         d.title = "Song title";
         d.artist = "Artist";
         d.carPlay = true;
+        d.clock = "14:05";
         return d;
     }
 }

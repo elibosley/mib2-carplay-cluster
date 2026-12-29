@@ -64,7 +64,7 @@ public final class HomeCheck {
         ok(texts(v).endsWith("|Car|"), r + "nothing from the car yet: the strip says Car: " + texts(v));
         drive(false); tick.run();
         boolean wide = shot.contains("carousel");
-        ok(texts(v).endsWith(wide ? "Nothing playing|52 km/h|D3|420 km|8\u00b0C|Oil 96\u00b0C|Coolant 90\u00b0C|" : "Nothing playing|52 km/h|D3|420 km|8\u00b0C|"),
+        ok(texts(v).endsWith(wide ? "Nothing playing|52 km/h|D3|420 km|8\u00b0C|Oil 96\u00b0C|Coolant 90\u00b0C|8\u00b0C|" : "Nothing playing|52 km/h|D3|420 km|8\u00b0C|8\u00b0C|"),
             r + "the strip: speed, gear, range, outside" + (wide ? ", oil, coolant" : "") + ": " + texts(v));
         WidgetModel strip = find(v, "WLCP_HOME_STRIP"), perf = find(v, "WLCP_PERF");
         ok(strip != null && perf != null && strip.is_visible() && !perf.is_visible() && strip.getAbsY() == com.wlcp.look.Home.STRIP_Y
@@ -81,7 +81,7 @@ public final class HomeCheck {
         com.wlcp.look.DeskShot.take(v, shot + "-perf");
         ok(com.wlcp.look.DeskTouch.tap(v, 400, 300) && !perf.is_visible(), r + "a finger on the panel: closed");
         drive(true); tick.run();
-        ok(texts(v).endsWith("Nothing playing|Boot open|"), r + "the boot open: the strip says so: " + texts(v));
+        ok(texts(v).endsWith("Nothing playing|Boot open|8\u00b0C|"), r + "the boot open: the strip says so: " + texts(v));
         drive(false); tick.run();
     }
     static final List<Integer> sent = new ArrayList<>();
@@ -214,9 +214,9 @@ public final class HomeCheck {
                 WidgetModel gauges = find(v, "WLCP_HOME_GAUGES");
                 ok((gauges != null) == (shown.equals("dials") || shown.equals("sport")), r + "shown as " + shown + ": a button over the gauges or none");
                 if (shown.equals("strip")) {
-                    ok(t.endsWith("Nothing playing|52 km/h|D3|BOOST  bar|0.85|POWER  kW|150|TORQUE  Nm|320|REVS|3200|"), r + "speed, gear and four gauges: " + t);
+                    ok(t.endsWith("Nothing playing|52 km/h|D3|BOOST  bar|0.85|POWER  kW|150|TORQUE  Nm|320|REVS|3200|8\u00b0C|"), r + "speed, gear and four gauges: " + t);
                 } else if (shown.equals("dials")) {
-                    ok(t.contains("|Main Street|52 km/h|D3|") && !t.contains("Nothing playing") && t.endsWith("|0.85|bar boost|150|kW|"), r + "two dials in place of Now Playing: " + t);
+                    ok(t.contains("|Main Street|52 km/h|D3|") && !t.contains("Nothing playing") && t.endsWith("|0.85|bar boost|150|kW|8\u00b0C|"), r + "two dials in place of Now Playing: " + t);
                     ok(gauges.getAbsX() == 16 && gauges.getAbsY() == com.wlcp.look.Home.MEDIA_Y, r + "the dials' button on Now Playing's card");
                     if (wide) {
                         boolean none = true;
@@ -225,7 +225,7 @@ public final class HomeCheck {
                         ok(none, r + "no Now Playing button and no controls under the dials");
                     }
                 } else if (shown.equals("sport")) {
-                    ok(t.endsWith("Nothing playing|52 km/h|420 km|8\u00b0C|Oil 96\u00b0C|Coolant 90\u00b0C|14.1 V|PERFORMANCE|Tap for more|0.85|bar boost|D3|3200 rpm|150|kW|"), r + "the strip and three dials: " + t);
+                    ok(t.endsWith("Nothing playing|52 km/h|420 km|8\u00b0C|Oil 96\u00b0C|Coolant 90\u00b0C|14.1 V|PERFORMANCE|Tap for more|0.85|bar boost|D3|3200 rpm|150|kW|8\u00b0C|"), r + "the strip and three dials: " + t);
                     List<WidgetModel> tiles = named(v, "WLCP_HOME_TILE");
                     boolean row = tiles.size() == 6;
                     for (int i = 0; i < tiles.size(); i++) row &= tiles.get(i).getAbsY() == 76 && tiles.get(i).getAbsX() == 306 + i * 82 && tiles.get(i).get_width() == 68;
@@ -235,7 +235,7 @@ public final class HomeCheck {
                     ok(t.contains("|52 km/h|D3|420 km|8\u00b0C|"), r + "the classic strip: " + t);
                 }
                 for (WidgetModel w : named(v, "WLCP_HOME_TEXT")) if (w.is_visible())
-                    ok(w.getAbsX() >= 16 && w.getAbsX() + w.get_width() <= 784 && w.getAbsY() >= 76 && w.getAbsY() + w.get_height() <= 464, r + "text on the screen: " + ((AbstractTextModel) w).get_text());
+                    ok(w.getAbsX() >= 16 && w.getAbsX() + w.get_width() <= 784 && (w.getAbsY() >= 76 || w.getAbsY() + w.get_height() <= 76) && w.getAbsY() >= 0 && w.getAbsY() + w.get_height() <= 464, r + "text on the screen (cards, or the top bar above them): " + ((AbstractTextModel) w).get_text());
                 if (gauges != null) {
                     WidgetModel perf = find(v, "WLCP_PERF");
                     ok(com.wlcp.look.DeskTouch.tap(gauges) && perf.is_visible(), r + "a finger on the gauges: the performance panel");

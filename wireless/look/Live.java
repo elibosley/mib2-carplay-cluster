@@ -26,6 +26,7 @@ public final class Live {
         track(d);
         d.carPlay = CarPlay.connected();
         d.car = CarFeed.CAR.copy();
+        d.clock = clock();
         return !before.equals(key(d));
     }
 
@@ -35,6 +36,21 @@ public final class Live {
                 .append(d.artist).append('|').append(d.carPlay).append('|').append(d.car.any()).append('|').append(d.car.speedText())
                 .append('|').append(d.car.gearText()).append('|').append(d.car.rangeText()).append('|')
                 .append(d.car.temperatureText(d.car.outside)).append('|').append(d.car.open).append(texts(d)).toString();
+    }
+
+    /** the car's clock as the factory keeps it, "14:05"; "" when it can't be read (the desk) */
+    static String clock() {
+        try {
+            de.vw.mib.asl.api.system.clock.Time t =
+                    de.vw.mib.asl.internal.impl.system.SystemServicesProvider.getSystemServices().getDateTimeService().getTime();
+            if (t == null) {
+                return "";
+            }
+            int h = t.getHours(), m = t.getMinutes();
+            return String.valueOf(h).concat(m < 10 ? ":0" : ":").concat(String.valueOf(m));
+        } catch (Throwable e) {
+            return "";
+        }
     }
 
     /** every line the layout shows (its gauges' values among them) */
