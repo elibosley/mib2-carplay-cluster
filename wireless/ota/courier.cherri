@@ -1,0 +1,36 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+   The phone courier (wireless/ota/README.md) as a Shortcut, in Cherri (github.com/electrikmilk/cherri). wireless/courier.sh
+   shortcut fills in __URL__ and __TOKEN__ from ~/.config/mib2-courier and compiles it; this file never holds them.
+   Run by a Shortcuts automation when CarPlay connects: the unit's status and logs to the relay, and the published package
+   to the unit's inbox. Every SSH action: the car's hotspot, root, the phone's own SSH key (chosen once after the import). */
+#define name Car Courier
+#define color red
+#define glyph car
+
+#include 'actions/network'
+#include 'actions/web'
+#include 'actions/text'
+
+const unit = "10.173.189.1"
+const relay = "__URL__"
+const ota = "ksh /mnt/ota/wlcp/ota.sh"
+
+// the unit's Wi-Fi and SSH settle after the connection
+wait(20)
+
+const status = runSSHScript("{ota} status", nothing(), unit, "22", "root", "SSH Key", "")
+fileRequest("{relay}/v1/report?kind=status", "POST", status, {"Authorization": "Bearer __TOKEN__"})
+
+const logs = runSSHScript("{ota} logs", nothing(), unit, "22", "root", "SSH Key", "")
+fileRequest("{relay}/v1/report?kind=logs", "POST", logs, {"Authorization": "Bearer __TOKEN__"})
+
+// the package the Mac published, unless the unit's inbox holds it already
+const latest = downloadURL("{relay}/v1/latest", {"Authorization": "Bearer __TOKEN__"})
+const answer = runSSHScript("{ota} want", latest, unit, "22", "root", "SSH Key", "")
+@want = trimWhitespace(answer)
+if @want != "have" {
+    if @want != "none" {
+        const pkg = downloadURL("{relay}/v1/pkg/{@want}", {"Authorization": "Bearer __TOKEN__"})
+        runSSHScript("{ota} receive", pkg, unit, "22", "root", "SSH Key", "")
+    }
+}

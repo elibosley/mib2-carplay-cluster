@@ -9,6 +9,8 @@
 #   wireless/courier.sh publish             the packages in build/ (make package, make -C wireless package) as one tar
 #   wireless/courier.sh fetch               the newest status and logs report into build/logs/courier-<time>/
 #   wireless/courier.sh latest              what the server has published
+#   wireless/courier.sh shortcut            the phone's shortcut (ota/courier.cherri) with the server's address and token,
+#                                           compiled and signed on this Mac by Cherri: build/courier/Car Courier.shortcut
 #
 # The server's address and token are kept out of the repository, in ~/.config/mib2-courier:
 #   URL=https://car.example.com
@@ -85,5 +87,20 @@ fetch)
         mv "$OUT/VCAndroidAuto.log" "$OUT/cluster.log" 2>/dev/null || true
     fi
     echo "courier: in $OUT" ;;
-*) sed -n '2,17p' "$0"; exit 1 ;;
+shortcut)
+    conf
+    C=${CHERRI:-$(command -v cherri || echo "$HOME/go/bin/cherri")}
+    [ -x "$C" ] || { echo "courier: no Cherri; run: go install github.com/electrikmilk/cherri/v3@v3.0.1" >&2; exit 1; }
+    # only characters that can't break out of a Cherri string
+    echo "$URL" | grep -qE '^https://[A-Za-z0-9.-]+(:[0-9]+)?$' || { echo "courier: URL must be https://host" >&2; exit 1; }
+    echo "$TOKEN" | grep -qE '^[A-Za-z0-9]+$' || { echo "courier: TOKEN must be letters and digits" >&2; exit 1; }
+    OUT=$R/build/courier; mkdir -p "$OUT"; chmod 700 "$OUT"
+    # the source with the token, and every file made from it, only in build/courier (mode 700): the token is in the shortcut
+    (umask 077; sed "s|__URL__|$URL|; s|__TOKEN__|$TOKEN|g" "$R/wireless/ota/courier.cherri" > "$OUT/courier.cherri")
+    (cd "$OUT" && "$C" courier.cherri --share=anyone -o "Car Courier.shortcut")
+    rm -f "$OUT/courier.cherri" "$OUT/courier_processed.cherri" "$OUT/Car Courier_unsigned.shortcut"
+    [ -s "$OUT/Car Courier.shortcut" ] || { echo "courier: no signed shortcut came out" >&2; exit 1; }
+    chmod 600 "$OUT/Car Courier.shortcut"
+    echo "courier: $OUT/Car Courier.shortcut (it holds the token: AirDrop it to the phone only)" ;;
+*) sed -n '2,19p' "$0"; exit 1 ;;
 esac

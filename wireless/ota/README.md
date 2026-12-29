@@ -41,9 +41,20 @@ token stays on the server, in `~/.config/mib2-courier` on the Mac and in the sho
 3. **The unit**, once, with the Mac on the car's hotspot: `wireless/courier.sh unit <public key file>` puts `ota.sh` on the
    unit and the phone's key beside the Mac's, and prints `ota.sh status`.
 
-4. **The shortcut.** Shortcuts > Automation > New > CarPlay > Connects > **Run Immediately**, with these actions. Every SSH
-   action: host `10.173.189.1`, port 22, user `root`, the key from step 2. Every "Get Contents of URL": header
-   `Authorization` = `Bearer <the token>`.
+4. **The shortcut**, built from `courier.cherri` (Cherri, github.com/electrikmilk/cherri, a language that compiles to
+   Shortcuts) with the server's address and token, and signed on the Mac:
+
+   ```sh
+   go install github.com/electrikmilk/cherri/v3@v3.0.1     # once
+   wireless/courier.sh shortcut                              # build/courier/Car Courier.shortcut
+   ```
+
+   The file holds the token: AirDrop it to the phone only. Open it there and add it, then open each of its four "Run Script
+   over SSH" actions and choose the key from step 2 (a key can't travel in a shortcut). Then Shortcuts > Automation > New >
+   CarPlay > Connects > **Run Immediately** > Car Courier.
+
+   The same shortcut by hand, if Cherri isn't at hand. Every SSH action: host `10.173.189.1`, port 22, user `root`, the key
+   from step 2. Every "Get Contents of URL": header `Authorization` = `Bearer <the token>`.
 
    | # | Action | Settings |
    | --- | --- | --- |
