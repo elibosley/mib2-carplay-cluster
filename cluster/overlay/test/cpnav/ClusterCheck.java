@@ -338,6 +338,22 @@ public final class ClusterCheck {
             tick();
         }
         eq("M50", turnTo(), "the car stopped sending: the street again after 3 s");
+        car(0f, 0, 1);
+        tick();
+        for (int i = 0; i < 8; i++) {
+            tick();
+        }
+        eq("0 km/h", turnTo(), "standing still: 0 is kept, the car need not send it again");
+        ClusterSpeed.Updates u = new ClusterSpeed.Updates();
+        org.dsi.ifc.carvehiclestates.DynamicVehicleInfoHighFrequent hf = new org.dsi.ifc.carvehiclestates.DynamicVehicleInfoHighFrequent();
+        hf.vehicleSpeed = new org.dsi.ifc.global.CarBCSpeed();
+        hf.vehicleSpeed.speedValue = 33f;
+        hf.vehicleSpeed.speedUnit = 1;
+        hf.vehicleSpeed.speedValueState = 1;
+        u.invoke(null, org.dsi.ifc.carvehiclestates.DSICarVehicleStatesListener.class.getMethod("updateDynamicVehicleInfoHighFrequent",
+                new Class[] {org.dsi.ifc.carvehiclestates.DynamicVehicleInfoHighFrequent.class, int.class}), 1, new Object[] {hf, new Integer(1)});
+        tick();
+        eq("33 mph", turnTo(), "through the unit's listener object");
         car(30f, 0, 1);
         tick();
         settings(f, "v=1\nseq=4\ncluster_speed=off\n", 4000000L);

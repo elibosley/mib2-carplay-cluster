@@ -3,6 +3,7 @@
   new   cpnav.Arrival
   new   cpnav.CarPlayRoute
   new   cpnav.ClusterSpeed
+  new   cpnav.ClusterSpeed$Updates
   new   cpnav.FastStart
   new   cpnav.LaneSet
   new   cpnav.Lanes
@@ -34,6 +35,7 @@ replaced classes: 5, with differences: 0
   new   cpnav.Arrival
   new   cpnav.CarPlayRoute
   new   cpnav.ClusterSpeed
+  new   cpnav.ClusterSpeed$Updates
   new   cpnav.FastStart
   new   cpnav.LaneSet
   new   cpnav.Lanes

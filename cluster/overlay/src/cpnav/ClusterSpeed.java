@@ -2,6 +2,9 @@ package cpnav;
 
 import de.adi961.miblogger.MIBLogger;
 import de.vw.mib.asl.framework.api.dsiproxy.DSIProxy;
+import de.vw.mib.asl.framework.internal.framework.ServiceManager;
+import de.vw.mib.asl.framework.internal.framework.dsi.util.Constants;
+import de.vw.mib.asl.framework.internal.framework.dsi.util.Utils;
 import de.vw.mib.asl.internal.impl.system.SystemServicesProvider;
 import org.dsi.ifc.base.DSIListener;
 import org.dsi.ifc.carvehiclestates.DSICarVehicleStates;
@@ -19,8 +22,10 @@ import org.dsi.ifc.carvehiclestates.VehicleInfoViewOptions;
 import org.dsi.ifc.global.CarBCSpeed;
 import org.dsi.ifc.global.CarViewOption;
 
+import de.vw.mib.reflection.InvocationHandler;
 import java.io.File;
 import java.io.FileInputStream;
+import java.lang.reflect.Method;
 
 /**
  * The car's speed on the cluster's street line while a CarPlay route is shown: "52 km/h - Main Street", or the speed
@@ -33,11 +38,17 @@ import java.io.FileInputStream;
  * shown speed changes, at most every half second; the cluster's own NavigationHandler then sends only the street line,
  * since the turn is the same.
  *
+ * The car is listened to through the unit's own listener object (ServiceManager.reflectionFactory.newListenersProxy), as
+ * the factory's menus, the home screen's CarFeed and CarRecorder do; this object only if that can't be had. The car need not
+ * send a speed that stays the same: a standstill (0) is kept until the car says otherwise, a speed above 0 only STALE_MS, so a
+ * car that stopped sending never leaves a moving speed on the cluster (car 2026-12-29: the speed came once, 0 km/h, and was
+ * gone 2 s into the route). The log says how many updates came in the first minute and when the line first had the speed.
+ *
  * Plain Java 1.2. Updates come on the DSI thread and are only stored here; a fault costs the speed, nothing else.
  */
 public final class ClusterSpeed implements DSICarVehicleStatesListener {
     public static final int OFF = 0, FRONT = 1, INSTEAD = 2;
-    /** a speed older than this is not shown: the car stopped sending it */
+    /** a speed above 0 older than this is not shown: the car stopped sending it */
     static final long STALE_MS = 3000;
     private static final int VALID = 1, KMH = 0;
     private static final int ATTR_HIGH_FREQUENT = 14;
@@ -50,13 +61,15 @@ public final class ClusterSpeed implements DSICarVehicleStatesListener {
     private static long stamp = -2;
     private static boolean subscribed;
     private static int tries, wait;
-    private static ClusterSpeed listener;
+    private static DSIListener listener;
 
     private static volatile int value = -1, unit = KMH;
     private static volatile long at = -1;
     private static long now;
-    private static boolean loggedFirst, loggedNone;
-    private static int noneTicks;
+    private static boolean loggedFirst, loggedNone, loggedCount, loggedShown;
+    private static int noneTicks, updates, staleLogs;
+    private static long firstAt = -1;
+    private static boolean stale;
 
     private ClusterSpeed() {
     }
@@ -72,6 +85,16 @@ public final class ClusterSpeed implements DSICarVehicleStatesListener {
             loggedNone = true;
             log("cluster speed: nothing from the car after 30 s");
         }
+        if (!loggedCount && firstAt >= 0 && now - firstAt >= 60000) {
+            loggedCount = true;
+            log("cluster speed: " + updates + " updates from the car in the first minute");
+        }
+        boolean old = mode != OFF && value > 0 && at >= 0 && now - at > STALE_MS;
+        if (old && !stale && staleLogs < 5) {
+            staleLogs++;
+            log("cluster speed: " + value + " not renewed for " + STALE_MS / 1000 + " s, left off the street line");
+        }
+        stale = old;
     }
 
     /** The street line for road: as it is, or with the speed. */
@@ -81,12 +104,16 @@ public final class ClusterSpeed implements DSICarVehicleStatesListener {
         if (s == null) {
             return r;
         }
+        if (!loggedShown) {
+            loggedShown = true;
+            log("cluster speed: first street line with the speed");
+        }
         return mode == INSTEAD || r.length() == 0 ? s : s + " - " + r;
     }
 
     /** "52 km/h", or null when off or not known. */
     static String text() {
-        if (mode == OFF || value < 0 || at < 0 || now - at > STALE_MS) {
+        if (mode == OFF || value < 0 || at < 0 || value > 0 && now - at > STALE_MS) {
             return null;
         }
         return value + (unit == KMH ? " km/h" : " mph");
@@ -105,8 +132,10 @@ public final class ClusterSpeed implements DSICarVehicleStatesListener {
         value = Math.round(s.speedValue);
         unit = s.speedUnit;
         at = now;
+        updates++;
         if (!loggedFirst) {
             loggedFirst = true;
+            firstAt = now;
             log("cluster speed: first value " + text());
         }
     }
@@ -183,13 +212,39 @@ public final class ClusterSpeed implements DSICarVehicleStatesListener {
             DSICarVehicleStates d = (DSICarVehicleStates) p.getService(null,
                     Class.forName("org.dsi.ifc.carvehiclestates.DSICarVehicleStates"));
             if (listener == null) {
-                listener = new ClusterSpeed();
+                listener = unitListener();
             }
-            d.setNotification(new int[] {ATTR_HIGH_FREQUENT}, (DSIListener) listener);
+            d.setNotification(new int[] {ATTR_HIGH_FREQUENT}, listener);
             subscribed = true;
-            log("cluster speed: asked the car for its speed");
+            log("cluster speed: asked the car for its speed" + (listener instanceof ClusterSpeed ? " (own listener)" : ""));
         } catch (Throwable t) {
             log("cluster speed: asking the car failed (" + tries + "): " + t);
+        }
+    }
+
+    /** The unit's listener object with Updates behind it; this class's own if the unit can't make one. */
+    private static DSIListener unitListener() {
+        try {
+            return ServiceManager.reflectionFactory.newListenersProxy(Utils.getTypeIndex(
+                    Class.forName("org.dsi.ifc.carvehiclestates.DSICarVehicleStatesListener")), Constants.PROXY_OAP, new Updates());
+        } catch (Throwable t) {
+            log("cluster speed: the unit's listener object failed, using our own: " + t);
+            return new ClusterSpeed();
+        }
+    }
+
+    /** Behind the unit's listener object: the high-frequency update into speed(), everything else ignored. */
+    static final class Updates extends InvocationHandler {
+        public Object invoke(Object proxy, Method m, int index, Object[] args) {
+            try {
+                if (m != null && "updateDynamicVehicleInfoHighFrequent".equals(m.getName()) && args != null && args.length >= 2) {
+                    DynamicVehicleInfoHighFrequent d = (DynamicVehicleInfoHighFrequent) args[0];
+                    speed(d == null ? null : d.vehicleSpeed, ((Integer) args[1]).intValue());
+                }
+            } catch (Throwable t) {
+                value = -1;
+            }
+            return null;
         }
     }
 
