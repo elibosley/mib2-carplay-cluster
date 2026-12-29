@@ -9,8 +9,8 @@ import de.vw.mib.graphics.drawable.shape.RectangleDrawable;
 
 /** Draws a Scene with the unit's graphics, in the coordinates of the widget being painted (the factory's ContainerUI has moved
  *  the origin to its top left, as for its own paintUnavailable). One painter per widget UI: it keeps the unit's rectangles and
- *  ellipses from one paint to the next and gives them back in dispose(). A rounded rectangle is two rectangles and four corner
- *  circles: the unit's graphics has no rounded rectangle.
+ *  ellipses from one paint to the next and gives them back in dispose(). A rounded rectangle is a middle rectangle and, above
+ *  and below it, its corner rows as rectangles: the unit's graphics has no rounded rectangle, and its ellipses fade at the edge.
  *
  *  Text is not drawn yet (the fonts come with the home screen, docs/look.md): such a line is counted in skipped(). */
 public final class ScenePainter {
@@ -38,13 +38,17 @@ public final class ScenePainter {
                         rect(m, nr++, x, y, w, h, c, alpha);
                         break;
                     }
-                    rect(m, nr++, x + r, y, w - 2 * r, h, c, alpha);
-                    rect(m, nr++, x, y + r, r, h - 2 * r, c, alpha);
-                    rect(m, nr++, x + w - r, y + r, r, h - 2 * r, c, alpha);
-                    ellipse(m, ne++, x, y, 2 * r, 2 * r, c, alpha);
-                    ellipse(m, ne++, x + w - 2 * r, y, 2 * r, 2 * r, c, alpha);
-                    ellipse(m, ne++, x, y + h - 2 * r, 2 * r, 2 * r, c, alpha);
-                    ellipse(m, ne++, x + w - 2 * r, y + h - 2 * r, 2 * r, 2 * r, c, alpha);
+                    // the corners as rows: the unit's ellipses have a soft edge (car 2026-12-29: a pale smudge on every corner)
+                    rect(m, nr++, x, y + r, w, h - 2 * r, c, alpha);
+                    for (int row = 0; row < r; ) {
+                        int in = inset(r, row), end = row + 1;
+                        while (end < r && inset(r, end) == in) {
+                            end++;
+                        }
+                        rect(m, nr++, x + in, y + row, w - 2 * in, end - row, c, alpha);
+                        rect(m, nr++, x + in, y + h - end, w - 2 * in, end - row, c, alpha);
+                        row = end;
+                    }
                     break;
                 default:
                     skipped++;
@@ -52,6 +56,12 @@ public final class ScenePainter {
         }
         rectsUsed = Math.max(rectsUsed, nr);
         ellipsesUsed = Math.max(ellipsesUsed, ne);
+    }
+
+    /** How far row (0: the top) of a corner of radius r starts in from the side, to the pixel. */
+    static int inset(int r, int row) {
+        double dy = r - row - 0.5;
+        return (int) Math.round(r - Math.sqrt(r * r - dy * dy));
     }
 
     /** Lines of text not drawn by the last paint. */

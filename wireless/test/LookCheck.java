@@ -23,14 +23,14 @@ public final class LookCheck {
 
     /** the stand-in: rectangles and ellipses drawn into img with their colour and alpha */
     static final class Fake implements InvocationHandler {
-        final BufferedImage img; final Graphics2D g; int made, disposed, draws;
+        final BufferedImage img; final Graphics2D g; int made, disposed, draws, ellipses;
         Fake(BufferedImage img) { this.img = img; g = img.createGraphics(); }
         Object proxy(Class<?> c) { return Proxy.newProxyInstance(LookCheck.class.getClassLoader(), new Class<?>[] {c}, this); }
         public Object invoke(Object self, java.lang.reflect.Method m, Object[] a) throws Throwable {
             String name = m.getName();
             if (name.equals("getDrawableManager")) return proxy(Class.forName("de.vw.mib.graphics.drawable.DrawableManager"));
             if (name.equals("createRectangleDrawable")) { made++; return new Shape(this, false).proxy(); }
-            if (name.equals("createEllipseDrawable")) { made++; return new Shape(this, true).proxy(); }
+            if (name.equals("createEllipseDrawable")) { made++; ellipses++; return new Shape(this, true).proxy(); }
             if (name.equals("hashCode")) return System.identityHashCode(self);
             if (name.equals("equals")) return self == a[0];
             throw new UnsupportedOperationException("the painter called " + name);
@@ -45,13 +45,23 @@ public final class LookCheck {
                 case "set": x = (Integer) a[0]; y = (Integer) a[1]; w = (Integer) a[2]; h = (Integer) a[3]; return null;
                 case "setColorAlpha": { de.vw.mib.graphics.Color4b k = (de.vw.mib.graphics.Color4b) a[0];
                     c = new Color(k.getRed(), k.getGreen(), k.getBlue(), Math.round(k.getAlpha() * (Float) a[1])); return null; }
-                case "draw": if (a == null) { f.draws++; f.g.setColor(c); if (ellipse) f.g.fillOval(x, y, w, h); else f.g.fillRect(x, y, w, h); return null; } break;
+                case "draw": if (a == null) { f.draws++; f.g.setColor(c); if (ellipse) soft(f.g, c, x, y, w, h); else f.g.fillRect(x, y, w, h); return null; } break;
                 case "dispose": f.disposed++; return null;
                 case "hashCode": return System.identityHashCode(self);
                 case "equals": return self == a[0];
             }
             throw new UnsupportedOperationException("the painter called " + m.getName() + " on a shape");
         }
+    }
+
+    /** the unit's ellipse (car 2026-12-29): full colour in the middle, fading to nothing at its edge */
+    static void soft(Graphics2D g, Color c, int x, int y, int w, int h) {
+        if (w <= 0 || h <= 0) return;
+        Color clear = new Color(c.getRed(), c.getGreen(), c.getBlue(), 0);
+        g.setPaint(new java.awt.RadialGradientPaint(new java.awt.geom.Point2D.Float(x + w / 2f, y + h / 2f), Math.max(w, h) / 2f,
+            new float[] {0f, 0.5f, 1f}, new Color[] {c, c, clear}));
+        g.fillOval(x, y, w, h);
+        g.setPaint(c);
     }
 
     /** the same Scene with Java2D: round corners as Java2D's own, text with a plain sans-serif */
@@ -135,7 +145,11 @@ public final class LookCheck {
         p.paint((de.vw.mib.graphics.Graphics3D) g3d, shapes, 1f);
         java2d(ref.createGraphics(), shapes);
         double d = differ(unit, ref);
-        ok(d < 0.005, String.format("the painter's shapes match Java2D's (round corners from circles): %.4f of the pixels differ", d));
+        ok(d < 0.005, String.format("the painter's shapes match Java2D's (round corners as rows of rectangles): %.4f of the pixels differ", d));
+        Fake rows = new Fake(new BufferedImage(200, 100, BufferedImage.TYPE_INT_ARGB));
+        new ScenePainter().paint((de.vw.mib.graphics.Graphics3D) rows.proxy(Class.forName("de.vw.mib.graphics.Graphics3D")), new Scene().card(10, 10, 180, 80, false), 1f);
+        ok(rows.ellipses == 0 && (rows.img.getRGB(11, 11) >>> 24) == 0 && rows.img.getRGB(10, 50) == Look.LINE && rows.img.getRGB(100, 50) == Look.CARD,
+            "a card has no ellipse (their edges are soft on the unit): its corner clear, its side line and fill solid (" + rows.ellipses + " ellipses)");
         int made = fake.made;
         p.paint((de.vw.mib.graphics.Graphics3D) g3d, shapes, 1f);
         ok(fake.made == made && p.held() == made, "painted again: the same shapes, none new (" + made + ")");
