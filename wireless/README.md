@@ -154,6 +154,12 @@ unit was at bridge, then Doom if it is built. Restart afterwards. If it stops pa
 checks what is already there. `wireless/unit.sh doom` puts only Doom on, and Freedoom on the card in slot 1 if no card there has
 game data.
 
+### The phone as courier (not tried in the car yet)
+
+`wireless/courier.sh` and [ota/README.md](ota/README.md): a Shortcuts automation on the iPhone, run when CarPlay connects,
+brings the unit's status and logs to a relay server and takes the package published from the Mac to the unit's inbox. No
+Mac and no Wi-Fi at the car. Phase 1 installs nothing.
+
 ### Update card: no Mac in the car
 
 For a unit that already has the arrows and wireless CarPlay. Both parts go in from the unit's own menu, in one run and with one restart

@@ -19,8 +19,8 @@ LIBS = libwlcp_bthook.so libwlcp_bthook_probe.so libwlcp_bthook_reg.so libwlcp_b
 EMU = log probe arm register bridge old changed
 STAMP = 202612181200
 
-.PHONY: check image fetch firmware hook-host hmi ui page buttons doom np crosscheck thunk $(EMU:%=emu-%) route look newlook home cardata shots jar drive card-quick card-full package sim sim-ksh sim-mksh rescue rescue-ksh rescue-mksh update update-ksh update-mksh mac clean
-check: hook-host hmi ui page buttons cardata doom np crosscheck thunk $(EMU:%=emu-%) route look newlook home drive card-quick sim rescue update mac
+.PHONY: check ota image fetch firmware hook-host hmi ui page buttons doom np crosscheck thunk $(EMU:%=emu-%) route look newlook home cardata shots jar drive card-quick card-full package sim sim-ksh sim-mksh rescue rescue-ksh rescue-mksh update update-ksh update-mksh mac clean
+check: hook-host hmi ui page buttons cardata doom np crosscheck thunk $(EMU:%=emu-%) route look newlook home drive card-quick sim rescue update mac ota
 	@echo "WIRELESS CHECKS PASSED"
 
 image:
@@ -97,6 +97,11 @@ route: $(OUT)/src.ok $(OUT)/card.ok $(GAUGE)
 		mibwl sh /test/route.sh > $(OUT)/route.txt 2>&1 && grep -q ROUTE_CHECK_OK $(OUT)/route.txt || { grep -v MIBLogger $(OUT)/route.txt | tail -20; exit 1; }
 	@grep ROUTE_CHECK_OK $(OUT)/route.txt
 # the car's look: the guard's settings for the receiver, read by the receiver's own code
+# the phone courier (ota/): the unit's end in both shells, the relay server's calls on the Mac
+ota:
+	for s in ksh mksh; do $(DOCKER) -v $(CURDIR)/test:/test:ro -v $(CURDIR)/ota:/ota:ro mibwl sh /test/ota.sh $$s || exit 1; done
+	python3 test/relay.py
+
 look: $(OUT)/card.ok
 	$(BASE) -v $(CARD):/card:ro -v $(OUT)/wlcp/payload/bt:/bt:ro mibwl sh /test/look.sh > $(OUT)/look.txt 2>&1 && grep -q LOOK_OK $(OUT)/look.txt || { tail -20 $(OUT)/look.txt; exit 1; }
 	@grep LOOK_OK $(OUT)/look.txt
