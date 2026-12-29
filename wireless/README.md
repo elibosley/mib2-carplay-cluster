@@ -116,6 +116,17 @@ After `tools/unit-ssh.sh push` (an update of the arrows add-on), the unit has th
 menu part again. Run `make -C wireless package`, then `unit.sh copy` and `unit.sh level bridge`. With the
 old package, `level bridge` refuses, so the update isn't undone.
 
+### Now playing over Wi-Fi
+
+Over the cable the unit's own iPod program asks the phone for the song; over Wi-Fi nothing did, so the car only knew "Apple
+CarPlay". Now wlcp-guard starts `wlcpd` with `send_subscriptions = yes` (it asks the phone for now playing, among the five update
+subscriptions) and with `np/np.c` (`libwlcp_np.so`, in `/mnt/app/wlcp/level`) loaded into it. The library looks at the bytes wlcpd
+reads from the session link, after wlcpd has read them, and writes title, artist, album, the app and the playback status to
+`/ramdisk/wlcp/nowplaying`; it sends nothing and changes no byte. Home's Now Playing card shows it while CarPlay is connected.
+`wl.sh status` says whether it is on, with the last line of `/ramdisk/wlcp/np.log` (no song text is logged). To switch it off:
+create `/mnt/persist/wlcp/NOW_PLAYING_OFF` (from wlcpd's next start). Not yet: the factory's media screen and the cluster's media
+line still say "Apple CarPlay".
+
 ### Update over the hotspot
 
 For a unit that already has both parts, with the Mac on the car's hotspot: `wireless/unit.sh update` does what the update card

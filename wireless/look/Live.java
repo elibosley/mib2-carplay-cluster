@@ -10,9 +10,10 @@ import java.io.FileInputStream;
  *  The next turn comes from the same file as the arrows between the dials: /ramdisk/pps/cpnav/rg, written by libcpnav for a
  *  phone on the cable and by WirelessRoute for one over Wi-Fi (the format is in cluster/overlay/src/cpnav/RgParser.java,
  *  read here again so this package needs nothing from the cluster jar). Now playing is the factory's own current track, the
- *  one its media screen shows. Java 1.2 only. */
+ *  one its media screen shows; while CarPlay is connected over Wi-Fi the phone's own, from /ramdisk/wlcp/nowplaying (written by
+ *  wireless/np in wlcpd: the factory then only knows "Apple CarPlay"). Java 1.2 only. */
 public final class Live {
-    static String rgFile = "/ramdisk/pps/cpnav/rg";
+    static String rgFile = "/ramdisk/pps/cpnav/rg", npFile = "/ramdisk/wlcp/nowplaying";
     /** an older file is a route that ended without saying so (as RouteTracker.STALE_MS) */
     static final long STALE_MS = 30000L;
 
@@ -23,8 +24,8 @@ public final class Live {
     public static boolean read(Home.Data d) {
         String before = key(d);
         route(d, System.currentTimeMillis());
-        track(d);
         d.carPlay = CarPlay.connected();
+        track(d);
         d.car = CarFeed.CAR.copy();
         d.clock = clock();
         return !before.equals(key(d));
@@ -134,8 +135,61 @@ public final class Live {
         } catch (Throwable t) {
             // not there (the desk) or not ready: nothing playing
         }
+        if (d.carPlay) {
+            String np = file(npFile);
+            String t = np == null ? null : line(np, "title=");
+            if (t != null && t.length() > 0) {
+                title = t;
+                String a = line(np, "artist=");
+                artist = a == null ? "" : a;
+            }
+        }
         d.title = title;
         d.artist = artist;
+    }
+
+    /** a whole small file as UTF-8 text; null when it can't be read */
+    static String file(String path) {
+        FileInputStream in = null;
+        try {
+            File f = new File(path);
+            long n = f.length();
+            if (n <= 0 || n > 4096) {
+                return null;
+            }
+            in = new FileInputStream(f);
+            byte[] b = new byte[(int) n];
+            int got = 0;
+            while (got < b.length) {
+                int r = in.read(b, got, b.length - got);
+                if (r < 0) {
+                    break;
+                }
+                got += r;
+            }
+            return new String(b, 0, got, "UTF8");
+        } catch (Throwable t) {
+            return null;
+        } finally {
+            try {
+                if (in != null) {
+                    in.close();
+                }
+            } catch (Throwable t) {
+                // nothing to do
+            }
+        }
+    }
+
+    /** the rest of the line that starts with key ("title="), trimmed; null when there is none */
+    static String line(String text, String key) {
+        int at = text.startsWith(key) ? 0 : text.indexOf("\n".concat(key));
+        if (at < 0) {
+            return null;
+        }
+        at = at == 0 && text.startsWith(key) ? key.length() : at + 1 + key.length();
+        int end = text.indexOf('\n', at);
+        return (end < 0 ? text.substring(at) : text.substring(at, end)).trim();
     }
 
     /** the value of attribute name ("name:encoding:value" lines), the first one; null if none */

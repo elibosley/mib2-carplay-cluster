@@ -219,6 +219,15 @@ public final class LookCheck {
         ok(!live.turnKnown, "arrived: no route");
         rg.delete(); Live.route(live, now); ok(!live.turnKnown, "no file: no route");
         Live.track(live); ok(live.title.equals("") && live.artist.equals(""), "no factory media here: nothing playing");
+        File np = File.createTempFile("nowplaying", ""); Live.npFile = np.getPath();
+        Files.write(np.toPath(), "v=1\ntitle=Caf\u00e9 song\nartist=Bj\u00f6rk\nalbum=A\napp=Music\nstatus=1\nduration=200000\n".getBytes("UTF-8"));
+        live.carPlay = false; Live.track(live); ok(live.title.equals(""), "the phone's song only while CarPlay is connected");
+        live.carPlay = true; Live.track(live);
+        ok(live.title.equals("Caf\u00e9 song") && live.artist.equals("Bj\u00f6rk"), "CarPlay over Wi-Fi: the phone's song from wireless/np, in UTF-8: " + live.title + " / " + live.artist);
+        Files.write(np.toPath(), "v=1\ntitle=\nartist=X\n".getBytes("UTF-8"));
+        Live.track(live); ok(live.title.equals("") && live.artist.equals(""), "no title from the phone: the factory's (nothing here)");
+        np.delete(); Live.track(live); ok(live.title.equals(""), "no file: the factory's");
+        ok(Live.line("title=a\nartist=b", "artist=").equals("b") && Live.line("xtitle=a", "title=") == null && Live.line("title= a \n", "title=").equals("a"), "the file's lines");
         // the tile icons: our font has every glyph the code uses, and is small enough to sit beside each skin's own fonts
         File icons = new File("/fonts/" + Icons.FILE);
         ok(icons.isFile() && icons.length() < 20000, "icons: the font is there, " + icons.length() + " bytes");

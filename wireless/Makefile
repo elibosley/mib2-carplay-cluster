@@ -19,8 +19,8 @@ LIBS = libwlcp_bthook.so libwlcp_bthook_probe.so libwlcp_bthook_reg.so libwlcp_b
 EMU = log probe arm register bridge old changed
 STAMP = 202612181200
 
-.PHONY: check image fetch firmware hook-host hmi ui page buttons doom crosscheck thunk $(EMU:%=emu-%) route look newlook home cardata shots jar drive card-quick card-full package sim sim-ksh sim-mksh rescue rescue-ksh rescue-mksh update update-ksh update-mksh mac clean
-check: hook-host hmi ui page buttons cardata doom crosscheck thunk $(EMU:%=emu-%) route look newlook home drive card-quick sim rescue update mac
+.PHONY: check image fetch firmware hook-host hmi ui page buttons doom np crosscheck thunk $(EMU:%=emu-%) route look newlook home cardata shots jar drive card-quick card-full package sim sim-ksh sim-mksh rescue rescue-ksh rescue-mksh update update-ksh update-mksh mac clean
+check: hook-host hmi ui page buttons cardata doom np crosscheck thunk $(EMU:%=emu-%) route look newlook home drive card-quick sim rescue update mac
 	@echo "WIRELESS CHECKS PASSED"
 
 image:
@@ -160,6 +160,14 @@ doom: jar test/DoomCheck.java
 		com.wlcp.hmi.DoomCheck > $(OUT)/doom.txt 2>&1 || { tail -20 $(OUT)/doom.txt; exit 1; }
 	@tail -1 $(OUT)/doom.txt
 
+# now playing over Wi-Fi (np/np.c): the library wlcp-guard loads into wlcpd, built and tested under qemu
+NPLIB = $(OUT)/np/libwlcp_np.so
+$(NPLIB): np/np.c np/test.c np/build.sh
+	mkdir -p $(OUT)/np
+	$(DOCKER) -v $(CURDIR)/np:/np:ro -v $(OUT)/np:/out mibdev sh /np/build.sh > $(OUT)/np/build.txt 2>&1 || { tail -20 $(OUT)/np/build.txt; exit 1; }
+np: $(NPLIB)
+	@echo "now playing library, $$(tail -1 $(OUT)/np/build.txt)"
+
 # the project's installer with our pins and settings
 $(OUT)/card.ok: $(OUT)/lib.ok port/card.py
 	rm -rf $(CARD) $(OUT)/wlcp && cp -R $(SRC) $(CARD)
@@ -174,10 +182,10 @@ card-quick card-full: card-%: $(OUT)/card.ok
 
 # what wireless/unit.sh copies to the unit
 PKG = $(OUT)/package
-package: $(OUT)/card.ok jar unit/wl.sh $(wildcard look/fonts/*.ttf)
+package: $(OUT)/card.ok jar unit/wl.sh $(NPLIB) $(wildcard look/fonts/*.ttf)
 	rm -rf $(PKG) && mkdir -p $(PKG)/level $(PKG)/wlcp
 	cp unit/wl.sh $(PKG)/ && cp $(OUT)/cpnav-cluster-wireless.jar $(PKG)/ && cp $(GAUGE) $(PKG)/cpnav-cluster-cable.jar
-	cp $(LIB)/libwlcp_bthook.so $(LIB)/libwlcp_bthook_probe.so $(LIB)/libwlcp_bthook_reg.so $(PKG)/level/
+	cp $(LIB)/libwlcp_bthook.so $(LIB)/libwlcp_bthook_probe.so $(LIB)/libwlcp_bthook_reg.so $(NPLIB) $(PKG)/level/
 	cp -R $(OUT)/wlcp/wlcp.sh $(OUT)/wlcp/bin $(OUT)/wlcp/payload $(PKG)/wlcp/
 	mkdir -p $(PKG)/fonts && cp look/fonts/wlcp-*.ttf $(PKG)/fonts/
 	mkdir -p $(PKG)/licenses && cp $(SRC)/LICENSE $(SRC)/NOTICE $(SRC)/airplayd/LICENSES/LGPL-2.1.txt $(SRC)/pairing/vendor/libsodium-LICENSE \

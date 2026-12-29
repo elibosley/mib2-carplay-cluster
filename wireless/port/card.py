@@ -90,7 +90,18 @@ g_look() {
     return 0
 }
 # g_compose C: run/<name>.conf ='''),
-   ('( umask 077; cat $_c_t $IDD/$_c_n.conf > $_c_r.new )', '( umask 077; cat $_c_t $IDD/$_c_n.conf > $_c_r.new && { test $1 != ap || g_look >> $_c_r.new; } )'))
+   ('( umask 077; cat $_c_t $IDD/$_c_n.conf > $_c_r.new )', '( umask 077; cat $_c_t $IDD/$_c_n.conf > $_c_r.new && { test $1 != ap || g_look >> $_c_r.new; } && { test $1 != wd || ! g_np || { echo; echo "send_subscriptions = yes"; } >> $_c_r.new; } )'))
+
+# now playing over Wi-Fi (wireless/np): wlcpd asks the phone for the update subscriptions (now playing among them) and runs with
+# libwlcp_np.so, which reads the song text out of the session link into /ramdisk/wlcp/nowplaying for the menus. Both only while the
+# library is installed and NOW_PLAYING_OFF does not exist, read at each start of wlcpd
+ed('unit/wlcp-guard.sh',
+   ('# g_compose C: run/<name>.conf =', """# g_np: true when wlcpd is to run with now playing (wireless/np)
+NP_LIB=/mnt/app/wlcp/level/libwlcp_np.so
+g_np() { test -r $NP_LIB && test ! -e $P/NOW_PLAYING_OFF; }
+# g_compose C: run/<name>.conf ="""),
+   ('    ( LD_PRELOAD=; unset LD_PRELOAD WLCP_BTHOOK; IPL_CONFIG_DIR=${IPL_CONFIG_DIR:-/etc/eso/production}; export IPL_CONFIG_DIR; exec "$_s_b" -c "$_s_c" $_s_x ) </dev/null >/dev/null 2>&1 &',
+    '    _s_l=; test "$1" = wd && g_np && _s_l=$NP_LIB\n    ( LD_PRELOAD=; unset LD_PRELOAD WLCP_BTHOOK; test -z "$_s_l" || { LD_PRELOAD=$_s_l; export LD_PRELOAD; }; IPL_CONFIG_DIR=${IPL_CONFIG_DIR:-/etc/eso/production}; export IPL_CONFIG_DIR; exec "$_s_b" -c "$_s_c" $_s_x ) </dev/null >/dev/null 2>&1 &'))
 
 # Doom (doom/ in the repository, wireless/hmi/Doom.java): the menus ask for it with a file, like for a restart of the receiver. Not
 # there, or not installed: nothing happens

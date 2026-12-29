@@ -203,6 +203,8 @@ install)
     for l in libwlcp_bthook libwlcp_bthook_probe libwlcp_bthook_reg; do
         put $PKG/level/$l.so $LEVELS/$l.so || die "$l.so did not copy"
     done
+    # now playing over Wi-Fi (wlcp-guard loads it into wlcpd from its next start): without it only the song text is missing
+    put $PKG/level/libwlcp_np.so $LEVELS/libwlcp_np.so || say "NOTE: libwlcp_np.so did not copy; wireless CarPlay works without the song text"
     # other libraries than before start again at "log", and what the old ones wrote since the last restart says nothing
     if [ "$before" != "$(sha $PKG/level/libwlcp_bthook.so).$(sha $PKG/level/libwlcp_bthook_probe.so).$(sha $PKG/level/libwlcp_bthook_reg.so).$(sha $PKG/wlcp/payload/bt/libwlcp_bthook_bridge.so)" ]; then
         rm -f $P/BT_PROVEN
@@ -385,6 +387,10 @@ status)
         i=$((i + all))
     done
     say "the new look's fonts: in $i of $k skins"
+    if [ -e $P/NOW_PLAYING_OFF ]; then say "now playing over Wi-Fi: off (NOW_PLAYING_OFF exists)"
+    elif [ "$(sha $LEVELS/libwlcp_np.so)" = "$(sha $PKG/level/libwlcp_np.so)" ]; then say "now playing over Wi-Fi: on, from wlcpd's next start"
+    else say "now playing over Wi-Fi: library not installed"; fi
+    [ ! -r $RAM/np.log ] || say "  np.log, last line: $(tail -1 $RAM/np.log)"
     [ ! -e $P/HOME_TRY ] || say "new look home screen: open right now, or it ended badly and stays off (style home on tries again)"
     /bin/ksh $PKG/wlcp/wlcp.sh wl-status ;;
 *)
