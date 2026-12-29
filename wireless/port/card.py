@@ -117,3 +117,11 @@ g_doom() {
 
 # g_orphan: run by the orphan watch'''),
    ('    test -e $RESETF && g_reset\n', '    test -e $RESETF && g_reset\n    test -e $R/doom.request && g_doom\n'))
+
+# the right knob in CarPlay (wireless/hmi/Knob.java): airplayd's knob, off in the template, is announced to the phone (with the
+# display's knob feature bit, 0x0a = knobs + high-fidelity touch) only while knob_press= or knob_turn= is carplay; the other
+# choices go to the phone as media buttons, Siri and requestUI
+ed('unit/wlcp-guard.sh',
+   ('    _k_d=; _k_i=$LOOK_VW; _k_n=Volkswagen', '    _k_d=; _k_k=; _k_i=$LOOK_VW; _k_n=Volkswagen'),
+   ('                drive=left) _k_d=no ;;\n', '                drive=left) _k_d=no ;;\n                knob_press=carplay|knob_turn=carplay) _k_k=yes ;;\n'),
+   ('    echo "oem_icon_label = $_k_n"\n', '    echo "oem_icon_label = $_k_n"\n    test -z "$_k_k" || { echo "hid_knob = yes"; echo "main_features = 10"; }\n'))

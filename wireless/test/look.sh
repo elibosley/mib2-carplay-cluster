@@ -10,7 +10,7 @@ int main(int n, char **a) {
     static ap_conf c; char e[256] = "";
     (void)n; ap_conf_defaults(&c);
     if (ap_conf_load(&c, a[1], e, sizeof e) || ap_conf_validate(&c, e, sizeof e)) { printf("refused: %s\n", e); return 1; }
-    printf("%d|%s|%s\n", (int)c.right_hand_drive, c.oem_icon_label, c.oem_icon_file); return 0;
+    printf("%d|%s|%s|%d|%u\n", (int)c.right_hand_drive, c.oem_icon_label, c.oem_icon_file, c.hid_knob, c.main.features); return 0;
 }
 C
 clang=$(ls /usr/bin/clang /usr/bin/clang-* 2>/dev/null | head -1)
@@ -39,13 +39,17 @@ cp /bt/airplayd.conf /bt/wlcpd.conf bt/
 bad=0; n=0
 ok() { n=$((n + 1)); for x in ksh mksh; do $x g.sh; got=$(./r run/airplayd.conf) || true; [ "$got" = "$1" ] || { echo "FAIL $2 ($x): $got"; bad=1; }; done; }
 CAR=/mnt/app/wlcp/bt/oem-icon.png
-ok "1|Volkswagen|$CAR" "no settings, no picture on the unit"
-cp /bt/oem-icon.png vw.png; ok "1|Volkswagen|$T/vw.png" "no settings"
-printf 'v=1\nseq=3\nphones=default\ndrive=left\nicon=car\nicon_name=GTI\n' > P/settings; ok "0|GTI|$CAR" "left, car, GTI"
-printf 'v=1\ndrive=right\nicon=own\nicon_name=VW' > P/settings; ok "1|VW|$CAR" "own picture, not there"
-cp /bt/oem-icon.png P/icon.png; ok "1|VW|$T/P/icon.png" "own picture"
-printf 'v=1\ndrive=x\nicon=\nicon_name=a = b\nlisten_port = 1\n' > P/settings; ok "1|Volkswagen|$T/vw.png" "words it doesn't know"
-if grep -q "oem_icon\|right_hand" run/wlcpd.conf; then echo "FAIL: the look is in wlcpd's settings"; bad=1; fi
+ok "1|Volkswagen|$CAR|0|8" "no settings, no picture on the unit"
+cp /bt/oem-icon.png vw.png; ok "1|Volkswagen|$T/vw.png|0|8" "no settings"
+printf 'v=1\nseq=3\nphones=default\ndrive=left\nicon=car\nicon_name=GTI\n' > P/settings; ok "0|GTI|$CAR|0|8" "left, car, GTI"
+printf 'v=1\ndrive=right\nicon=own\nicon_name=VW' > P/settings; ok "1|VW|$CAR|0|8" "own picture, not there"
+cp /bt/oem-icon.png P/icon.png; ok "1|VW|$T/P/icon.png|0|8" "own picture"
+printf 'v=1\ndrive=x\nicon=\nicon_name=a = b\nlisten_port = 1\n' > P/settings; ok "1|Volkswagen|$T/vw.png|0|8" "words it doesn't know"
+# the right knob (wireless/hmi/Knob.java): airplayd's knob is announced to the phone only while a choice is CarPlay's own control
+printf 'v=1\nknob_press=carplay\n' > P/settings; ok "1|Volkswagen|$T/vw.png|1|10" "knob press in CarPlay"
+printf 'v=1\nknob_press=siri\nknob_turn=carplay\n' > P/settings; ok "1|Volkswagen|$T/vw.png|1|10" "knob turn in CarPlay"
+printf 'v=1\nknob_press=siri\nknob_hold=carplay\nknob_turn=tracks\n' > P/settings; ok "1|Volkswagen|$T/vw.png|0|8" "knob actions only"
+if grep -q "oem_icon\|right_hand\|hid_knob" run/wlcpd.conf; then echo "FAIL: the look is in wlcpd's settings"; bad=1; fi
 # now playing over Wi-Fi (wireless/np): wlcpd asks for the subscriptions only with the library there and not switched off
 np() { for x in ksh mksh; do $x g.sh > /dev/null; c=$(grep -c "^send_subscriptions = yes$" run/wlcpd.conf || true); [ "$c" = "$1" ] || { echo "FAIL now playing, $2 ($x): $c"; bad=1; }
        grep -q send_subscriptions run/airplayd.conf && { echo "FAIL now playing in airplayd's settings"; bad=1; }; done; n=$((n + 1)); }

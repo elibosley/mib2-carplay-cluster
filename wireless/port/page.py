@@ -300,7 +300,7 @@ ed('test/com/wlcp/hmi/TestApp.java',
    ('        // restart\n        p.tap(0);\n','        // the buttons: saved, no restart, no question\n        p.tap(4);\n        check(p.title.equals("Buttons") && p.texts().equals(List.of("NAV opens=CarPlay maps", "PHONE opens=CarPlay Phone", "MEDIA opens=CarPlay Music")), "buttons page " + p.texts());\n        p.tap(0);\n        p.pick(2);\n        check(p.note == null && p.rows.get(0).value.equals("Car\'s own map"), "at once");\n        p.tap(2);\n        check(p.items.length == 3, "three choices");\n        p.pick(1);\n        waitFor(() -> rt3.snapshot().writeDone == 7, "buttons written");\n        check(get(d[0], "settings").endsWith("nav_button=car\\nmedia_button=last\\n") && !new File(d[1], "reset.request").exists(), "saved, no restart");\n        p.goBack();\n        // restart\n        p.tap(0);\n'))
 
 # ---- the car's buttons (wireless/hmi)
-for f in ('Doom.java','Buttons.java','Button.java','UiOnce.java','CarPlayApps.java','CarRecorder.java'): shutil.copyfile(os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','hmi',f), root+S+f)
+for f in ('Doom.java','Buttons.java','Button.java','UiOnce.java','CarPlayApps.java','CarRecorder.java','Knob.java'): shutil.copyfile(os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','hmi',f), root+S+f)
 ed(S+'WlHook.java', ("""        try {
             Class.forName("cpnav.WirelessRoute")""", """        try {
             Buttons.start();
@@ -424,3 +424,149 @@ ed('test/com/wlcp/hmi/TestApp.java',
     '        waitFor(() -> rt.snapshot().writeDone == 3, "api 2: theme written");\n'
     '        check(get(d[0], "settings").endsWith("home_gauges=sport\\ntheme=sakura\\n") && !new File(d[1], "reset.request").exists()\n'
     '            && p.texts().equals(List.of("Layout=Sport", "Theme=Sakura")), "api 2: layout and theme saved, no restart " + p.texts());\n'))
+
+# ---- the right knob in CarPlay (wireless/hmi/Knob.java): knob_press=, knob_hold= and knob_turn=, three more rows on the Buttons
+# page. Saved at once; a choice that turns CarPlay's own knob control on or off (carplay) restarts the receiver like the look,
+# since the guard (g_look, port/card.py) announces airplayd's knob to the phone only then
+ed(S+'SettingsFile.java',
+   ('K_THEME = 12, KEYS = 13;','K_THEME = 12, K_KPRESS = 13, K_KHOLD = 14, K_KTURN = 15, KEYS = 16;'),
+   ('"home_gauges", "theme"};','"home_gauges", "theme", "knob_press", "knob_hold", "knob_turn"};'),
+   ('{"night", "sakura", "neon", "daylight", "racing"}};','{"night", "sakura", "neon", "daylight", "racing"},\n'
+    '        {"playpause", "siri", "next", "prev", "nowplaying", "maps", "phone", "carplay", "off"},\n'
+    '        {"siri", "playpause", "next", "prev", "nowplaying", "maps", "phone", "off"}, {"tracks", "carplay", "off"}};'),
+   ('final int[] look = {-1, -1, -1, -1, -1, -1, -1, -1, -1};','final int[] look = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1};'),
+   ('case K_HOME: case K_THEME: s.look','case K_HOME: case K_THEME: case K_KPRESS: case K_KHOLD: case K_KTURN: s.look'))
+ed(S+'Texts.java',
+   ('    static final String ROW_RESTART =',
+    '    static final String ROW_KPRESS = "Right knob press", ROW_KHOLD = "Right knob hold", ROW_KTURN = "Right knob turn";\n'
+    '    static final String[] KNOB_PRESS = {"Play / pause", "Siri", "Next track", "Previous track", "Now Playing", "CarPlay maps",\n'
+    '        "CarPlay Phone", "Select in CarPlay", "Nothing"};\n'
+    '    static final String[] KNOB_HOLD = {"Siri", "Play / pause", "Next track", "Previous track", "Now Playing", "CarPlay maps",\n'
+    '        "CarPlay Phone", "Nothing"};\n'
+    '    static final String[] KNOB_TURN = {"Next / previous track", "Move in CarPlay", "Nothing"};\n'
+    '    static final String ROW_RESTART ='))
+ed(S+'AppModel.java',
+   ('final int[] pending = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1};','final int[] pending = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1};'),
+   ('        if (key == SettingsFile.K_HOME) return Texts.HOMES;',
+    '        if (key == SettingsFile.K_KPRESS) return Texts.KNOB_PRESS;\n'
+    '        if (key == SettingsFile.K_KHOLD) return Texts.KNOB_HOLD;\n'
+    '        if (key == SettingsFile.K_KTURN) return Texts.KNOB_TURN;\n'
+    '        if (key == SettingsFile.K_HOME) return Texts.HOMES;'),
+   ('            choice(s, ui, SettingsFile.K_PHONE, Texts.ROW_PHONE_B), choice(s, ui, SettingsFile.K_MEDIA, Texts.ROW_MEDIA_B)};',
+    '            choice(s, ui, SettingsFile.K_PHONE, Texts.ROW_PHONE_B), choice(s, ui, SettingsFile.K_MEDIA, Texts.ROW_MEDIA_B),\n'
+    '            choice(s, ui, SettingsFile.K_KPRESS, Texts.ROW_KPRESS), choice(s, ui, SettingsFile.K_KHOLD, Texts.ROW_KHOLD),\n'
+    '            choice(s, ui, SettingsFile.K_KTURN, Texts.ROW_KTURN)};'),
+   ('    static int valueOf(int key, int index) {',
+    '    /** A knob choice that turns CarPlay\'s own knob control on or off: the phone learns of the knob when it connects. */\n'
+    '    static boolean knobRestart(Snapshot s, Ui ui, int key, int value) {\n'
+    '        if (key != SettingsFile.K_KPRESS && key != SettingsFile.K_KTURN) return false;\n'
+    '        return knobCarPlay(key, value) != knobCarPlay(key, shown(s, ui, key));\n'
+    '    }\n'
+    '\n'
+    '    static boolean knobCarPlay(int key, int value) {\n'
+    '        String[] w = SettingsFile.LOOK[key - SettingsFile.K_DRIVE];\n'
+    '        return value >= 0 && value < w.length && w[value].equals("carplay");\n'
+    '    }\n'
+    '\n'
+    '    static int valueOf(int key, int index) {'))
+ed(S+'AppView.java',
+   ('        if (key >= SettingsFile.K_DRIVE && key < SettingsFile.K_NAV && s.status.present) {',
+    '        if ((key >= SettingsFile.K_DRIVE && key < SettingsFile.K_NAV || AppModel.knobRestart(s, ui, key, value)) && s.status.present) {'))
+ed(S+'StandIn.java',
+   ('''            String c = buttonCommand(button, state);
+            if (c != null) cmd(c);''','''            if (button == BUTTON_SELECT) {
+                // the right knob's press: what the Buttons page says (Knob), on the release
+                boolean pressed = state == BUTTONSTATE_PRESSED;
+                String k = pressed || state == BUTTONSTATE_RELEASED ? Knob.select(pressed, System.currentTimeMillis()) : null;
+                if (k != null && cmd(k)) note("right knob press -> ".concat(k));
+                return;
+            }
+            String c = buttonCommand(button, state);
+            if (c != null) cmd(c);'''),
+   ('''            int n = steps < -127 ? -127 : steps > 127 ? 127 : steps;
+            cmd("knob rotate ".concat(String.valueOf(n)));''','''            String k = Knob.turn(steps, System.currentTimeMillis());
+            if (k != null) cmd(k);'''))
+ed('test/com/wlcp/hmi/TestCp.java',
+   ('''    public static void main(String[] args) throws Exception {
+''','''    public static void main(String[] args) throws Exception {
+        // the right knob as upstream had it (CarPlay's own knob control); knobChoices tries the others
+        java.io.File kd = java.nio.file.Files.createTempDirectory("knob").toFile();
+        AppRuntime.persistDir = kd.getPath();
+        knobSettings("knob_press=carplay\\nknob_turn=carplay\\n");
+'''),
+   ('''        nowPlayingOverWifi();
+''','''        nowPlayingOverWifi();
+        knobChoices();
+'''),
+   ('"button home; knob down; knob up; siri down; siri up;','"button home; knob press; siri down; siri up;'),
+   ('''    static void nowPlayingOverWifi() throws Exception {''','''    static void knobSettings(String lines) throws Exception {
+        java.nio.file.Files.write(new java.io.File(AppRuntime.persistDir, "settings").toPath(), ("v=1\\nseq=1\\n" + lines).getBytes("UTF-8"));
+        Knob.reset();
+    }
+
+    static void knobChoices() throws Exception {
+        // no knob keys: press = play / pause, hold = Siri, turn = tracks (one at most every 300 ms)
+        knobSettings("");
+        check(Knob.select(false, 50) == null, "knob: a release without its press sends nothing");
+        check(Knob.select(true, 0) == null && "button playpause".equals(Knob.select(false, 100)), "knob: press = play / pause");
+        check(Knob.select(true, 1000) == null && "button siri".equals(Knob.select(false, 1000 + Knob.HOLD_MS)), "knob: hold = Siri");
+        check("button next".equals(Knob.turn(1, 5000)) && Knob.turn(3, 5100) == null && "button prev".equals(Knob.turn(-1, 5400)),
+                "knob: turn = tracks, one per 300 ms");
+        // other choices
+        knobSettings("knob_press=maps\\nknob_hold=off\\nknob_turn=off\\n");
+        check(Knob.select(true, 0) == null && "showui maps:".equals(Knob.select(false, 10)), "knob: press = maps");
+        check(Knob.select(true, 20) == null && Knob.select(false, 2000) == null && Knob.turn(1, 2100) == null, "knob: off = nothing");
+        knobSettings("knob_press=nowplaying\\nknob_hold=phone\\nknob_turn=carplay\\n");
+        check(Knob.select(true, 0) == null && "showui nowplaying:".equals(Knob.select(false, 1)), "knob: press = Now Playing");
+        check(Knob.select(true, 10) == null && "showui mobilephone:".equals(Knob.select(false, 900)), "knob: hold = phone");
+        check("knob rotate 127".equals(Knob.turn(400, 1000)) && "knob rotate -2".equals(Knob.turn(-2, 1001)), "knob: turn in CarPlay, clamped");
+        check(Knob.command("nonsense") == null && "button prev".equals(Knob.command("prev")) && "button next".equals(Knob.command("next")),
+                "knob: action words");
+        knobSettings("knob_press=bogus\\n");
+        check(Knob.select(true, 0) == null && "button playpause".equals(Knob.select(false, 1)), "knob: a word it does not know = the first");
+        // the file is read again at most every 2 s
+        Knob.select(true, 0);
+        Knob.select(false, 1);
+        java.nio.file.Files.write(new java.io.File(AppRuntime.persistDir, "settings").toPath(), "v=1\\nseq=1\\nknob_press=siri\\n".getBytes("UTF-8"));
+        check(Knob.select(true, 500) == null && "button playpause".equals(Knob.select(false, 501)), "knob: not read again within 2 s");
+        check(Knob.select(true, 2500) == null && "button siri".equals(Knob.select(false, 2501)), "knob: read again after 2 s");
+        // through the stand-in: the press goes out on the release and is logged
+        knobSettings("knob_press=siri\\nknob_turn=tracks\\n");
+        Env e = new Env();
+        e.rt.attach(false);
+        e.write(UP_B);
+        e.step();
+        e.start();
+        e.ev();
+        e.cmds();
+        StandIn s = e.standIn();
+        s.postButtonEvent(DSICarplay.BUTTON_SELECT, DSICarplay.BUTTONSTATE_PRESSED);
+        s.postButtonEvent(DSICarplay.BUTTON_SELECT, DSICarplay.BUTTONSTATE_RELEASED);
+        s.postRotaryEvent(2);
+        s.postRotaryEvent(0);
+        e.step();
+        check(e.cmds().equals("button siri; button next"), "knob through the stand-in");
+        check(e.logText().contains("right knob press -> button siri"), "knob press logged");
+        knobSettings("knob_press=carplay\\nknob_turn=carplay\\n");
+    }
+
+    static void nowPlayingOverWifi() throws Exception {'''))
+ed('test/com/wlcp/hmi/TestApp.java',
+   ('p.texts().equals(List.of("NAV opens=CarPlay maps", "PHONE opens=CarPlay Phone", "MEDIA opens=CarPlay Music")), "buttons page "',
+    'p.texts().equals(List.of("NAV opens=CarPlay maps", "PHONE opens=CarPlay Phone", "MEDIA opens=CarPlay Music",\n'
+    '            "Right knob press=Play / pause", "Right knob hold=Siri", "Right knob turn=Next / previous track")), "buttons page "'),
+   ('''        check(get(d[0], "settings").endsWith("nav_button=car\\nmedia_button=last\\n") && !new File(d[1], "reset.request").exists(), "saved, no restart");
+''','''        check(get(d[0], "settings").endsWith("nav_button=car\\nmedia_button=last\\n") && !new File(d[1], "reset.request").exists(), "saved, no restart");
+        // the right knob: an action is saved at once, no restart
+        p.tap(3);
+        check(p.items.length == 9 && p.items[7].equals("Select in CarPlay"), "nine knob press choices");
+        p.pick(4);
+        p.tap(5);
+        check(p.items.length == 3 && p.items[1].equals("Move in CarPlay"), "three knob turn choices");
+        p.pick(2);
+        waitFor(() -> rt3.snapshot().writeDone == 9, "knob written");
+        check(get(d[0], "settings").endsWith("media_button=last\\nknob_press=nowplaying\\nknob_turn=off\\n") && !new File(d[1], "reset.request").exists()
+            && p.rows.get(3).value.equals("Now Playing") && p.rows.get(5).value.equals("Nothing"), "knob saved, no restart " + p.texts());
+        check(AppModel.knobCarPlay(SettingsFile.K_KTURN, 1) && !AppModel.knobCarPlay(SettingsFile.K_KTURN, 0)
+            && AppModel.knobCarPlay(SettingsFile.K_KPRESS, 7) && !AppModel.knobCarPlay(SettingsFile.K_KHOLD, 7), "the knob choices that restart");
+'''))

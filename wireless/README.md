@@ -129,6 +129,23 @@ and the menu part's stand-in DSICarplay (`port/hmi.py`, CpRuntime.nowPlaying) gi
 `wl.sh status` says whether it is on, with the last line of `/ramdisk/wlcp/np.log` (no song text is logged). To switch it off:
 create `/mnt/persist/wlcp/NOW_PLAYING_OFF` (from wlcpd's next start).
 
+### The right knob in wireless CarPlay (not tried in the car yet)
+
+While CarPlay is on the screen the car hands the right (tuner) knob to the stand-in DSICarplay: its press as `BUTTON_SELECT`,
+its turns as `postRotaryEvent`. `hmi/Knob.java` decides what they do, from three rows at the end of the settings page's Buttons:
+
+- **Right knob press** (`knob_press=`, short press, sent on the release): Play / pause (no key), Siri, Next track, Previous
+  track, Now Playing, CarPlay maps, CarPlay Phone, Select in CarPlay, Nothing.
+- **Right knob hold** (`knob_hold=`, held 0.7 s or more, sent on the release): Siri (no key), and the same actions without
+  "Select in CarPlay".
+- **Right knob turn** (`knob_turn=`): Next / previous track (no key; one step = one track, at most one every 0.3 s), Move in
+  CarPlay (CarPlay's own highlight), Nothing.
+
+The actions go to the phone as media buttons, Siri and `requestUI`. "Select in CarPlay" and "Move in CarPlay" need airplayd's
+knob, which the template has off (`hid_knob = no`): the guard turns it on (`hid_knob = yes`, `main_features = 10`) only while one of
+these two is chosen, so choosing or leaving them restarts the receiver, after a question while CarPlay runs. The settings file
+is read at most every 2 s. The hmi log has a line `right knob press -> <command>` for each press.
+
 ### Update over the hotspot
 
 For a unit that already has both parts, with the Mac on the car's hotspot: `wireless/unit.sh update` does what the update card
