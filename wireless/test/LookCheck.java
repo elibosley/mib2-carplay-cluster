@@ -184,6 +184,32 @@ public final class LookCheck {
             for (int i = Home.TOP_TEXT; i < all.length; i++) ok(all[i].y >= 0 && all[i].y + all[i].h <= Home.GRID_Y && all[i].x >= Home.PAD && all[i].x + all[i].w <= Home.WIDTH - Home.PAD, "home: the top bar above the cards: " + all[i].text);
             for (Home.Text t : java.util.Arrays.copyOf(all, Home.TOP_TEXT)) ok(t.x >= Home.LEFT_X && t.x + t.w <= Home.LEFT_X + Home.LEFT_W && t.y >= Home.TURN_Y && t.y + t.h <= Home.STRIP_Y + Home.STRIP_H, "home: text inside the left column: " + t.text);
         }
+        // the top bar's indicators: with or without each, no two of its lines and the signal bars share a pixel column
+        for (int k = 0; k < 4; k++) {
+            Home.Data dd = Home.example();
+            dd.bluetooth = k != 1;
+            dd.signal = k == 2 ? -1 : Home.SIGNAL_BARS;
+            dd.wifiClients = k == 3 ? -1 : 12;
+            Home.Text[] all = Home.texts(dd);
+            java.util.List<int[]> used = new java.util.ArrayList<>();
+            for (int i = Home.TOP_TEXT; i < all.length; i++) if (all[i].text.length() > 0) used.add(new int[] {all[i].x, all[i].x + all[i].w});
+            if (dd.signal >= 0) {
+                int bx = Home.signalX(dd) + Home.TOP_GAP;
+                used.add(new int[] {bx, bx + Home.SIGNAL_BARS * (Home.BAR_W + Home.BAR_GAP) - Home.BAR_GAP});
+            }
+            boolean apart = true;
+            for (int i = 0; i < used.size(); i++) for (int j = i + 1; j < used.size(); j++)
+                if (used.get(i)[0] < used.get(j)[1] && used.get(j)[0] < used.get(i)[1]) apart = false;
+            int base = 0;
+            for (int i = Home.TOP_TEXT; i < Home.TOP_TEXT + 3; i++) if (all[i].text.length() > 0) base++;
+            ok(apart && base >= 2 && used.size() == (dd.bluetooth ? 1 : 0) + (dd.wifiClients >= 0 ? 1 : 0) + (dd.signal >= 0 ? 1 : 0) + base, "home: the top bar's indicators apart, case " + k);
+            ok(String.join("|", java.util.Arrays.stream(all).map(t -> t.text).toArray(String[]::new)).endsWith((dd.bluetooth ? "BT|" : "|") + (dd.wifiClients >= 0 ? "Wi-Fi 12" : "")), "home: Bluetooth and Wi-Fi texts, case " + k);
+            Home.Data low = Home.example();
+            low.bluetooth = dd.bluetooth;
+            low.wifiClients = dd.wifiClients;
+            low.signal = dd.signal < 0 ? -1 : 0;
+            ok(dd.signal < 0 ? Home.build(new Scene(), dd).sum() == Home.build(new Scene(), low).sum() : Home.build(new Scene(), dd).sum() != Home.build(new Scene(), low).sum(), "home: the signal bars drawn by strength, case " + k);
+        }
 
         ok(Home.TURN_Y == Home.tile(0)[1] && Home.TURN_H == Home.TILE && Home.MEDIA_Y == Home.tile(3)[1] && Home.MEDIA_H == Home.TILE, "home: the two cards level with the two rows of tiles");
         for (int k = 0; k < Home.CONTROLS; k++) {

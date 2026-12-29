@@ -32,6 +32,7 @@ public final class Live {
             d.carPlay = CarPlay.connected();
             track(d);
             d.clock = clock();
+            status(d);
         }
         d.car = CarFeed.CAR.copy();
         return !before.equals(key(d));
@@ -42,7 +43,7 @@ public final class Live {
                 .append('|').append(d.turnStreet).append('|').append(d.arrival).append('|').append(d.title).append('|')
                 .append(d.artist).append('|').append(d.carPlay).append('|').append(d.car.any()).append('|').append(d.car.speedText())
                 .append('|').append(d.car.gearText()).append('|').append(d.car.rangeText()).append('|')
-                .append(d.car.temperatureText(d.car.outside)).append('|').append(d.car.open).append(texts(d)).toString();
+                .append(d.car.temperatureText(d.car.outside)).append('|').append(d.car.open).append('|').append(d.signal).append(texts(d)).toString();
     }
 
     /** the car's clock as the factory keeps it, "14:05"; "" when it can't be read (the desk) */
@@ -58,6 +59,53 @@ public final class Live {
         } catch (Throwable e) {
             return "";
         }
+    }
+
+    /** the factory's status line values (generated ASL*PropertyManager ids), read from the HMI's datapool: what its own status
+     *  line would show. The desk has none: nothing is shown */
+    static final int WLAN_HOTSPOT_ACTIVE = 210012, WLAN_HOTSPOT_CLIENTS = 210018, BLUETOOTH_CONNECTED = 5110002,
+            PHONE_SIGNAL = 1087, PHONE_SIGNAL_AVAILABLE = 1097;
+    /** the checks give their own (an ASLDatapool, or null for none) */
+    public static Object pool;
+
+    static void status(Home.Data d) {
+        d.wifiClients = -1;
+        d.signal = -1;
+        d.bluetooth = false;
+        try {
+            de.vw.mib.datapool.ASLDatapool p = (de.vw.mib.datapool.ASLDatapool) datapool();
+            if (p == null) {
+                return;
+            }
+            if (p.getBoolean(WLAN_HOTSPOT_ACTIVE, false)) {
+                int n = p.getInteger(WLAN_HOTSPOT_CLIENTS, 0);
+                d.wifiClients = n < 0 ? 0 : n > 99 ? 99 : n;
+            }
+            d.bluetooth = p.getBoolean(BLUETOOTH_CONNECTED, false);
+            if (p.getBoolean(PHONE_SIGNAL_AVAILABLE, false)) {
+                int s = p.getInteger(PHONE_SIGNAL, 0);
+                d.signal = s < 0 ? 0 : s > Home.SIGNAL_BARS ? Home.SIGNAL_BARS : s;
+            }
+        } catch (Throwable e) {
+            d.wifiClients = -1;
+            d.signal = -1;
+            d.bluetooth = false;
+        }
+    }
+
+    /** the HMI's ASLDatapool, an OSGi service of the factory (generated.de.vw.mib.hmi.internal.Activator registers it) */
+    private static synchronized Object datapool() {
+        if (pool != null) {
+            return pool;
+        }
+        try {
+            org.osgi.framework.BundleContext c = de.vw.mib.asl.framework.internal.framework.ServiceManager.bundleContext;
+            org.osgi.framework.ServiceReference r = c == null ? null : c.getServiceReference("de.vw.mib.datapool.ASLDatapool");
+            pool = r == null ? null : c.getService(r);
+        } catch (Throwable e) {
+            pool = null;
+        }
+        return pool;
     }
 
     /** every line the layout shows (its gauges' values among them) */

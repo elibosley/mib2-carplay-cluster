@@ -64,8 +64,21 @@ public final class HomeCheck {
         ok(texts(v).endsWith("|Car|"), r + "nothing from the car yet: the strip says Car: " + texts(v));
         drive(false); tick.run();
         boolean wide = shot.contains("carousel");
-        ok(texts(v).endsWith(wide ? "Nothing playing|52 km/h|D3|420 km|8\u00b0C|Oil 96\u00b0C|Coolant 90\u00b0C|8\u00b0C|" : "Nothing playing|52 km/h|D3|420 km|8\u00b0C|8\u00b0C|"),
-            r + "the strip: speed, gear, range, outside" + (wide ? ", oil, coolant" : "") + ": " + texts(v));
+        ok(texts(v).endsWith(wide ? "Nothing playing|52 km/h|D3|420 km|Oil 96\u00b0C|Coolant 90\u00b0C|8\u00b0C|" : "Nothing playing|52 km/h|D3|420 km|8\u00b0C|"),
+            r + "the strip: speed, gear, range" + (wide ? ", oil, coolant" : "") + "; the outside temperature only in the top bar: " + texts(v));
+        // the top bar's indicators, from the factory's status line values in the HMI's datapool
+        final java.util.Map<Integer, Object> status = new java.util.HashMap<>();
+        status.put(210012, true); status.put(210018, 2); status.put(5110002, true); status.put(1097, true); status.put(1087, 3);
+        com.wlcp.look.Live.pool = java.lang.reflect.Proxy.newProxyInstance(HomeCheck.class.getClassLoader(), new Class<?>[] {de.vw.mib.datapool.ASLDatapool.class},
+            (self, m, args) -> { Object x = status.get(args[0]); return x == null ? args[1] : x; });
+        tick.run();
+        ok(texts(v).endsWith("|8\u00b0C|BT|Wi-Fi 2|"), r + "the top bar: Bluetooth and the hotspot's two clients: " + texts(v));
+        com.wlcp.look.DeskShot.take(v, shot + "-status");
+        status.put(210012, false); status.put(5110002, false);
+        tick.run();
+        ok(texts(v).endsWith("|8\u00b0C|"), r + "hotspot off, no Bluetooth: nothing beside the temperature: " + texts(v));
+        com.wlcp.look.Live.pool = null;
+        tick.run();
         WidgetModel strip = find(v, "WLCP_HOME_STRIP"), perf = find(v, "WLCP_PERF");
         ok(strip != null && perf != null && strip.is_visible() && !perf.is_visible() && strip.getAbsY() == com.wlcp.look.Home.STRIP_Y
             && strip.get_width() == (wide ? 768 : com.wlcp.look.Home.LEFT_W), r + "the strip's button, " + (wide ? "margin to margin" : "the left column's width") + "; the panel hidden");
@@ -225,14 +238,14 @@ public final class HomeCheck {
                         ok(none, r + "no Now Playing button and no controls under the dials");
                     }
                 } else if (shown.equals("sport")) {
-                    ok(t.endsWith("Nothing playing|150 kW|420 km|8\u00b0C|Oil 96\u00b0C|Coolant 90\u00b0C|14.1 V|PERFORMANCE|Tap for more|0.85|bar boost|52|km/h   D3|3200|rpm|8\u00b0C|"), r + "the strip and three dials (boost, speed, revs): " + t);
+                    ok(t.endsWith("Nothing playing|150 kW|420 km|Oil 96\u00b0C|Coolant 90\u00b0C|14.1 V|PERFORMANCE|Tap for more|0.85|bar boost|52|km/h   D3|3200|rpm|8\u00b0C|"), r + "the strip and three dials (boost, speed, revs): " + t);
                     List<WidgetModel> tiles = named(v, "WLCP_HOME_TILE");
                     boolean row = tiles.size() == 6;
                     for (int i = 0; i < tiles.size(); i++) row &= tiles.get(i).getAbsY() == 76 && tiles.get(i).getAbsX() == 306 + i * 82 && tiles.get(i).get_width() == 68;
                     ok(row && named(v, "WLCP_HOME_GLYPH").size() == 6 && named(v, "WLCP_HOME_NAME").isEmpty(), r + "six small tiles in one row, icons only");
                     ok(gauges.getAbsX() == 306 && gauges.getAbsY() == 158 && gauges.getAbsY() + gauges.get_height() == 390, r + "the gauge card under the tiles, down to Now Playing's bottom");
                 } else {
-                    ok(t.contains("|52 km/h|D3|420 km|8\u00b0C|"), r + "the classic strip: " + t);
+                    ok(t.contains("|52 km/h|D3|420 km|") && !t.contains("420 km|8\u00b0C|Oil"), r + "the classic strip, the temperature only in the top bar: " + t);
                 }
                 for (WidgetModel w : named(v, "WLCP_HOME_TEXT")) if (w.is_visible())
                     ok(w.getAbsX() >= 16 && w.getAbsX() + w.get_width() <= 784 && (w.getAbsY() >= 76 || w.getAbsY() + w.get_height() <= 76) && w.getAbsY() >= 0 && w.getAbsY() + w.get_height() <= 464, r + "text on the screen (cards, or the top bar above them): " + ((AbstractTextModel) w).get_text());

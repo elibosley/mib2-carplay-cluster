@@ -41,8 +41,13 @@ in place of the factory's grey bar and separator lines. A pressed row's card is 
 ## The car strip and the performance panel
 
 With `style home on`, the left column of Home has a third card under Now Playing: speed, gear (P, R, N, D3, S4 or the
-gear alone), range and outside temperature. If a door, the bonnet or the boot is open, the strip says so instead
-("Boot open"). Until the car has sent anything it says "Car".
+gear alone) and range. If a door, the bonnet or the boot is open, the strip says so instead ("Boot open"). Until the car
+has sent anything it says "Car".
+
+Home's own top bar (the factory's status line does not show over this screen) has the clock and "CarPlay" on the left; on
+the right the outside temperature and, beside it, what the factory's status line would show: Wi-Fi with the number of
+devices on the car's hotspot, BT while a phone is on Bluetooth, and the phone's signal as five bars. These come from the
+factory's own status values in the HMI's datapool (`Live.status`); one that is not known is left out.
 
 A tap on the strip opens the performance panel over the whole screen below the factory's top bar. A tap anywhere on the
 panel closes it, and so does leaving Home. While it is open it is updated four times a second:
@@ -68,10 +73,10 @@ when it is built, so a new choice shows from the next restart. Every layout fill
 
 | Layout | What changes |
 | --- | --- |
-| Classic | Maps, Now Playing, six tiles; the strip: speed, gear, range, outside, oil and coolant temperature |
+| Classic | Maps, Now Playing, six tiles; the strip: speed, gear, range, oil and coolant temperature |
 | Gauge strip | the strip holds speed, gear and four bar gauges: boost, power, torque, revs |
 | Gauge dials | Now Playing gives way to two dials, boost and power (no music buttons) |
-| Sport | the six tiles in one row of icons; under them a card of three dials: boost, the gear with the revs, power. The strip: speed, range, temperatures, battery |
+| Sport | the six tiles in one row of icons; under them a card of three dials: boost, the speed with the gear, the revs. The strip: power, range, oil and coolant temperature, battery |
 
 A dial is a ring of dots (the unit's graphics draws rectangles and circles, no arcs) lit with the accent up to the
 value, the last sixth white. Boost is shown above the outside air (the car sends the absolute pressure; 1.0 bar is taken

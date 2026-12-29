@@ -34,8 +34,8 @@ public final class Home {
     public static final int PREVIOUS = 0, PLAY_PAUSE = 1, NEXT = 2;
     /** the car strip: under Now Playing, as wide as the left column; a tap opens the performance panel (Perf) */
     public static final int STRIP_Y = MEDIA_Y + MEDIA_H + GAP, STRIP_H = 58;
-    /** the strip's four cells, left to right: speed, gear, range, outside temperature; their widths */
-    static final int[] CELLS = {82, 44, 76, 56};
+    /** the strip's three cells, left to right: speed, gear, range; their widths (the outside temperature is in the top bar) */
+    static final int[] CELLS = {96, 58, 104};
     /** where the factory's page dots go: under the grid, in its middle */
     public static final int DOTS_Y = GRID_Y + GRID_H + 26;
     /** the layouts, as Look.LAYOUTS */
@@ -64,6 +64,10 @@ public final class Home {
         public boolean carPlay;
         /** what the car says (CarFeed), for the strip */
         public Car car = new Car();
+        /** the top bar's indicators, from the factory's own status line values (Live.status): the hotspot's clients (-1: the
+         *  hotspot is off or unknown), a phone on Bluetooth, the phone's signal 0..SIGNAL_BARS (-1: unknown) */
+        public int wifiClients = -1, signal = -1;
+        public boolean bluetooth;
         /** the layout (CLASSIC, STRIP, DIALS, SPORT), and whether the strip is as wide as the screen (carousel form) */
         public int layout;
         public boolean wide;
@@ -95,11 +99,13 @@ public final class Home {
     }
 
     /** how many lines texts() gives, always the same, so the unit keeps one label per line */
-    public static final int TEXTS = 27;
-    /** where the strip's lines start (ten of them), the gauges' (eight), and the top bar's (three) */
+    public static final int TEXTS = 29;
+    /** where the strip's lines start (ten of them), the gauges' (eight), and the top bar's (five) */
     static final int STRIP_TEXT = 6, GAUGE_TEXT = 16, TOP_TEXT = 24;
     /** the top bar over the cards (our own: the factory's status line does not show over this screen, car 2026-12-29) */
     public static final int TOP_Y = 18, CLOCK_W = 96;
+    /** the top bar's right side, right to left: the temperature, the phone's signal (bars), Bluetooth, Wi-Fi; widths and gap */
+    public static final int TEMP_W = 70, SIGNAL_BARS = 5, BAR_W = 4, BAR_GAP = 2, BT_W = 28, WIFI_W = 76, TOP_GAP = 14;
 
     private Home() {
     }
@@ -156,12 +162,38 @@ public final class Home {
         return t;
     }
 
-    /** the top bar's three lines from t[at] on: the clock, CarPlay while a phone is connected, the outside temperature */
+    /** the top bar's five lines from t[at] on: the clock, CarPlay while a phone is connected, the outside temperature, and
+     *  right to left beside it (signal() leaves room for the bars) Bluetooth and Wi-Fi with the hotspot's clients */
     static void top(Text[] t, int at, Data d) {
         t[at] = new Text(PAD, TOP_Y, CLOCK_W, 26, true, Look.TEXT, Scene.LEFT, d.clock);
         t[at + 1] = new Text(PAD + CLOCK_W, TOP_Y + 6, 200, 16, true, Look.MUTED, Scene.LEFT, d.carPlay ? "CarPlay" : "");
         String outside = d.car.outside != d.car.outside ? "" : d.car.temperatureText(d.car.outside);
-        t[at + 2] = new Text(WIDTH - PAD - 200, TOP_Y + 4, 200, 20, false, Look.TEXT, Scene.RIGHT, outside);
+        t[at + 2] = new Text(WIDTH - PAD - TEMP_W, TOP_Y + 4, TEMP_W, 20, false, Look.TEXT, Scene.RIGHT, outside);
+        int right = signalX(d);
+        t[at + 3] = new Text(right - BT_W, TOP_Y + 6, BT_W, 16, true, Look.TEXT, Scene.RIGHT, d.bluetooth ? "BT" : "");
+        if (d.bluetooth) {
+            right -= BT_W + TOP_GAP;
+        }
+        t[at + 4] = new Text(right - WIFI_W, TOP_Y + 6, WIFI_W, 16, true, Look.TEXT, Scene.RIGHT,
+                d.wifiClients < 0 ? "" : "Wi-Fi ".concat(String.valueOf(d.wifiClients)));
+    }
+
+    /** where the signal bars start (the right edge of what is left of them); without a signal, where they would be */
+    static int signalX(Data d) {
+        int x = WIDTH - PAD - TEMP_W - TOP_GAP;
+        return d.signal < 0 ? x : x - SIGNAL_BARS * (BAR_W + BAR_GAP) + BAR_GAP - TOP_GAP;
+    }
+
+    /** the phone's signal: SIGNAL_BARS rising bars left of the temperature, as many in TEXT as it has, the rest in LINE */
+    static void signal(Scene s, Data d) {
+        if (d.signal < 0) {
+            return;
+        }
+        int x = signalX(d) + TOP_GAP, bottom = TOP_Y + 22;
+        for (int i = 0; i < SIGNAL_BARS; i++) {
+            int h = 6 + i * 3;
+            s.rect(x + i * (BAR_W + BAR_GAP), bottom - h, BAR_W, h, i < d.signal ? Look.TEXT : Look.LINE);
+        }
     }
 
     /** the widths of the strip's cells */
@@ -172,7 +204,7 @@ public final class Home {
         if (d.layout == STRIP) {
             return GAUGE_CELLS;
         }
-        int[] w = new int[6];
+        int[] w = new int[values(d).length];
         for (int i = 0; i < w.length; i++) {
             w[i] = (WIDE_W - 24) / w.length;
         }
@@ -183,14 +215,14 @@ public final class Home {
     static String[] values(Data d) {
         Car c = d.car;
         if (!d.wide) {
-            return new String[] {c.speedText(), c.gearText(), c.rangeText(), c.temperatureText(c.outside)};
+            return new String[] {c.speedText(), c.gearText(), c.rangeText()};
         }
         String oil = "Oil ".concat(c.temperatureText(c.oil)), coolant = "Coolant ".concat(c.temperatureText(c.coolant));
         if (d.layout == SPORT) {
-            return new String[] {c.power != c.power ? Car.NONE : Car.number(c.power, 0).concat(" kW"), c.rangeText(), c.temperatureText(c.outside), oil, coolant,
+            return new String[] {c.power != c.power ? Car.NONE : Car.number(c.power, 0).concat(" kW"), c.rangeText(), oil, coolant,
                 c.battery != c.battery ? Car.NONE : Car.number(c.battery, 1).concat(" V")};
         }
-        return new String[] {c.speedText(), c.gearText(), c.rangeText(), c.temperatureText(c.outside), oil, coolant};
+        return new String[] {c.speedText(), c.gearText(), c.rangeText(), oil, coolant};
     }
 
     /** STRIP's four gauges: their names, what they say, how full */
@@ -390,6 +422,7 @@ public final class Home {
                 }
             }
         }
+        signal(s, d);
         Text[] t = texts(d);
         for (int i = 0; i < t.length; i++) {
             int x = t[i].align == Scene.CENTER ? t[i].x + t[i].w / 2 : t[i].align == Scene.RIGHT ? t[i].x + t[i].w : t[i].x;
@@ -444,6 +477,9 @@ public final class Home {
         d.artist = "Artist";
         d.carPlay = true;
         d.clock = "14:05";
+        d.wifiClients = 1;
+        d.bluetooth = true;
+        d.signal = 3;
         return d;
     }
 }
