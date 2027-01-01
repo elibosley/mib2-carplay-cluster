@@ -200,13 +200,23 @@ install)
     writable
     mkdir -p $LEVELS $P $LOGS
     before=$(libs)
+    had=$(proven)
     for l in libwlcp_bthook libwlcp_bthook_probe libwlcp_bthook_reg; do
         put $PKG/level/$l.so $LEVELS/$l.so || die "$l.so did not copy"
     done
     # now playing over Wi-Fi (wlcp-guard loads it into wlcpd from its next start): without it only the song text is missing
     put $PKG/level/libwlcp_np.so $LEVELS/libwlcp_np.so || say "NOTE: libwlcp_np.so did not copy; wireless CarPlay works without the song text"
-    # other libraries than before start again at "log", and what the old ones wrote since the last restart says nothing
-    if [ "$before" != "$(sha $PKG/level/libwlcp_bthook.so).$(sha $PKG/level/libwlcp_bthook_probe.so).$(sha $PKG/level/libwlcp_bthook_reg.so).$(sha $PKG/wlcp/payload/bt/libwlcp_bthook_bridge.so)" ]; then
+    # other libraries than before start again at "log", and what the old ones wrote since the last restart says nothing.
+    # Except verified ones: level/VERIFIED names the four libraries the build itself checked (upstream's own build for this
+    # firmware, built again from its source and compared byte for byte, and every level run in this unit's real btstack,
+    # make -C wireless verified). They keep a level the libraries before them had passed; the crash guard stays as it is.
+    new=$(sha $PKG/level/libwlcp_bthook.so).$(sha $PKG/level/libwlcp_bthook_probe.so).$(sha $PKG/level/libwlcp_bthook_reg.so).$(sha $PKG/wlcp/payload/bt/libwlcp_bthook_bridge.so)
+    ok=
+    [ -f $PKG/level/VERIFIED ] && read ok < $PKG/level/VERIFIED
+    if [ "$before" != "$new" ] && [ "$ok" = "$new" ] && [ "$had" -ge 4 ]; then
+        echo "$had $new" > $P/BT_PROVEN
+        say "New Bluetooth libraries, checked by the build: the level stays $(level_of)."
+    elif [ "$before" != "$new" ]; then
         rm -f $P/BT_PROVEN
         [ -d $RAM ] && : > $RAM/libs-replaced
         jar cable || die "the cluster jar could not be put back; the Bluetooth program is unchanged"

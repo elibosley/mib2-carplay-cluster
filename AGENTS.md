@@ -24,4 +24,6 @@
 - `wireless/` is a separate package. `make -C wireless -j6 check` must pass before it goes to the unit, and
   it must not change `libcpnav/`, `cluster/`, `installer/` or `tools/`, except that `tools/import-firmware.sh` may also
   extract firmware files the wireless checks need (it runs on the Mac only). Don't weaken the order of the levels in
-  `wireless/unit/wl.sh`: `arm` can stop the car's Bluetooth when `probe` has not passed.
+  `wireless/unit/wl.sh`: `arm` can stop the car's Bluetooth when `probe` has not passed. The one exception (the owner's
+  decision, 2027-01-01): libraries named in the package's `level/VERIFIED` (`make -C wireless verified`: upstream's own
+  build, rebuilt byte for byte, every level run in the real `btstack`) keep a level the libraries before them had passed.

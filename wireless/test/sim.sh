@@ -92,6 +92,11 @@ wl level log; ok '[ $rc = 0 ] && cmp -s $JAR $U$C/cpnav-cluster-cable.jar' "a ne
 cp /pkg/cpnav-cluster-wireless.jar $JAR; wl level bridge; ok '[ $rc = 0 ] && cmp -s $JAR $U$C/cpnav-cluster-wireless.jar' "... and its wireless jar too"
 cp /fw/btstack $U/mnt/app/wlcp/bt/real/btstack    # the installer wants the factory file, not the stand-in
 wl install; ok '[ $rc = 0 ] && [ "$(cat $P/BT_LEVEL)" = bridge ]' "... the same libraries: the level stays"
+# libraries the build checked (make -C wireless verified) keep the level the ones before them had passed
+echo v >> $U$C/level/libwlcp_bthook_reg.so; sums level/libwlcp_bthook_reg.so
+(cd $U$C && printf '%s.%s.%s.%s\n' $(sha1sum level/libwlcp_bthook.so level/libwlcp_bthook_probe.so level/libwlcp_bthook_reg.so wlcp/payload/bt/libwlcp_bthook_bridge.so | cut -d' ' -f1) > level/VERIFIED); sums level/VERIFIED
+wl install; ok '[ $rc = 0 ] && [ "$(cat $P/BT_LEVEL)" = bridge ] && cmp -s $JAR $U$C/cpnav-cluster-wireless.jar && [ "$(cut -d" " -f1 $P/BT_PROVEN)" = 4 ]' "verified libraries: the level stays bridge"
+wl level bridge; ok '[ $rc = 0 ] && [ "$(cat $P/BT_LEVEL)" = bridge ]' "... and level bridge can be set again with them"
 echo n >> $U$C/level/libwlcp_bthook_reg.so; sums level/libwlcp_bthook_reg.so
 restart; mkdir -p $U/ramdisk/wlcp; wl install; ok '[ $rc = 0 ] && [ "$(cat $P/BT_LEVEL)" = log ] && cmp -s $JAR $U$C/cpnav-cluster-cable.jar' "other libraries: back to level log, with the cable jar"
 echo 1 > $U/ramdisk/wlcp/bt-count; echo "[9] level 2b done: x" > $U/ramdisk/wlcp/bthook.log

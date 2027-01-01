@@ -20,7 +20,7 @@ LIBS = libwlcp_bthook.so libwlcp_bthook_probe.so libwlcp_bthook_reg.so libwlcp_b
 EMU = log probe arm register bridge old changed
 STAMP = 202612181200
 
-.PHONY: check upstream ota unpack ota-guard packs store-sim store-sim-ksh store-sim-mksh carstate image fetch firmware hook-host hmi ui page buttons doom np crosscheck thunk $(EMU:%=emu-%) route look newlook home cardata shots jar drive card-quick card-full package sim sim-ksh sim-mksh rescue rescue-ksh rescue-mksh update update-ksh update-mksh mac clean
+.PHONY: check upstream verified ota unpack ota-guard packs store-sim store-sim-ksh store-sim-mksh carstate image fetch firmware hook-host hmi ui page buttons doom np crosscheck thunk $(EMU:%=emu-%) route look newlook home cardata shots jar drive card-quick card-full package sim sim-ksh sim-mksh rescue rescue-ksh rescue-mksh update update-ksh update-mksh mac clean
 check: hook-host hmi ui page buttons cardata carstate doom np crosscheck thunk $(EMU:%=emu-%) route look newlook home drive card-quick sim rescue update mac ota unpack ota-guard packs store-sim
 	@echo "WIRELESS CHECKS PASSED"
 
@@ -222,7 +222,9 @@ card-quick card-full: card-%: $(OUT)/card.ok
 
 # what wireless/unit.sh copies to the unit
 PKG = $(OUT)/package
-package: $(OUT)/card.ok jar unit/wl.sh $(NPLIB) $(wildcard look/fonts/*.ttf)
+# crosscheck and the emu- levels first: level/VERIFIED names the four libraries the build vouches for (wl.sh install keeps the
+# level for them): upstream's source builds them byte for byte, and every level passed in the unit's real btstack
+package: $(OUT)/card.ok jar unit/wl.sh $(NPLIB) $(wildcard look/fonts/*.ttf) crosscheck $(EMU:%=emu-%)
 	rm -rf $(PKG) && mkdir -p $(PKG)/level $(PKG)/wlcp
 	cp unit/wl.sh $(PKG)/ && cp $(OUT)/cpnav-cluster-wireless.jar $(PKG)/ && cp $(GAUGE) $(PKG)/cpnav-cluster-cable.jar
 	cp $(LIB)/libwlcp_bthook.so $(LIB)/libwlcp_bthook_probe.so $(LIB)/libwlcp_bthook_reg.so $(NPLIB) $(PKG)/level/
@@ -230,7 +232,10 @@ package: $(OUT)/card.ok jar unit/wl.sh $(NPLIB) $(wildcard look/fonts/*.ttf)
 	mkdir -p $(PKG)/fonts && cp look/fonts/wlcp-*.ttf $(PKG)/fonts/
 	mkdir -p $(PKG)/licenses && cp $(SRC)/LICENSE $(SRC)/NOTICE $(SRC)/airplayd/LICENSES/LGPL-2.1.txt $(SRC)/pairing/vendor/libsodium-LICENSE \
 		$(SRC)/audio/vendor/opus-COPYING $(SRC)/audio/vendor/faad2-COPYING look/fonts/LICENSE-Phosphor look/fonts/LICENSE-Fredoka look/fonts/LICENSE-Orbitron $(PKG)/licenses/
+	cd $(PKG) && printf '%s.%s.%s.%s\n' $$(shasum level/libwlcp_bthook.so level/libwlcp_bthook_probe.so level/libwlcp_bthook_reg.so \
+		wlcp/payload/bt/libwlcp_bthook_bridge.so | cut -d' ' -f1) > level/VERIFIED
 	cd $(PKG) && find . -type f ! -name SHA1SUMS | sed 's|^\./||' | sort | xargs shasum > SHA1SUMS
+verified: package
 # install, every level, off, remove, on a simulated unit
 sim: sim-ksh sim-mksh
 sim-ksh sim-mksh: sim-%: package

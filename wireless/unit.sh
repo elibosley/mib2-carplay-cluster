@@ -95,6 +95,7 @@ update)
     u=0; sh "$R/wireless/upstream.sh" > "$R/build/wireless/upstream.txt" 2>&1 || u=$?; case $u in
         0) ;; 1) echo "unit.sh: NOTE: upstream has commits nobody has looked at yet: make -C wireless upstream" >&2 ;;
         *) echo "unit.sh: NOTE: upstream could not be checked (no network?)" >&2 ;; esac
+    [ -f "$PKG/level/VERIFIED" ] || echo "unit.sh: NOTE: no level/VERIFIED in the package (make -C wireless verified): new Bluetooth libraries start again at level log" >&2
     before=$(unit "cat /mnt/persist/wlcp/BT_LEVEL 2>/dev/null; true")
     [ -n "$before" ] || { echo "unit.sh: wireless CarPlay is not installed on the unit, or it can't be reached; see README.md for a first install" >&2; exit 1; }
     echo "unit.sh: 1 of 4, the package to the unit (nothing uses it yet)"
