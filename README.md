@@ -18,8 +18,8 @@ turn arrows for CarPlay navigation. This add-on adds:
   guidance function, when "lane guidance" is on in the car's navigation settings. Built and tested
   off the car; whether this cluster draws lanes is not known yet.
 - **Speed on the street line** (off by default): the car's own speed, as its sport screen gets it,
-  in front of the street name under the arrow ("52 km/h - Main Street") or in its place, sent again
-  when it changes, at most twice a second. Only during a CarPlay route, since the cluster shows its
+  with the road's speed limit from the unit's own maps in brackets, in front of the street name under
+  the arrow ("52 (80) · Main Street", no unit: the car's own) or in its place, sent again when it changes, at most twice a second. Only during a CarPlay route, since the cluster shows its
   navigation view only then. Switched on the wireless CarPlay settings page (Cluster > Speed on the
   cluster), which writes `cluster_speed=front|instead` to `/mnt/persist/wlcp/settings`
   (`cpnav.ClusterSpeed`). Built and tested off the car; whether this car sends the speed is not

@@ -48,7 +48,8 @@ cable in, and the phone's Wi-Fi off or CarPlay disconnected. Any card in slot 1 
    Tap it: the performance panel. Drive a little with it open: boost, power, torque, G, pedals, revs and temperatures
    should move. Tap to close. If the strip stays at "Car", run `wireless/unit.sh logs` and look for `CAR_FEED`.
 8. **Speed on the cluster**: settings page > Cluster > Speed on the cluster > Before the street name, then start a
-   CarPlay route and drive: "52 km/h - street" under the arrow, changing with the speed. Needs the new cluster jar:
+   CarPlay route and drive: "52 (80) · street" under the arrow, changing with the speed; "(80)" is the road's limit
+   from the unit's maps (left out where the maps know none). Check the "·" shows as a dot, not a box. Needs the new cluster jar:
    `make package`, then `make -C wireless package`, then the update. If nothing shows, `wireless/unit.sh logs` and look for "cluster speed:".
 9. **Buttons**, phone connected: NAV, PHONE, MEDIA open CarPlay's maps, Phone, Music; held 2 seconds, the car's own.
 10. **Doom**, parked, handbrake on: the "Doom" row on the settings page. Release the handbrake: it ends by itself.

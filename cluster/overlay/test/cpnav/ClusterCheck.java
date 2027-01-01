@@ -292,6 +292,13 @@ public final class ClusterCheck {
         ClusterSpeed.speed(s, 1);
     }
 
+    /** The road's current sign, as the maps send it: a limit, its unit (1 mph), its type (2 recommended), valid or not. */
+    static void sign(int limit, int unit, int type, int valid) {
+        org.dsi.ifc.trafficregulation.TrafficSignInformation t = new org.dsi.ifc.trafficregulation.TrafficSignInformation();
+        t.highestPrioritySpeedLimit = new org.dsi.ifc.trafficregulation.SpeedLimitInfo(limit, type, unit);
+        ClusterSpeed.sign(t, valid);
+    }
+
     /** The speed on the street line (wireless CarPlay settings page: Cluster > Speed on the cluster). */
     static void speed() throws Exception {
         String on = "state:n:1\nactive:n:1\nside:n:1\ndist_dest:n:47000\ntime_dest:n:2520\n";
@@ -308,12 +315,12 @@ public final class ClusterCheck {
         tick();
         car(52.4f, 0, 1);
         tick();
-        eq("52 km/h - N11", turnTo(), "the speed before the street");
+        eq("52 \u00b7 N11", turnTo(), "the speed before the street");
         String arrowWas = arrow();
         int arrows = sends("ManeuverDescriptor"), streets = sends("TurnToInfo");
         car(80.6f, 0, 1);
         tick();
-        eq("81 km/h - N11", turnTo(), "a new speed: the street line again");
+        eq("81 \u00b7 N11", turnTo(), "a new speed: the street line again");
         check(sends("TurnToInfo") == streets + 1 && sends("ManeuverDescriptor") == arrows && arrow().equals(arrowWas),
                 "a new speed: only the street line goes out, the arrow stays: " + (sends("TurnToInfo") - streets) + " "
                         + (sends("ManeuverDescriptor") - arrows));
@@ -323,17 +330,17 @@ public final class ClusterCheck {
         reading(on + turn.replace("N11", "M50"));
         car(80.6f, 0, 1);
         tick();
-        eq("81 km/h - M50", turnTo(), "the next street, with the speed");
+        eq("81 \u00b7 M50", turnTo(), "the next street, with the speed");
         settings(f, "v=1\nseq=3\ncluster_speed=instead\n", 3000000L);
         car(50f, 1, 1);
         tick();
-        eq("50 mph", turnTo(), "instead of the street, in the car's own unit");
+        eq("50", turnTo(), "instead of the street, no unit");
         car(50f, 1, 0);
         tick();
         eq("M50", turnTo(), "a speed the car marks invalid: the street again");
         car(50f, 1, 1);
         tick();
-        eq("50 mph", turnTo(), "valid again");
+        eq("50", turnTo(), "valid again");
         for (int i = 0; i < 8; i++) {
             tick();
         }
@@ -343,7 +350,7 @@ public final class ClusterCheck {
         for (int i = 0; i < 8; i++) {
             tick();
         }
-        eq("0 km/h", turnTo(), "standing still: 0 is kept, the car need not send it again");
+        eq("0", turnTo(), "standing still: 0 is kept, the car need not send it again");
         ClusterSpeed.Updates u = new ClusterSpeed.Updates();
         org.dsi.ifc.carvehiclestates.DynamicVehicleInfoHighFrequent hf = new org.dsi.ifc.carvehiclestates.DynamicVehicleInfoHighFrequent();
         hf.vehicleSpeed = new org.dsi.ifc.global.CarBCSpeed();
@@ -353,7 +360,48 @@ public final class ClusterCheck {
         u.invoke(null, org.dsi.ifc.carvehiclestates.DSICarVehicleStatesListener.class.getMethod("updateDynamicVehicleInfoHighFrequent",
                 new Class[] {org.dsi.ifc.carvehiclestates.DynamicVehicleInfoHighFrequent.class, int.class}), 1, new Object[] {hf, new Integer(1)});
         tick();
-        eq("33 mph", turnTo(), "through the unit's listener object");
+        eq("33", turnTo(), "through the unit's listener object");
+        car(30f, 0, 1);
+        tick();
+        eq("30", turnTo(), "no limit from the maps: the speed alone");
+        sign(80, 0, 1, 1);
+        tick();
+        eq("30 (80)", turnTo(), "the road's limit from the maps, next to the speed");
+        settings(f, "v=1\nseq=5\ncluster_speed=front\n", 5000000L);
+        tick();
+        eq("30 (80) \u00b7 M50", turnTo(), "speed and limit before the street");
+        sign(60, 0, 2, 1);
+        tick();
+        eq("30 \u00b7 M50", turnTo(), "a recommended speed is not a limit");
+        sign(50, 1, 1, 1);
+        tick();
+        eq("30 (80) \u00b7 M50", turnTo(), "a limit in mph, shown in the car's km/h");
+        car(30f, 1, 1);
+        tick();
+        eq("30 (50) \u00b7 M50", turnTo(), "and in mph when the car is in mph");
+        sign(50, 1, 1, 0);
+        tick();
+        eq("30 \u00b7 M50", turnTo(), "a sign the maps mark invalid: no limit");
+        sign(0, 0, 1, 1);
+        tick();
+        eq("30 \u00b7 M50", turnTo(), "no value: no limit");
+        ClusterSpeed.Updates su = new ClusterSpeed.Updates();
+        org.dsi.ifc.trafficregulation.TrafficSignInformation ti = new org.dsi.ifc.trafficregulation.TrafficSignInformation();
+        ti.highestPrioritySpeedLimit = new org.dsi.ifc.trafficregulation.SpeedLimitInfo(100, 1, 0);
+        su.invoke(null, org.dsi.ifc.trafficregulation.DSITrafficRegulationListener.class.getMethod("updateCurrentTrafficSign",
+                new Class[] {org.dsi.ifc.trafficregulation.TrafficSignInformation.class, int.class}), 1, new Object[] {ti, new Integer(1)});
+        car(30f, 0, 1);
+        tick();
+        eq("30 (100) \u00b7 M50", turnTo(), "the sign through the unit's listener object");
+        for (int i = 0; i < 8; i++) {
+            car(30f, 0, 1);
+            tick();
+        }
+        car(30f, 0, 1);
+        for (int i = 0; i < 8; i++) {
+            tick();
+        }
+        eq("(100) \u00b7 M50", turnTo(), "the car stopped sending: the limit alone");
         car(30f, 0, 1);
         tick();
         settings(f, "v=1\nseq=4\ncluster_speed=off\n", 4000000L);
