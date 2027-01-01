@@ -2,7 +2,3 @@
 # One line each: SHORT-COMMIT STATE NOTE. STATE: taken (all of it is in our port), part (some of it), later (looked at,
 # not taken yet), skip (not for this unit). Only commits with no line here make upstream.sh report "new".
 # When fetch.sh's pin moves past a commit, its line can go.
-54692da later soft ducking (CarPlay music lowered under navigation prompts): a feature, comes with the move to upstream main
-be266a9 later the ducking fix for 54692da: comes with it
-4fa189a part any RFCOMM channel taken 2027-01-01 (port/bthook.py for the source and tests, port/retarget.py step 5 for the library the unit runs; the car got channel 5 and wireless CarPlay stayed off). Still to do: dnsmasq-auth on by default (this unit has DNSMASQ_AUTH_OFF), music paused at session start, a phone silent for 15 s ends the session, BT_PAGE_ON, firmware profiles (MU1427 is PR #7)
-a1b9937 skip README only

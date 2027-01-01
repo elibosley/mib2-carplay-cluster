@@ -12,16 +12,16 @@ CarPlay itself goes upstream as a change to that project; the rest is a feature 
 | Wireless CarPlay | upstream | the receiver, the Bluetooth bridge, the HMI package, the installer, the settings page |
 | Feature pack | this repo | everything below, built once and run on every profile upstream supports |
 
-Today `wireless/port/` does all three in one step, as text edits of an older upstream commit (`wireless/fetch.sh`). The plan moves
-each edit to its layer and deletes it here.
+Since 2027-01-01 the port builds on upstream main with the profile MU1427 (step 4, before the profile is merged: `fetch.sh` pins our
+branch of pull request #7). `wireless/port/` now holds only this project's additions; the plan moves each to its layer.
 
 ## What goes where
 
 | Today (`wireless/port/`) | Goes to |
 |---|---|
-| `bthook.py`, `retarget.py`: the MU1161 libraries moved to the MU1427 addresses | upstream profile `firmware/MU1427/` (step 1) |
-| `hmi.py`: renamed methods, `lsd.jar` pins, identity | upstream profile (MU1418 already uses the `connection-mode` names) |
-| `card.py`: screen 800x480, the btstack pins | upstream profile (`airplayd` block) |
+| ~~`bthook.py`, `retarget.py`: the MU1161 libraries moved to the MU1427 addresses~~ | done: upstream profile `firmware/MU1427/` |
+| ~~`hmi.py`: renamed methods, `lsd.jar` pins, identity~~ | done: upstream profile |
+| ~~`card.py`: screen 800x480, the btstack pins~~ | done: upstream profile |
 | `card.py`: right-hand drive | upstream: a setting, not a template edit |
 | `hmi.py`: two iPhones, the default phone chosen live | upstream change (README "known limits": a second iPhone may take over) |
 | `card.py` + `hmi.py` + `wireless/np`: song info over Wi-Fi, to the cluster and the media screen | upstream change: wireless CarPlay is incomplete without it |

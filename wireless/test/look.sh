@@ -27,7 +27,7 @@ int main(int n, char **a) {
 }
 C
 W=/card/wlcpd
-$clang -w -D_GNU_SOURCE -I$W -o w w.c $W/wlcp_conf.c $W/wlcp_log.c $W/iap2_carplay.c $W/iap2_msg.c $W/iap2_ident.c $W/iap2_link.c
+$clang -w -D_GNU_SOURCE -I$W -I$W/../common -o w w.c $W/../common/wl_file.c $W/wlcp_conf.c $W/wlcp_log.c $W/iap2_carplay.c $W/iap2_msg.c $W/iap2_ident.c $W/iap2_link.c
 mkdir P/identity
 printf 'name = Golf GTI\nmodel = Golf\nmanufacturer = Volkswagen\ndevice_id = 02:5A:5A:5A:5A:5B\nbt_id = 02:00:00:00:00:01' > P/identity/airplayd.conf    # no line end
 cp P/identity/airplayd.conf P/identity/wlcpd.conf
