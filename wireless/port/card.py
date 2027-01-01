@@ -125,3 +125,19 @@ ed('unit/wlcp-guard.sh',
    ('    _k_d=; _k_i=$LOOK_VW; _k_n=Volkswagen', '    _k_d=; _k_k=; _k_i=$LOOK_VW; _k_n=Volkswagen'),
    ('                drive=left) _k_d=no ;;\n', '                drive=left) _k_d=no ;;\n                knob_press=carplay|knob_turn=carplay) _k_k=yes ;;\n'),
    ('    echo "oem_icon_label = $_k_n"\n', '    echo "oem_icon_label = $_k_n"\n    test -z "$_k_k" || { echo "hid_knob = yes"; echo "main_features = 10"; }\n'))
+
+# the pack store (wireless/ota): ota.request, left by the menus (com.wlcp.look.CarState) when a bundle waits in the store's inbox
+# and the car is parked, runs ota.sh apply as a program of its own, as Doom. Not there, or no store on the unit: nothing happens
+ed('unit/wlcp-guard.sh',
+   ('# g_orphan: run by the orphan watch', '''# g_ota: ota.request runs the store's apply once; it checks the car again itself and does one bundle at a time
+OTA_SH=/mnt/ota/wlcp/ota.sh
+g_ota() {
+    rm -f $R/ota.request 2>/dev/null
+    test -e $R/ota.request && return 0
+    test -r $OTA_SH || return 0
+    glog "the pack store: a bundle waits and the car is parked, ota.sh apply"
+    ( LD_PRELOAD=; unset LD_PRELOAD WLCP_BTHOOK; exec /bin/ksh $OTA_SH apply ) </dev/null >/dev/null 2>&1 &
+}
+
+# g_orphan: run by the orphan watch'''),
+   ('    test -e $R/doom.request && g_doom\n', '    test -e $R/doom.request && g_doom\n    test -e $R/ota.request && g_ota\n'))

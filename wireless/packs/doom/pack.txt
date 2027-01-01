@@ -1,0 +1,4 @@
+id=doom
+name=Doom
+about=Doom on the car's screen, from the menus, while parked. The game's data (Freedoom or your own .wad) goes in the folder doom of the SD card in slot 1.
+restart=no

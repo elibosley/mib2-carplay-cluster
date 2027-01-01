@@ -37,6 +37,11 @@ ed('src/com/wlcp/hmi/WlHook.java',("""            WlRuntime.instance().attach();
         } catch (Throwable t) {
             // not in this jar, or failed: no arrows over Wi-Fi
         }
+        try {
+            Class.forName("com.wlcp.look.CarState").getMethod("start", new Class[0]).invoke(null, new Object[0]);
+        } catch (Throwable t) {
+            // not in this jar, or failed: the pack store waits for a parked car that it can't see
+        }
 """))
 # Two iPhones in one car (port to MU1427, 2026-12-20): the "default" phone of bt-trusted (empty upstream: default=-) is now
 # the phone that should have wireless CarPlay, chosen live: the phone of a running session (no take-over by the other), else

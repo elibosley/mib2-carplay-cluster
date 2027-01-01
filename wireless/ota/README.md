@@ -1,22 +1,25 @@
-# The phone as courier (phase 1: status, logs, and packages into the inbox)
+# The phone as courier, and the pack store
 
 The unit has no internet of its own, and while wireless CarPlay runs its Wi-Fi is the car's hotspot. The iPhone, though, is
 on that hotspot and on mobile data at the same time. A Shortcuts automation that runs when CarPlay connects carries things
 both ways:
 
 ```
-Mac --courier.sh publish--> relay server <--HTTPS, token-- iPhone shortcut --SSH, hotspot--> unit (ota.sh)
+Mac --courier.sh packs--> relay server <--HTTPS, token-- iPhone shortcut --SSH, hotspot--> unit (ota.sh)
 Mac <--courier.sh fetch---- relay server <-- status and logs --------------------------------- unit
 ```
 
-- `relay.py`: the mailbox, a small Python service (standard library only). Every call needs its token; it keeps the last 500
-  reports and one package. Any server with Python and HTTPS in front will do.
-- `ota.sh`: the unit's end, run by the shortcut over SSH: `status`, `logs`, `want`, `receive`. QNX ksh, no awk.
-- `../courier.sh`: the Mac's end: `deploy`, `unit`, `publish`, `fetch`, `latest`.
+- `relay.py`: the mailbox and the store, a small Python service (standard library only). Every call but `/store` and
+  `/health` needs its token; it keeps the last 500 reports, the packs (three versions each) and the bundle for the unit.
+- `store.html`: the store, a page for the phone at `<URL>/store`: each pack with Install, Remove or Update, and the car's
+  last report (parked, waiting, restart needed). It asks for the token once and keeps it in the phone's browser.
+- `../packs/`: the packs (`pack.txt`, `install.sh`, `remove.sh`, files). `make -C wireless packs` builds them.
+- `ota.sh`: the unit's end, run by the shortcut over SSH: `status`, `logs`, `want`, `receive`, and `apply`, which installs
+  and removes the chosen packs once the car has been parked (handbrake on, standing still) for 5 seconds. QNX ksh, no awk.
+  It unpacks with `wlcp-unpack` (`unpack.c`, built like Doom). Checksums only, no signatures yet.
+- `../courier.sh`: the Mac's end: `deploy`, `unit`, `packs`, `store`, `fetch`, `latest`.
 
-**Phase 1 installs nothing.** A package the phone brings is kept and checked in `/mnt/ota/wlcp/inbox` (its size and sha1, by
-the unit's own sha1sum), and `status` reports it. Installing from the inbox, only while parked and with the way back, is
-phase 2, once this has worked in the car.
+Not tried in the car yet.
 
 Trust: only the token opens the relay, and only an SSH key the unit knows opens the unit. The phone gets its own key; the
 token stays on the server, in `~/.config/mib2-courier` on the Mac and in the shortcut, never in this repository.
@@ -33,7 +36,7 @@ token stays on the server, in `~/.config/mib2-courier` on the Mac and in the sho
    TOKEN=<the token>
    ```
 
-   `wireless/courier.sh latest` answers once both work (404 until something is published).
+   `wireless/courier.sh store` answers once both work.
 
 2. **The phone's key.** In Shortcuts, add a "Run Script over SSH" action, tap SSH Key, make a new key of type **RSA**
    (the unit's OpenSSH 5.2 knows no ed25519), and share its public key to the Mac as a file.
@@ -76,8 +79,8 @@ token stays on the server, in `~/.config/mib2-courier` on the Mac and in the sho
 ## Use
 
 ```sh
-make package && make -C wireless package     # the packages as for unit.sh update
-wireless/courier.sh publish                   # to the relay; the phone takes it at the next CarPlay connection
+make package && make -C wireless packs       # the packs, with the packages as for unit.sh update
+wireless/courier.sh packs                     # to the relay; choose them on the phone at <URL>/store
 wireless/courier.sh fetch                     # after a drive: status and logs into build/logs/courier-<time>/
 ```
 

@@ -1,0 +1,4 @@
+id=new-look
+name=New look
+about=The settings page as cards and the new home screen (MENU): the car's data, Now Playing and your tiles. The theme and the layout are chosen on the settings page.
+restart=yes

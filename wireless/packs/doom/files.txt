@@ -1,0 +1,2 @@
+files/doom build/doom/doom
+files/run.sh doom/unit/run.sh

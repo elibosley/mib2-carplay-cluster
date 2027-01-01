@@ -173,7 +173,7 @@ game data.
 ### The phone as courier (not tried in the car yet)
 
 `wireless/courier.sh` and [ota/README.md](ota/README.md): a Shortcuts automation on the iPhone, run when CarPlay connects,
-brings the unit's status and logs to a relay server and takes the package published from the Mac to the unit's inbox. No
+brings the unit's status and logs to a relay server and the packs chosen in the store on the phone to the unit. No
 Mac and no Wi-Fi at the car. Phase 1 installs nothing.
 
 ### Update card: no Mac in the car

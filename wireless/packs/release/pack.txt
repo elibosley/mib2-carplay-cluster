@@ -1,0 +1,5 @@
+id=release
+name=Wireless CarPlay and the dial arrows
+about=The whole build: wireless CarPlay, its menus, the new look's code, the arrows on the dials and this store's own unit part. Keeps the build before it to go back to if this one does not install.
+restart=yes
+removable=no

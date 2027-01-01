@@ -19,8 +19,8 @@ LIBS = libwlcp_bthook.so libwlcp_bthook_probe.so libwlcp_bthook_reg.so libwlcp_b
 EMU = log probe arm register bridge old changed
 STAMP = 202612181200
 
-.PHONY: check upstream ota image fetch firmware hook-host hmi ui page buttons doom np crosscheck thunk $(EMU:%=emu-%) route look newlook home cardata shots jar drive card-quick card-full package sim sim-ksh sim-mksh rescue rescue-ksh rescue-mksh update update-ksh update-mksh mac clean
-check: hook-host hmi ui page buttons cardata doom np crosscheck thunk $(EMU:%=emu-%) route look newlook home drive card-quick sim rescue update mac ota
+.PHONY: check upstream ota unpack ota-guard packs store-sim store-sim-ksh store-sim-mksh carstate image fetch firmware hook-host hmi ui page buttons doom np crosscheck thunk $(EMU:%=emu-%) route look newlook home cardata shots jar drive card-quick card-full package sim sim-ksh sim-mksh rescue rescue-ksh rescue-mksh update update-ksh update-mksh mac clean
+check: hook-host hmi ui page buttons cardata carstate doom np crosscheck thunk $(EMU:%=emu-%) route look newlook home drive card-quick sim rescue update mac ota unpack ota-guard packs store-sim
 	@echo "WIRELESS CHECKS PASSED"
 
 image:
@@ -104,6 +104,25 @@ route: $(OUT)/src.ok $(OUT)/card.ok $(GAUGE)
 ota:
 	for s in ksh mksh; do $(DOCKER) -v $(CURDIR)/test:/test:ro -v $(CURDIR)/ota:/ota:ro mibwl sh /test/ota.sh $$s || exit 1; done
 	python3 test/relay.py
+# the store's unpacker for the unit (ota/unpack.c), built like Doom and run under qemu
+UNPACK = $(OUT)/ota/wlcp-unpack
+$(UNPACK): ota/unpack.c ota/build-unpack.sh
+	mkdir -p $(OUT)/ota
+	$(DOCKER) -v $(CURDIR)/ota:/ota:ro -v $(OUT)/ota:/out mibdev sh /ota/build-unpack.sh > $(OUT)/ota/build.txt 2>&1 || { tail -20 $(OUT)/ota/build.txt; exit 1; }
+unpack: $(UNPACK) ota/test/unpack.sh
+	@$(DOCKER) -v $(CURDIR)/ota:/ota:ro -v $(OUT)/ota:/out:ro mibdev sh /ota/test/unpack.sh > $(OUT)/ota/test.txt 2>&1 || { tail -20 $(OUT)/ota/test.txt; exit 1; }
+	@echo "the store's unpacker under qemu, $$(tail -1 $(OUT)/ota/test.txt)"
+# the guard's part of the store: the menus' request starts ota.sh apply
+ota-guard: $(OUT)/card.ok test/ota-guard.sh
+	@for s in ksh mksh; do $(DOCKER) -v $(CURDIR)/test:/test:ro -v $(OUT)/wlcp/payload/bt/wlcp-guard.sh:/guard:ro mibwl sh /test/ota-guard.sh $$s || exit 1; done
+# the store's packs (packs/, wireless/ota/README.md) as build/wireless/packs/ID.tar; courier.sh packs publishes them
+packs: package $(UNPACK)
+	@python3 -I packs/build.py $(ROOT) $(OUT)/packs
+# those packs through ota.sh apply on the simulated unit, with the real package's wl.sh
+store-sim: store-sim-ksh store-sim-mksh
+store-sim-ksh store-sim-mksh: store-sim-%: packs test/store-sim.sh ota/ota.sh
+	@$(BASE) -v $(PKG):/pkg:ro -v $(OUT)/packs:/packs:ro -v $(CURDIR)/ota:/ota:ro mibwl sh /test/store-sim.sh $* > $(OUT)/store-sim-$*.txt 2>&1 || { grep -A16 FAIL $(OUT)/store-sim-$*.txt | head -50; tail -3 $(OUT)/store-sim-$*.txt; exit 1; }
+	@echo "$$(tail -1 $(OUT)/store-sim-$*.txt)"
 
 look: $(OUT)/card.ok
 	$(BASE) -v $(CARD):/card:ro -v $(OUT)/wlcp/payload/bt:/bt:ro mibwl sh /test/look.sh > $(OUT)/look.txt 2>&1 && grep -q LOOK_OK $(OUT)/look.txt || { tail -20 $(OUT)/look.txt; exit 1; }
@@ -140,6 +159,12 @@ cardata: jar
 	$(DOCKER) -v $(OUT):/out:ro -v $(FW):/fw:ro $(J9) java -Xverify:all -Xbootclasspath/p:/out/cpnav-cluster-wireless.jar -Xbootclasspath/a:/fw/lsd.jar:/out/jartest \
 		com.wlcp.hmi.CarDataCheck > $(OUT)/cardata.txt 2>&1 || { grep -v "^  ok" $(OUT)/cardata.txt | tail -30; exit 1; }
 	@tail -1 $(OUT)/cardata.txt
+
+# the pack store's parked signal (look/CarState.java) from that jar, with the unit's own listener object
+carstate: jar test/CarStateCheck.java
+	$(DOCKER) -v $(OUT):/out:ro -v $(FW):/fw:ro $(J9) java -Xverify:all -Xbootclasspath/p:/out/cpnav-cluster-wireless.jar -Xbootclasspath/a:/fw/lsd.jar:/out/jartest \
+		com.wlcp.look.CarStateCheck > $(OUT)/carstate.txt 2>&1 || { tail -20 $(OUT)/carstate.txt; exit 1; }
+	@tail -1 $(OUT)/carstate.txt
 
 # the menu's side of Doom from that jar, with the unit's own touch panel, input manager and key lock
 # the home screen of the new look in the unit's own MENU grid view

@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- The car's pack store (wireless/ota/README.md): choose packs here; the phone's courier shortcut carries them at the next
+     CarPlay connection, and the unit puts them on while the car is parked. No token in the page: it asks once and keeps it
+     in this browser. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Car packs">
+<meta name="theme-color" content="#111214">
+<title>Car packs</title>
+<style>
+:root { color-scheme: light dark; --bg: #f4f4f2; --card: #fff; --text: #17181a; --muted: #6b6d72; --line: #e3e3df;
+  --accent: #c8102e; --ok: #1f7a3d; --warn: #9a6200; --bad: #b3261e; --chip: #ececea; }
+@media (prefers-color-scheme: dark) { :root { --bg: #111214; --card: #1b1c1f; --text: #f0f0ee; --muted: #9a9ca1;
+  --line: #2a2b2f; --accent: #ff4d5e; --ok: #5fcf86; --warn: #f0b44c; --bad: #ff7a70; --chip: #26272b; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  padding: max(16px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom)); }
+main { max-width: 560px; margin: 0 auto; }
+h1 { font-size: 28px; margin: 8px 0 4px; letter-spacing: -0.02em; }
+.sub { color: var(--muted); margin: 0 0 16px; font-size: 15px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; margin: 0 0 12px; }
+.car { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; }
+.car b { font-weight: 600; }
+.note { color: var(--muted); font-size: 14px; }
+.warn { color: var(--warn); }
+.bad { color: var(--bad); }
+.pack { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; align-items: start; }
+.pack h2 { font-size: 17px; margin: 0; }
+.pack p { margin: 0; color: var(--muted); font-size: 14px; grid-column: 1 / -1; }
+.chips { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { background: var(--chip); border-radius: 999px; padding: 2px 10px; font-size: 13px; }
+.chip.ok { color: var(--ok); } .chip.warn { color: var(--warn); } .chip.bad { color: var(--bad); }
+button { font: inherit; font-weight: 600; border: 0; border-radius: 10px; padding: 8px 14px; cursor: pointer;
+  background: var(--accent); color: #fff; min-width: 92px; }
+button.quiet { background: var(--chip); color: var(--text); }
+button:disabled { opacity: 0.5; }
+input { font: inherit; width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+.row { display: flex; gap: 8px; margin-top: 10px; }
+.hidden { display: none; }
+footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 18px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Car packs</h1>
+  <p class="sub">Pick what the car should have. Your phone carries it at the next CarPlay connection, and the car puts it on
+    once it is parked (parking brake on, standing still).</p>
+
+  <section id="login" class="card hidden">
+    <b>Server token</b>
+    <p class="note">The token from <code>~/.config/mib2-courier</code>. It stays in this browser only.</p>
+    <div class="row"><input id="token" type="password" autocomplete="off" placeholder="token"><button id="save">Save</button></div>
+  </section>
+
+  <section id="car" class="card car hidden"></section>
+  <section id="packs"></section>
+  <p id="error" class="card bad hidden"></p>
+  <footer id="foot"></footer>
+</main>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const KEY = "car-store-token";
+let state = null;
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+async function api(method, path, body) {
+  const r = await fetch(path, { method, body, headers: { Authorization: "Bearer " + (localStorage.getItem(KEY) || "") } });
+  if (r.status === 401) { localStorage.removeItem(KEY); showLogin(); throw new Error("The token was not accepted."); }
+  if (!r.ok) throw new Error((await r.text()).trim() || r.statusText);
+  return r;
+}
+
+function showLogin() { $("login").classList.remove("hidden"); $("car").classList.add("hidden"); $("packs").replaceChildren(); }
+
+function ago(stamp) {   // 20261230T101500Z
+  if (!stamp) return "never";
+  const m = stamp.match(/^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z$/);
+  if (!m) return stamp;
+  const t = Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]);
+  const s = Math.max(0, (Date.now() - t) / 1000);
+  if (s < 90) return "just now";
+  if (s < 5400) return Math.round(s / 60) + " min ago";
+  if (s < 129600) return Math.round(s / 3600) + " h ago";
+  return Math.round(s / 86400) + " days ago";
+}
+
+function renderCar(c) {
+  const box = $("car");
+  box.replaceChildren();
+  const line = (label, value, cls) => { box.append(el("span", "note", label)); const v = el("b", cls || "", value); box.append(v); };
+  line("Last report", ago(c.seen));
+  line("Parked", c.parked === "yes" ? "yes" : c.parked === "no" ? "no" : "unknown");
+  if (c.pending) line("Waiting on the car", "until parked", "warn");
+  if (c.restart) line("Restart needed", "hold power 10 s", "warn");
+  if (state.bundle) line("Next connection brings", (state.bundle_size / 1048576).toFixed(1) + " MB");
+  box.classList.remove("hidden");
+}
+
+function status(p) {
+  const r = (state.car.results || {})[p.id];
+  const chips = [];
+  if (p.installed) chips.push([p.version && p.installed !== p.version ? "Installed " + p.installed + ", " + p.version + " out" : "Installed " + p.installed, "ok"]);
+  else chips.push(["Not on the car", ""]);
+  if (p.choice === "install" && p.installed !== p.version) chips.push(["Going on at the next connection", "warn"]);
+  if (p.choice === "remove" && p.installed) chips.push(["Coming off at the next connection", "warn"]);
+  if (r && r.indexOf("err") === 0) chips.push(["Last try: " + r.slice(4), "bad"]);
+  if (p.restart === "yes") chips.push(["Needs a restart", ""]);
+  return chips;
+}
+
+function renderPacks() {
+  const box = $("packs");
+  box.replaceChildren();
+  if (!state.packs.length) { box.append(el("p", "card note", "No packs published yet: run wireless/courier.sh packs on the Mac.")); return; }
+  for (const p of state.packs) {
+    const card = el("article", "card pack");
+    card.append(el("h2", "", p.name));
+    const want = p.installed ? (p.choice === "remove" ? "none" : "remove") : (p.choice === "install" ? "none" : "install");
+    const label = { install: "Install", remove: "Remove", none: "Cancel" }[want];
+    const b = el("button", want === "install" ? "" : "quiet", label);
+    if (want === "remove" && p.removable === "no") { b.disabled = true; b.textContent = "Built in"; }
+    if (p.installed && p.version && p.installed !== p.version && p.choice !== "install") {
+      b.textContent = "Update"; b.className = ""; b.onclick = () => choose(p.id, "install", b);
+    } else b.onclick = () => choose(p.id, want, b);
+    card.append(b);
+    if (p.about) card.append(el("p", "", p.about));
+    const chips = el("div", "chips");
+    for (const [t, c] of status(p)) chips.append(el("span", "chip " + c, t));
+    card.append(chips);
+    box.append(card);
+  }
+}
+
+async function choose(id, choice, button) {
+  button.disabled = true;
+  try { await api("PUT", "/v1/store/" + encodeURIComponent(id), choice); await load(); }
+  catch (e) { showError(e); button.disabled = false; }
+}
+
+function showError(e) { const p = $("error"); p.textContent = e.message; p.classList.remove("hidden"); }
+
+async function load() {
+  if (!localStorage.getItem(KEY)) return showLogin();
+  try {
+    state = await (await api("GET", "/v1/store")).json();
+    $("error").classList.add("hidden"); $("login").classList.add("hidden");
+    renderCar(state.car); renderPacks();
+    $("foot").textContent = "Updated " + new Date().toLocaleTimeString();
+  } catch (e) { showError(e); }
+}
+
+$("save").onclick = () => { localStorage.setItem(KEY, $("token").value.trim()); $("token").value = ""; load(); };
+load();
+setInterval(() => { if (document.visibilityState === "visible") load(); }, 15000);
+</script>
+</body>
+</html>

@@ -1,0 +1,4 @@
+id=settings-page
+name=Wireless CarPlay settings page
+about=A page under App-Connect > Settings on the car's screen: the phones, the buttons, the knob, the home screen and the cluster.
+restart=yes

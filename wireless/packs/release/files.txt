@@ -1,0 +1,6 @@
+# DEST SRC (from the repository): what the pack carries
+files/wireless build/wireless/package
+files/arrows/libcpnav.so libcpnav/build/libcpnav.so
+files/arrows/cpnav-cluster.jar build/cluster/cpnav-cluster-full.jar
+files/ota/ota.sh wireless/ota/ota.sh
+files/ota/wlcp-unpack build/wireless/ota/wlcp-unpack

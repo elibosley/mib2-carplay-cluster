@@ -1,14 +1,16 @@
 #!/bin/sh
-# The phone as courier between the Mac and the car (wireless/ota/README.md): the Mac publishes a package to the relay
-# server, the phone's shortcut carries it to the unit and brings the unit's status and logs back.
+# The phone as courier between the Mac and the car (wireless/ota/README.md): the Mac publishes packs to the relay server, the
+# store page there (/store, on the phone) chooses which the car should have, the phone's shortcut carries what is missing to
+# the unit and brings the unit's status and logs back.
 #
 #   wireless/courier.sh deploy [HOST]       the relay (ota/relay.py) on an Unraid server (default unraid.local) as the
 #                                           car-relay container on its appnet network, with a token made there once
-#   wireless/courier.sh unit KEYFILE        once, with the Mac on the car's hotspot: ota.sh to /mnt/ota/wlcp, and the
-#                                           phone's public key (an ssh-rsa line in KEYFILE) beside the Mac's on the unit
-#   wireless/courier.sh publish             the packages in build/ (make package, make -C wireless package) as one tar
+#   wireless/courier.sh unit KEYFILE        once, with the Mac on the car's hotspot: ota.sh and wlcp-unpack to /mnt/ota/wlcp,
+#                                           and the phone's public key (an ssh-rsa line in KEYFILE) beside the Mac's on the unit
+#   wireless/courier.sh packs [ID...]       publish the packs built by make -C wireless packs (all, or these)
+#   wireless/courier.sh store               what the server knows: the packs, what the store asks for, what the car said
 #   wireless/courier.sh fetch               the newest status and logs report into build/logs/courier-<time>/
-#   wireless/courier.sh latest              what the server has published
+#   wireless/courier.sh latest              the bundle the car would get at the next connection
 #   wireless/courier.sh shortcut            the phone's shortcut (ota/courier.cherri) with the server's address and token,
 #                                           compiled and signed on this Mac by Cherri: build/courier/Car Courier.shortcut
 #
@@ -33,12 +35,12 @@ deploy)
     H=${2:-unraid.local}
     D=/mnt/user/appdata/car-relay
     ssh "$H" "mkdir -p $D/data && chmod 700 $D/data"
-    scp -q "$R/wireless/ota/relay.py" "$H:$D/relay.py"
+    scp -q "$R/wireless/ota/relay.py" "$R/wireless/ota/store.html" "$H:$D/"
     # the token is made on the server and never leaves it except into ~/.config/mib2-courier by hand
     ssh "$H" "test -s $D/data/token || (umask 077; head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > $D/data/token)
         docker rm -f car-relay >/dev/null 2>&1 || true
         docker run -d --name car-relay --restart unless-stopped --network appnet \
-            -v $D/relay.py:/app/relay.py:ro -v $D/data:/data -e RELAY_DATA=/data \
+            -v $D/relay.py:/app/relay.py:ro -v $D/store.html:/app/store.html:ro -v $D/data:/data -e RELAY_DATA=/data \
             python:3.13-slim python -u /app/relay.py >/dev/null
         sleep 2; docker exec car-relay python -c \"import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8080/health').read().decode().strip())\""
     echo "courier: car-relay runs on $H; the token is in $D/data/token" ;;
@@ -46,7 +48,10 @@ unit)
     K=${2:?usage: courier.sh unit KEYFILE}
     head -c 8 "$K" | grep -q '^ssh-rsa ' || { echo "courier: $K is not an ssh-rsa key; the unit's OpenSSH 5.2 knows no other (make an RSA key in Shortcuts)" >&2; exit 1; }
     U() { sh "$R/tools/unit-ssh.sh" wifi "$@"; }
-    U "mkdir -p /mnt/ota/wlcp && cat > /mnt/ota/wlcp/ota.sh && chmod 755 /mnt/ota/wlcp/ota.sh" < "$R/wireless/ota/ota.sh"
+    B=$R/build/wireless/ota/wlcp-unpack
+    [ -f "$B" ] || { echo "courier: no $B; run: make -C wireless unpack" >&2; exit 1; }
+    U "mkdir -p /mnt/ota/wlcp/bin && cat > /mnt/ota/wlcp/ota.sh && chmod 755 /mnt/ota/wlcp/ota.sh" < "$R/wireless/ota/ota.sh"
+    U "cat > /mnt/ota/wlcp/bin/wlcp-unpack.new && chmod 755 /mnt/ota/wlcp/bin/wlcp-unpack.new && mv -f /mnt/ota/wlcp/bin/wlcp-unpack.new /mnt/ota/wlcp/bin/wlcp-unpack" < "$B"
     # the file that holds the Mac's key (comment mib2-head-unit) is the one the unit's sshd reads
     A=$(U "grep -l mib2-head-unit \$(find /mnt /etc /root -name 'authorized_keys*' 2>/dev/null) 2>/dev/null | head -1" | tr -d '\r')
     [ -n "$A" ] || { echo "courier: the unit's authorized_keys file was not found" >&2; exit 1; }
@@ -54,20 +59,19 @@ unit)
     if U "grep -qF '$(echo "$k" | cut -d' ' -f2)' $A"; then echo "courier: the phone's key is already in $A"
     else U "cp $A $A.before-courier 2>/dev/null; echo '$k' >> $A" && echo "courier: the phone's key added to $A"; fi
     U "ksh /mnt/ota/wlcp/ota.sh status" ;;
-publish)
+packs)
     conf
-    for f in "$R/build/wireless/package/SHA1SUMS" "$R/build/package/mod/cpnav"; do
-        [ -e "$f" ] || { echo "courier: no $f; run make package and make -C wireless package" >&2; exit 1; }
+    shift
+    D=$R/build/wireless/packs
+    ls "$D"/*.tar > /dev/null 2>&1 || { echo "courier: no packs; run: make -C wireless packs" >&2; exit 1; }
+    for f in "$D"/*.tar; do
+        id=$(basename "$f" .tar)
+        if [ $# -gt 0 ]; then case " $* " in *" $id "*) ;; *) continue ;; esac; fi
+        api PUT /v1/packs --data-binary "@$f" -H 'Content-Type: application/x-tar' > /dev/null && echo "courier: published $id ($(wc -c < "$f" | tr -d ' ') bytes)"
     done
-    (cd "$R/build/wireless/package" && shasum -s -c SHA1SUMS) || { echo "courier: the wireless package is damaged; build it again" >&2; exit 1; }
-    T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
-    mkdir -p "$T/p/wireless" "$T/p/arrows"
-    cp -R "$R/build/wireless/package/." "$T/p/wireless/"
-    cp -R "$R/build/package/mod/cpnav/." "$T/p/arrows/"
-    N=mib2-$(cd "$R" && git rev-parse --short HEAD)$(cd "$R" && git diff --quiet HEAD -- . 2>/dev/null || echo -dirty).tar
-    (cd "$T/p" && COPYFILE_DISABLE=1 tar --format ustar -cf "$T/$N" wireless arrows)
-    api PUT "/v1/pkg/$N" --data-binary "@$T/$N" -H 'Content-Type: application/octet-stream'
-    echo "courier: published $N ($(wc -c < "$T/$N" | tr -d ' ') bytes); the phone takes it at the next CarPlay connection" ;;
+    echo "courier: choose on $URL/store; the phone carries them at the next CarPlay connection" ;;
+store)
+    conf; api GET /v1/store ;;
 latest)
     conf; api GET /v1/latest ;;
 fetch)
