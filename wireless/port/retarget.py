@@ -123,5 +123,36 @@ for h in ('bthook_ids.h', 'bthook_ids_reg.h', 'bthook_ids_client.h'):
 for o, n in (('0x11ed10', '0x120efc'), ('0x11edac', '0x120f98'), ('0x11ec54', '0x120e40'), ('0x11ee10', '0x120ffc'), ('0x11e698', '0x1207f8')):
     while o.encode() in d:
         i = d.index(o.encode()); d[i:i + 8] = n.encode(); changes.append((i, None, None, 'text'))
+# ---- 5. any RFCOMM server channel up to 30, not only 4 (upstream 4fa189a does the same in its source) ----
+# The stack gives the lowest free channel: 4 after a normal start, but 5 in the car on 2027-01-01, and the check
+# for 4 then left wireless CarPlay off. The SDP record already carries the channel the stack gave.
+# "cmp rN, #4; beq ok" just before the "is not the expected" log becomes "cmp rN, #30; bls ok".
+t = d.find(b'channel %u is not the expected %u, undoing\0')
+if t >= 0:
+    ro_v, ro_o, _ = secs['.rodata']
+    t_va = t - ro_o + ro_v
+    W = lambda o: struct.unpack_from('<I', d, o)[0]
+    sites = []
+    for o in range(to, to + ts, 4):
+        w = W(o)
+        if (w & 0x0f7f0000) != 0x051f0000:          # ldr rd, [pc, #imm]
+            continue
+        rd, imm = w >> 12 & 15, w & 0xfff
+        lit = o + 8 + (imm if w >> 23 & 1 else -imm)
+        for k in range(o + 4, o + 40, 4):
+            x = W(k)
+            if x & 0x0ff00ff0 == 0x00800000 and x >> 16 & 15 == 15 and x >> 12 & 15 == rd and x & 15 == rd:
+                if (W(lit) + (k - to + tv) + 8) & 0xffffffff == t_va:
+                    sites.append(o)
+                break
+    if len(sites) != 1:
+        raise SystemExit('channel check: %d references to its log text' % len(sites))
+    c, b = sites[0] - 8, sites[0] - 4
+    if W(c) & 0xfff0ffff != 0xe3500004 or W(b) & 0xff000000 != 0x0a000000:
+        raise SystemExit('channel check: not "cmp rN, #4; beq" before its log (%08x %08x)' % (W(c), W(b)))
+    put(c, W(c) & 0xfffff000 | 30, 'channel: cmp #30')
+    put(b, W(b) & 0x00ffffff | 0x9a000000, 'channel: bls')
+    print('  channel check: up to 30 (at 0x%x)' % (c - to + tv))
+
 open(dst, 'wb').write(d)
 print('  %d changes, %d table entries' % (len(changes), n_tab))

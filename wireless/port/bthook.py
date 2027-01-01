@@ -39,3 +39,42 @@ for f in files:
     open(p,'w').write(t)
 for k in sorted(x for x in seen if x!='left'): print(k,'->',seen[k])
 print('left alone:', sorted(seen.get('left',[])))
+
+# Any RFCOMM server channel, as upstream 4fa189a: the stack gives the lowest free one, 4 after a normal start,
+# but 5 in the car on 2027-01-01 (and upstream's on 2026-12-23), and the check for 4 left wireless CarPlay off.
+# The SDP record already carries the channel the stack gave.
+def edit(f, pairs):
+    p = os.path.join(root, 'bthook', f); t = open(p).read()
+    for a, b in pairs:
+        assert t.count(a) == 1, (f, a)
+        t = t.replace(a, b)
+    open(p, 'w').write(t)
+edit('wlcp_bthook.c', [
+    ('#define EXPECT_CHANNEL 4u\n',
+     '#define RF_CHANNEL_MIN 1u                /* RFCOMM server channels; the stack picks the lowest free one: 4 after a unit start, */\n'
+     '#define RF_CHANNEL_MAX 30u               /* 5 seen in the car (2027-01-01). The SDP record carries the real one. */\n'),
+    ('    if (id != EXPECT_CHANNEL) {\n        blog("channel %u is not the expected %u, undoing", id, EXPECT_CHANNEL);\n',
+     '    if (id < RF_CHANNEL_MIN || id > RF_CHANNEL_MAX) {\n        blog("channel %u is not a server channel (%u to %u), undoing", id, RF_CHANNEL_MIN, RF_CHANNEL_MAX);\n'),
+])
+edit('test/bthook_reg_test.c', [
+    ('''        wait_log("RF_DeregisterServerChannel rc=0");
+        wait_log("is not the expected 4");
+        msleep(50);
+        CHECK(calls_eq(2, "reg", "dereg"));
+        CHECK(!exists(P_GUARD) && !log_has("registered:"));
+''',
+     '''        wait_log("registered: RFCOMM channel 5");       /* the stack gave 5 in the car (2027-01-01): used, and told to the phone */
+        CHECK(calls_eq(3, "reg", "sdp_add", "sdp_add") && !exists(P_GUARD));
+        CHECK(g_sdp[0].val[1][13] == 5 && wlcp_test_svc_mem()[0] == 5);
+    } else if (!strcmp(c, "id_bad")) {
+        id_ret = 31;
+        start(); trigger();
+        wait_log("RF_DeregisterServerChannel rc=0");
+        wait_log("is not a server channel");
+        msleep(50);
+        CHECK(calls_eq(2, "reg", "dereg"));
+        CHECK(!exists(P_GUARD) && !log_has("registered:"));
+'''),
+])
+edit('test/bthook_reg_test.c', [('        id_ret = 6; rc_dereg = 0xb;\n', '        id_ret = 31; rc_dereg = 0xb;\n')])
+edit('test/run_test.sh', [(' happy id5 reg_fail ', ' happy id5 id_bad reg_fail ')])

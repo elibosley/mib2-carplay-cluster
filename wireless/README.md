@@ -60,6 +60,22 @@ never run at the desk as the programs that go to the unit: their settings and th
 
 None of this shows radio, Wi-Fi, picture, sound or Apple's chip at work. Only the car can.
 
+### Keeping up with upstream
+
+`fetch.sh` pins the upstream commit the port is built from. Upstream moves on, and its fixes only reach this unit
+when someone takes them. On 2027-01-01 the car gave the Bluetooth hook channel 5 instead of 4, and wireless CarPlay
+stayed off, although upstream had fixed that on 2026-12-23.
+
+```sh
+make -C wireless upstream     # every upstream commit after the pin, and what we did with it
+```
+
+It lists each commit as `new` (nobody has looked at it yet), `taken`, `part`, `later` or `skip`, from
+`wireless/upstream.txt`, and exits 1 while any commit is `new`. `wireless/unit.sh update` runs it and warns.
+To take a fix: change `port/` (the source and its tests, and `port/retarget.py` when the library the unit runs must
+change too), then give the commit its line in `upstream.txt`. Moving the pin itself is the bigger step: see
+`docs/feature-pack.md`.
+
 ## In the car
 
 Get the arrows over the cable working first, so that a problem has one possible cause. Park, join the

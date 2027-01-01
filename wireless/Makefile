@@ -19,7 +19,7 @@ LIBS = libwlcp_bthook.so libwlcp_bthook_probe.so libwlcp_bthook_reg.so libwlcp_b
 EMU = log probe arm register bridge old changed
 STAMP = 202612181200
 
-.PHONY: check ota image fetch firmware hook-host hmi ui page buttons doom np crosscheck thunk $(EMU:%=emu-%) route look newlook home cardata shots jar drive card-quick card-full package sim sim-ksh sim-mksh rescue rescue-ksh rescue-mksh update update-ksh update-mksh mac clean
+.PHONY: check upstream ota image fetch firmware hook-host hmi ui page buttons doom np crosscheck thunk $(EMU:%=emu-%) route look newlook home cardata shots jar drive card-quick card-full package sim sim-ksh sim-mksh rescue rescue-ksh rescue-mksh update update-ksh update-mksh mac clean
 check: hook-host hmi ui page buttons cardata doom np crosscheck thunk $(EMU:%=emu-%) route look newlook home drive card-quick sim rescue update mac ota
 	@echo "WIRELESS CHECKS PASSED"
 
@@ -27,6 +27,9 @@ image:
 	docker build -t mibwl .
 fetch:
 	sh fetch.sh $(DL)
+# upstream commits after the pin that nobody has looked at yet (wireless/upstream.txt); needs the network
+upstream:
+	sh upstream.sh
 BT_SHA = 011908cd4fdee3ace308ec5583efdccac7d2355dca35c2c95cdd35caac736a07
 firmware:
 	cp "$(BACKUP)/advanced/MU1427-appimg/eso/bin/apps/btstack" $(FW)/btstack

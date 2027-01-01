@@ -91,6 +91,10 @@ update)
     # the arrows and wl.sh must bring the same cluster jar, or level bridge refuses it (as on the update card)
     [ "$(shasum < "$PKG/cpnav-cluster-cable.jar")" = "$(shasum < "$R/build/cluster/cpnav-cluster-full.jar")" ] ||
         { echo "unit.sh: the two parts are not from the same build; run: make package && make -C wireless -j6" >&2; exit 1; }
+    # upstream fixes we have not looked at (the Bluetooth channel on 2027-01-01 was one): a warning, the update goes on
+    sh "$R/wireless/upstream.sh" > "$R/build/wireless/upstream.txt" 2>&1; case $? in
+        0) ;; 1) echo "unit.sh: NOTE: upstream has commits nobody has looked at yet: make -C wireless upstream" >&2 ;;
+        *) echo "unit.sh: NOTE: upstream could not be checked (no network?)" >&2 ;; esac
     before=$(unit "cat /mnt/persist/wlcp/BT_LEVEL 2>/dev/null; true")
     [ -n "$before" ] || { echo "unit.sh: wireless CarPlay is not installed on the unit, or it can't be reached; see README.md for a first install" >&2; exit 1; }
     echo "unit.sh: 1 of 4, the package to the unit (nothing uses it yet)"
