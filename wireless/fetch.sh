@@ -4,6 +4,9 @@ set -e
 D=$1; mkdir -p "$D/asm"
 get() { # name url commit
     [ -d "$D/$1" ] || git clone -q "$2" "$D/$1"
+    # a pin moved to another repository (a fork) or to a newer commit: fetch it from the URL given here
+    git -C "$D/$1" cat-file -e "$3^{commit}" 2>/dev/null || { git -C "$D/$1" remote set-url origin "$2" &&
+        git -C "$D/$1" fetch -q origin '+refs/heads/*:refs/remotes/origin/*'; }
     git -C "$D/$1" -c advice.detachedHead=false checkout -q "$3"
     [ -z "$(git -C "$D/$1" status --porcelain)" ] || { echo "$D/$1 has local changes" >&2; exit 1; }
 }
