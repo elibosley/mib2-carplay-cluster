@@ -15,6 +15,7 @@ CARD = $(OUT)/card-src
 GAUGE = $(ROOT)/build/cluster/cpnav-cluster-full.jar
 DOCKER = docker run --rm --network none
 BASE = $(DOCKER) -v $(FW):/fw:ro -v $(CURDIR)/test:/test:ro -v $(CURDIR)/port:/port:ro
+PROFILE = MU1427
 LIBS = libwlcp_bthook.so libwlcp_bthook_probe.so libwlcp_bthook_reg.so libwlcp_bthook_bridge.so
 EMU = log probe arm register bridge old changed
 STAMP = 202612181200
@@ -43,34 +44,33 @@ $(DL)/ok:
 	@echo "the sources are missing: run make -C wireless fetch" >&2; exit 1
 
 # the sources with our addresses and names; the identity tables come from the unit's own btstack
-$(OUT)/src.ok: $(DL)/ok port/bthook.py port/hmi.py port/page.py hmi/Buttons.java hmi/Button.java hmi/UiOnce.java hmi/Doom.java hmi/CarPlayApps.java hmi/CarRecorder.java $(FW)/btstack
+$(OUT)/src.ok: $(DL)/ok port/hmi.py port/page.py hmi/Buttons.java hmi/Button.java hmi/UiOnce.java hmi/Doom.java hmi/CarPlayApps.java hmi/CarRecorder.java $(FW)/btstack
 	rm -rf $(SRC) && mkdir -p $(SRC) $(LIB) && cp -R $(DL)/wireless/. $(SRC)/ && rm -rf $(SRC)/.git
-	python3 -I port/bthook.py $(SRC) > $(OUT)/addresses.txt
 	python3 -I port/hmi.py $(SRC)
 	python3 -I port/page.py $(SRC)
-	for s in base:bthook_ids reg:bthook_ids_reg client:bthook_ids_client text:bthook_text; do \
-		python3 -I $(SRC)/bthook/gen_ids.py $(FW)/btstack --set $${s%%:*} > $(OUT)/ids.tmp && \
-		mv $(OUT)/ids.tmp $(SRC)/bthook/$${s#*:}.h || exit 1; done
+	# upstream's MU1427 profile must describe this unit's own btstack: every header it ships, checked against the binary
+	python3 -I $(SRC)/bthook/gen_ids.py --firmware $(PROFILE) --set addrs --check
+	for s in base reg text client page; do python3 -I $(SRC)/bthook/gen_ids.py --firmware $(PROFILE) --set $$s --btstack $(FW)/btstack --check || exit 1; done
 	touch $@
 
-# the project's own cross-built libraries, with only the firmware's constants changed
-$(OUT)/lib.ok: $(OUT)/src.ok port/retarget.py
-	$(BASE) -v $(DL)/wireless:/old:ro -v $(SRC):/src:ro -v $(LIB):/hook mibdev sh -c 'cd /old/prebuilt && sha256sum -c --quiet SHA256SUMS && \
-		for l in $(LIBS); do python3 -I /port/retarget.py $$l /hook/$$l /old/bthook /src/bthook > /hook/$$l.txt 2>&1 || { tail -2 /hook/$$l.txt; exit 1; }; done'
+# upstream's own libraries for this firmware (firmware/MU1427/prebuilt), as shipped: checked, then copied
+$(OUT)/lib.ok: $(OUT)/src.ok
+	cd $(SRC)/firmware/$(PROFILE)/prebuilt && shasum -a 256 -c --quiet SHA256SUMS
+	for l in $(LIBS); do cp $(SRC)/firmware/$(PROFILE)/prebuilt/$$l $(LIB)/$$l || exit 1; done
 	touch $@
 $(OUT)/btreal: test/btreal.c
 	mkdir -p $(OUT)
 	$(BASE) -v $(OUT):/out mibdev arm-linux-gnueabi-gcc -marm -O1 -w -pthread -static -Wl,-Ttext-segment=0x20000000 -o /out/btreal /test/btreal.c
 
-# the project's own tests of the hook, at our addresses, with the unit's btstack
+# upstream's own tests of the hook (its MU1161 fixtures); this unit's btstack is checked by gen_ids.py above and the emu- levels
 hook-host: $(OUT)/src.ok
-	$(BASE) -v $(SRC):/src:ro -e WLCP_BTSTACK=/fw/btstack mibwl sh -c 'ln -s $$(ls /usr/bin/clang-* /usr/bin/clang 2>/dev/null | head -1) /usr/local/bin/cc; bash /src/bthook/test/run_test.sh' \
-		> $(OUT)/hook-host.txt 2>&1 && grep -q "ALL OK" $(OUT)/hook-host.txt && grep -q "real btstack image: identity ok" $(OUT)/hook-host.txt || { tail -5 $(OUT)/hook-host.txt; exit 1; }
+	$(BASE) -v $(SRC):/src:ro mibwl sh -c 'ln -s $$(ls /usr/bin/clang-* /usr/bin/clang 2>/dev/null | head -1) /usr/local/bin/cc; bash /src/bthook/test/run_test.sh' \
+		> $(OUT)/hook-host.txt 2>&1 && grep -q "ALL OK" $(OUT)/hook-host.txt || { tail -5 $(OUT)/hook-host.txt; exit 1; }
 	@echo "hook, host tests: $$(grep -c '^ok' $(OUT)/hook-host.txt) passed"
 # the menu package, built and tested against the unit's classes
 hmi: $(OUT)/src.ok $(FW)/lsd.jar
 	rm -rf $(OUT)/hmi
-	$(BASE) -v $(SRC):/src:ro -v $(DL):/dl:ro -v $(OUT):/out -e WL_STAMP=$(STAMP) -e ASM_DIR=/dl/asm -e PMCP_EXT_SRC=/dl/aid/ui/src/com/pmcp/ui/ext \
+	$(BASE) -v $(SRC):/src:ro -v $(DL):/dl:ro -v $(OUT):/out -e WLCP_FIRMWARE=$(PROFILE) -e WL_STAMP=$(STAMP) -e ASM_DIR=/dl/asm -e PMCP_EXT_SRC=/dl/aid/ui/src/com/pmcp/ui/ext \
 		mibwl bash /src/hmi/build.sh /fw/lsd.jar /out/hmi > $(OUT)/hmi.txt 2>&1 && grep -q WL_BUILD_OK $(OUT)/hmi.txt || { tail -8 $(OUT)/hmi.txt; exit 1; }
 	@grep -E "TESTS_PASS|HELPER_PASS" $(OUT)/hmi.txt | sed 's/^/menu package: /'
 # the settings page, built and tested the same way; its own folder, so that both can run at the same time
@@ -78,8 +78,15 @@ ui: $(DL)/ok port/ui.py test/ui.sh $(FW)/lsd.jar $(wildcard look/*.java)
 	rm -rf $(OUT)/ui-src && cp -R $(DL)/aid/ui $(OUT)/ui-src && python3 -I port/ui.py $(OUT)/ui-src
 	$(BASE) -v $(OUT)/ui-src:/ui:ro -v $(DL):/dl:ro -v $(OUT):/out mibwl bash /test/ui.sh > $(OUT)/ui.txt 2>&1 && grep -q UI_BUILD_OK $(OUT)/ui.txt || { tail -8 $(OUT)/ui.txt; exit 1; }
 	@grep -E "^(UI_HOST|UI_NO|MENU_HOOK)" $(OUT)/ui.txt | sed 's/^/settings page: /'
-crosscheck thunk: %: $(OUT)/lib.ok
-	$(BASE) -v $(SRC):/src:ro -v $(LIB):/hook:ro mibdev sh /test/$@.sh > $(OUT)/$@.txt 2>&1 || { tail -8 $(OUT)/$@.txt; exit 1; }
+# the libraries the unit runs are what upstream's source builds for this firmware: built again with its own QNX toolchain
+# (bthook/build.sh, image qnx65-armv7-toolchain:8.5, see docs) and compared byte for byte
+crosscheck: $(OUT)/lib.ok
+	rm -rf $(OUT)/qnx-build
+	WLCP_FIRMWARE=$(PROFILE) WLCP_BTSTACK=$(FW)/btstack bash $(SRC)/bthook/build.sh $(OUT)/qnx-build > $(OUT)/crosscheck.txt 2>&1 || { tail -8 $(OUT)/crosscheck.txt; exit 1; }
+	for l in $(LIBS); do cmp $(OUT)/qnx-build/$$l $(LIB)/$$l || exit 1; done
+	@echo "crosscheck: the four libraries are what upstream's source builds for $(PROFILE)"
+thunk: $(OUT)/lib.ok
+	$(BASE) -v $(SRC):/src:ro -v $(LIB):/hook:ro -e PROFILE=$(PROFILE) mibdev sh /test/$@.sh > $(OUT)/$@.txt 2>&1 || { tail -8 $(OUT)/$@.txt; exit 1; }
 	@echo "$@: passed"
 # each level in the unit's real btstack; "old" is the MU1161 library and "changed" a btstack with one
 # byte changed: both must be refused
@@ -88,7 +95,7 @@ A_probe = /hook/libwlcp_bthook_probe.so probe
 A_arm = /hook/libwlcp_bthook_reg.so arm
 A_register = /hook/libwlcp_bthook_reg.so register
 A_bridge = /hook/libwlcp_bthook_bridge.so bridge
-A_old = /old/prebuilt/libwlcp_bthook_bridge.so bridge old
+A_old = /old/firmware/MU1161/prebuilt/libwlcp_bthook_bridge.so bridge old
 A_changed = /hook/libwlcp_bthook_bridge.so bridge textflip
 $(EMU:%=emu-%): emu-%: $(OUT)/lib.ok $(OUT)/btreal
 	$(BASE) -v $(LIB):/hook:ro -v $(DL)/wireless:/old:ro -v $(OUT):/out:ro mibdev sh /test/btreal.sh $(A_$*) > $(OUT)/emu-$*.txt 2>&1 || { cat $(OUT)/emu-$*.txt; exit 1; }
@@ -180,7 +187,7 @@ np: $(NPLIB)
 $(OUT)/card.ok: $(OUT)/lib.ok port/card.py
 	rm -rf $(CARD) $(OUT)/wlcp && cp -R $(SRC) $(CARD)
 	python3 -I port/card.py $(CARD) $(FW)/btstack $(LIB)
-	WLCP_STAMP=$(STAMP) python3 -I $(CARD)/card/gen_wlcp.py $(OUT)/wlcp
+	WLCP_FIRMWARE=$(PROFILE) WLCP_STAMP=$(STAMP) python3 -I $(CARD)/card/gen_wlcp.py $(OUT)/wlcp
 	touch $@
 # its own tests (they want a git work tree): the short run; card-full takes about 5 minutes
 card-quick card-full: card-%: $(OUT)/card.ok

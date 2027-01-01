@@ -163,7 +163,7 @@ ed(S+'AppView.java',
    ('        } else if (action == AppModel.A_CONSENT) {','        } else if (action == AppModel.A_LOOK || action == AppModel.A_BUTTONS) {\n            ui.view = action == AppModel.A_LOOK ? AppModel.VIEW_LOOK : AppModel.VIEW_BUTTONS;\n            show();\n        } else if (action == AppModel.A_DOOM) {\n            Doom.start();\n            show();\n        } else if (action == AppModel.A_CONSENT) {'),
    ('''            long seq = System.currentTimeMillis() % 999999999L + 1;
             ui.restartSeq = seq;
-            ui.restartAt = System.currentTimeMillis();
+            ui.restartAt = AppRuntime.CLOCK.now();
             rt.enqueueRestart(seq);
 ''','''            restart();
         } else if (action == AppModel.Q_LOOK) {
@@ -173,7 +173,7 @@ ed(S+'AppView.java',
    ('''    /** An item of a drop-down was tapped. */''','''    private void restart() {
         long seq = System.currentTimeMillis() % 999999999L + 1;
         ui.restartSeq = seq;
-        ui.restartAt = System.currentTimeMillis();
+        ui.restartAt = AppRuntime.CLOCK.now();
         rt.enqueueRestart(seq);
     }
 

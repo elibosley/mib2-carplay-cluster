@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * The retargeted hook library inside the unit's real btstack program, under qemu-arm.
+ * A hook library (upstream's, for this firmware) inside the unit's real btstack program, under qemu-arm.
  * btstack is mapped at its own fixed addresses and linked as the unit's loader would do it, with the library preloaded: btstack's
  * calls to the trace function and the channel constructor go through the library. The start-up trigger, the registrations and the
  * removals are btstack's own code. Nothing of the Bluetooth hardware is there.

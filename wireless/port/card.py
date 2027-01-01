@@ -1,5 +1,5 @@
-"""card.py <source tree> <btstack of MU1427> <folder with the retargeted libraries>: the installer, its pins and the
-settings for this unit. Run once on a clean tree, after bthook.py and hmi.py."""
+"""card.py <source tree> <btstack of MU1427> <folder with the libraries>: this project's changes to upstream's installer and
+settings for this unit (the firmware itself is upstream's profile MU1427). Run once on a clean tree, after hmi.py."""
 import sys, os, re, shutil, hashlib
 root, bt, lib = sys.argv[1:4]
 def ed(f, *rs):
@@ -9,31 +9,11 @@ def ed(f, *rs):
         t = t.replace(a, b)
     open(p, 'w', encoding='utf-8').write(t)
 h = lambda n, p: hashlib.new(n, open(p, 'rb').read()).hexdigest()
-OLD256, OLD1 = '77d99b88b924f1776ec78b14ef447cc01b03b894dd4b39f0f15c38dafbbfa708', '871072f44ad793a2110bb50cd41e001723b46d0e'
+# the pins, the Bluetooth libraries and the screen size of this unit are upstream's profile firmware/MU1427 (WLCP_FIRMWARE=MU1427)
 if h('sha256', bt) != '011908cd4fdee3ace308ec5583efdccac7d2355dca35c2c95cdd35caac736a07': raise SystemExit('card.py: not the btstack of MU1427')
 
-# the retargeted libraries in place of the project's, with their checksums
-sums = open(root + '/prebuilt/SHA256SUMS').read()
-for n in ('libwlcp_bthook.so', 'libwlcp_bthook_probe.so', 'libwlcp_bthook_reg.so', 'libwlcp_bthook_bridge.so'):
-    old = h('sha256', root + '/prebuilt/' + n)
-    if sums.count(old) != 1: raise SystemExit('card.py: %s is not in SHA256SUMS' % n)
-    shutil.copyfile(lib + '/' + n, root + '/prebuilt/' + n)
-    sums = sums.replace(old, h('sha256', lib + '/' + n))
-open(root + '/prebuilt/SHA256SUMS', 'w').write(sums)
-bridge = root + '/prebuilt/libwlcp_bthook_bridge.so'
-ed('card/wlcp_card.py', ('"%s"' % OLD256, '"%s"' % h('sha256', bt)), ('"%s"' % OLD1, '"%s"' % h('sha1', bt)),
-   ('STOCK_BT_SIZE = 1846500', 'STOCK_BT_SIZE = %d' % os.path.getsize(bt)),
-   ('"672139f566078500182e9d000be2d4a0b769f2cdc025c9f21b04316a956a1249", 62826', '"%s", %d' % (h('sha256', bridge), os.path.getsize(bridge))))
-for f in ('card/wlcp_card.py', 'card/wlcp.sh.in', 'card/build_card.py', 'card/gen_wlcp.py', 'card/build_service_card.py', 'card/service/wlcp-service.sh', 'test/test_wlcp.sh'):
-    p = root + '/' + f; t = open(p, encoding='utf-8').read()
-    t = t.replace('MU1161', 'MU1427').replace('1846500', str(os.path.getsize(bt))).replace(OLD256, h('sha256', bt)).replace('77d99b88', h('sha256', bt)[:8])
-    open(p, 'w', encoding='utf-8').write(t)
-
-# the screen of this unit (8 inch, 800x480), no map between the dials, and every route message kept for WirelessRoute: the
-# "flag file" that switches that on is one that always exists
-ed('card/templates/airplayd.conf', ('main_width = 1264', 'main_width = 800'), ('main_height = 640', 'main_height = 480'),
-   ('main_width_mm = 210', 'main_width_mm = 174'), ('main_height_mm = 106', 'main_height_mm = 104'),
-   ('main_fps = 30\n', 'main_fps = 30\nalt_enable = no\ncluster_enable = no\n'))
+# every route message kept for WirelessRoute: the "flag file" that switches that on is one that always exists
+# (no map between the dials: upstream's airplayd has the second screen off unless a project switches it on)
 # right-hand drive: the car this port is for is Irish (car 2026-12-20: CarPlay put its dock on the left)
 ed('card/templates/airplayd.conf', ('main_fps = 30\n', 'main_fps = 30\nright_hand_drive = yes\n'))
 ed('card/templates/wlcpd.conf', ('ident_route_guidance = yes\n', 'ident_route_guidance = yes\nrg_sample_flag = /mnt/app/wlcp/bt/wlcpd.conf\n'))

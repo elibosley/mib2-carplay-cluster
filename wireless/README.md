@@ -11,9 +11,9 @@ on MU1161. Nobody was found who runs built-in wireless CarPlay on MU1427.
 
 | Part | What it does | Origin |
 | --- | --- | --- |
-| `libwlcp_bthook*.so` | Loaded into the unit's Bluetooth program `btstack`; offers wireless CarPlay to the phone | The project's libraries with the addresses changed to this `btstack` (`port/retarget.py`); no code was recompiled |
-| `wlcpd`, `airplayd`, `wlcp-bonjour` | Talk to the phone over Bluetooth and Wi-Fi, show the picture, play the sound | The project's, unchanged; only the settings differ (screen size, no map between the dials) |
-| Menu part (Java) | Makes the unit's menus treat the wireless phone like one on the cable | The project's, with the changes in `port/hmi.py` |
+| `libwlcp_bthook*.so` | Loaded into the unit's Bluetooth program `btstack`; offers wireless CarPlay to the phone | Upstream's own libraries for this firmware (profile `firmware/MU1427/`, from our pull request #7), used as shipped; `make check` builds them again from upstream's source and compares them byte for byte, and runs each level in this unit's real `btstack` |
+| `wlcpd`, `airplayd`, `wlcp-bonjour` | Talk to the phone over Bluetooth and Wi-Fi, show the picture, play the sound | The project's, unchanged; the screen size comes from the profile, our settings are in `port/card.py` |
+| Menu part (Java) | Makes the unit's menus treat the wireless phone like one on the cable | The project's, built for the profile MU1427, with our additions in `port/hmi.py` |
 | Settings page (Java) | "Wireless CarPlay" under App-Connect > Settings on the screen; off until `unit.sh page on` | The page of [mhi2-aid-carplay](https://github.com/chrzanowy/mhi2-aid-carplay) (GPL-3.0-or-later, commit `9d3c233`), based on omonob's MHI2-Carplay-Maps, with the changes in `port/ui.py` |
 | `route/WirelessRoute.java` | The route arrows during a wireless session | New. It writes the same object as `libcpnav`, so the dials don't know the difference |
 | `unit/wl.sh` | Install, levels, off, remove, status, on the unit | New. The Bluetooth program is replaced and restored by the project's own installer |
@@ -62,9 +62,12 @@ None of this shows radio, Wi-Fi, picture, sound or Apple's chip at work. Only th
 
 ### Keeping up with upstream
 
-`fetch.sh` pins the upstream commit the port is built from. Upstream moves on, and its fixes only reach this unit
-when someone takes them. On 2027-01-01 the car gave the Bluetooth hook channel 5 instead of 4, and wireless CarPlay
-stayed off, although upstream had fixed that on 2026-12-23.
+The port builds on upstream main with upstream's firmware profile `MU1427` (`WLCP_FIRMWARE=MU1427`): the Bluetooth libraries,
+the pins, the screen size and the HMI names are upstream's. `port/` only adds this project's features. `fetch.sh` pins the
+commit: until upstream takes pull request #7, that is our branch with the profile on top of upstream main.
+
+On 2027-01-01 the car gave the Bluetooth hook channel 5 instead of 4, and wireless CarPlay stayed off, although upstream had
+fixed that on 2026-12-23: the port was on an older commit. So:
 
 ```sh
 make -C wireless upstream     # every upstream commit after the pin, and what we did with it
@@ -72,9 +75,8 @@ make -C wireless upstream     # every upstream commit after the pin, and what we
 
 It lists each commit as `new` (nobody has looked at it yet), `taken`, `part`, `later` or `skip`, from
 `wireless/upstream.txt`, and exits 1 while any commit is `new`. `wireless/unit.sh update` runs it and warns.
-To take a fix: change `port/` (the source and its tests, and `port/retarget.py` when the library the unit runs must
-change too), then give the commit its line in `upstream.txt`. Moving the pin itself is the bigger step: see
-`docs/feature-pack.md`.
+To take upstream's changes, move the pin in `fetch.sh` to the new commit (rebased with the profile while #7 is open), run
+`make -C wireless fetch` and `make -C wireless check`, and fit `port/` where an edit no longer finds its place.
 
 ## In the car
 

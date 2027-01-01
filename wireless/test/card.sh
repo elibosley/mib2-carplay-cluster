@@ -4,13 +4,7 @@
 set -e
 if [ "$(id -u)" = 0 ]; then exec setpriv --reuid=1000 --regid=1000 --clear-groups env HOME=/tmp bash "$0" "$@"; fi
 cp -R /card /tmp/w; cd /tmp/w; rm -rf .git
-# The stand-in airplayd and wlcp-bonjour test descriptor 7 with "{ : >&7; }". A POSIX shell (dash, ksh, mksh, the Mac's
-# /bin/sh) exits there when it is closed, which wlcp-guard always makes it, so the stand-ins end at once. A subshell gives
-# the same answer and survives. This changes the test's stand-in only, nothing that goes to the unit.
-F=test/test_wlcp.sh; O='if { : >&7; } 2>/dev/null; then'; N='if ( : >&7 ) 2>/dev/null; then'
-[ "$(grep -cF "$O" $F)" = 1 ] || { echo "card.sh: the descriptor test in $F has changed; look again"; exit 1; }
-sed -i "s/if { : >\&7; } 2>\/dev\/null; then/if ( : >\&7 ) 2>\/dev\/null; then/" $F
-[ "$(grep -cF "$N" $F)" = 1 ] || { echo "card.sh: the descriptor test was not changed"; exit 1; }
+# (upstream's own stand-ins test descriptor 7 in a subshell since 4fa189a: nothing to change here any more)
 git init -q .; git add -A; git -c user.name=build -c user.email=build@localhost commit -qm tree
 # the tests try the Mac's "stat -f" first; the Linux one prints something for it as well as failing
 mkdir /tmp/bin; printf '#!/bin/sh\n[ "$1" = -f ] && exit 1\nexec /usr/bin/stat "$@"\n' > /tmp/bin/stat; chmod 755 /tmp/bin/stat; PATH=/tmp/bin:$PATH

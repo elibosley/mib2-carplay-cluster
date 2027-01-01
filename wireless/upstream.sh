@@ -16,9 +16,14 @@ PIN=$(sed -n 's/^get wireless .* \([0-9a-f]\{7,40\}\)$/\1/p' "$W/fetch.sh")
 C=$R/build/wireless/upstream
 [ -d "$C/.git" ] || git clone -q "$URL" "$C"
 git -C "$C" fetch -q origin main
+# the pin may be on a fork (our MU1427 profile before upstream takes it): fetch it from the URL fetch.sh uses
+PINURL=$(sed -n 's/^get wireless "${WIRELESS_URL:-\([^}]*\)}" .*/\1/p' "$W/fetch.sh")
+git -C "$C" cat-file -e "$PIN^{commit}" 2>/dev/null || git -C "$C" fetch -q "${PINURL:-$URL}" '+refs/heads/*:refs/remotes/pin/*'
 MAIN=$(git -C "$C" rev-parse --short origin/main)
 echo "pinned:   $PIN ($(git -C "$C" log -1 --format=%cs "$PIN"))"
 echo "upstream: $MAIN ($(git -C "$C" log -1 --format=%cs origin/main))"
+ahead=$(git -C "$C" rev-list --count "origin/main..$PIN")
+[ "$ahead" = 0 ] || { echo "the pin has $ahead commit(s) upstream has not taken yet (from ${PINURL:-$URL}):"; git -C "$C" log --format='    %h %s' "origin/main..$PIN"; }
 n=$(git -C "$C" rev-list --count "$PIN..origin/main")
 [ "$n" = 0 ] && { echo "up to date"; exit 0; }
 echo "$n commit(s) since the pin:"
